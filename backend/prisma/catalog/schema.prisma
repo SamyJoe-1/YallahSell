@@ -1547,6 +1547,10 @@ model MerchantStore {
   /// 085 — ordered `[{id, visible}]` over the catalogue categories. NULL = all.
   categoryPrefs Json?       @map("category_prefs")
   active      Boolean       @default(true)
+  /// 104 — ISO alpha-2 codes allowed to see the store; NULL = everyone.
+  allowedCountries Json?    @map("allowed_countries")
+  /// 104 — products open as standalone landing pages instead of store PDP + cart.
+  landingMode Boolean       @default(false) @map("landing_mode")
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   /// 090 — the seller's own domain (one per store). See the migration.
@@ -3616,4 +3620,51 @@ model AffiliateCommissionRate {
 
   @@id([affiliateUserId, countryId])
   @@map("affiliate_commission_rates")
+}
+
+/// 104 — automatic / manual abuse blocks on an identity. See 104_abuse_engine.sql.
+model AbuseBlock {
+  id         BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  kind       AbuseKind
+  value      String          @db.VarChar(64)
+  merchantId BigInt?         @map("merchant_id") @db.UnsignedBigInt
+  scopeKey   BigInt          @default(dbgenerated()) @map("scope_key") @db.UnsignedBigInt
+  mode       AbuseMode
+  reason     String          @db.VarChar(40)
+  strike     Int             @default(1) @db.UnsignedTinyInt
+  until      DateTime?       @db.Timestamp(0)
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
+  liftedAt   DateTime?       @map("lifted_at") @db.Timestamp(0)
+  liftedBy   BigInt?         @map("lifted_by") @db.UnsignedBigInt
+
+  @@index([kind, value, scopeKey], map: "idx_ab_lookup")
+  @@index([scopeKey, createdAt], map: "idx_ab_list")
+  @@map("abuse_blocks")
+}
+
+/// 104 — offence counter per identity (escalation 72h → 7d → permanent).
+model AbuseStrike {
+  kind   AbuseKind
+  value  String    @db.VarChar(64)
+  count  Int       @default(0) @db.UnsignedInt
+  lastAt DateTime  @default(now()) @map("last_at") @db.Timestamp(0)
+
+  @@id([kind, value])
+  @@map("abuse_strikes")
+}
+
+enum AbuseKind {
+  phone
+  device
+  fp
+  ip
+
+  @@map("abuse_blocks_kind")
+}
+
+enum AbuseMode {
+  block
+  challenge
+
+  @@map("abuse_blocks_mode")
 }

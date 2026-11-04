@@ -668,6 +668,10 @@ export interface StorePageRow {
 }
 
 export interface StoreSettings {
+  /** 104 — products open as standalone landing pages (no cart). */
+  landingMode?: boolean;
+  /** 104 — ISO codes allowed to see the store; empty = everyone. */
+  allowedCountries?: string[];
   slug?: string | null;
   name?: string | null;
   mark?: string | null;
@@ -782,7 +786,7 @@ export interface StoreLayout {
 
 const STORE_FIELDS = `
   slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
-  active exists publicUrl
+  active exists publicUrl landingMode allowedCountries
   categories { id slug name image count visible }
   pixels { platform id label }
   stats {
@@ -1129,4 +1133,54 @@ export async function closeStoreAbuseReport(id: string): Promise<void> {
     { id },
     { auth: true },
   );
+}
+
+/* ── 104 — store protection + automatic abuse blocks ──────────────────────── */
+
+export async function setStoreProtection(input: {
+  merchantId?: string;
+  landingMode: boolean;
+  allowedCountries: string[];
+}): Promise<StoreSettings> {
+  const res = await gql<{ setStoreProtection: StoreSettings }>(
+    `mutation SetStoreProtection($input: StoreProtectionInput!) {
+       setStoreProtection(input: $input) { ${STORE_FIELDS} }
+     }`,
+    { input: { ...input, merchantId: input.merchantId || undefined } },
+    { auth: true },
+  );
+  return res.setStoreProtection;
+}
+
+export interface AbuseBlock {
+  id: string;
+  kind: "phone" | "device" | "fp" | "ip";
+  value: string;
+  mode: "block" | "challenge";
+  reason: string;
+  strike: number;
+  until: string | null;
+  merchantId: string | null;
+  createdAt: string;
+}
+
+export async function fetchAbuseBlocks(p: { merchantId?: string; all?: boolean; page?: number }): Promise<{
+  rows: AbuseBlock[];
+  pageInfo: TablePage<AbuseBlock>["pageInfo"];
+}> {
+  const res = await gql<{ abuseBlocks: { rows: AbuseBlock[]; pageInfo: TablePage<AbuseBlock>["pageInfo"] } }>(
+    `query AbuseBlocks($merchantId: String, $all: Boolean, $page: Int) {
+       abuseBlocks(merchantId: $merchantId, all: $all, page: $page, perPage: 50) {
+         rows { id kind value mode reason strike until merchantId createdAt }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    { merchantId: p.merchantId || undefined, all: p.all ?? false, page: p.page ?? 1 },
+    { auth: true },
+  );
+  return res.abuseBlocks;
+}
+
+export async function liftAbuseBlock(id: string): Promise<void> {
+  await gql<{ liftAbuseBlock: boolean }>(`mutation LiftAbuseBlock($id: ID!) { liftAbuseBlock(id: $id) }`, { id }, { auth: true });
 }

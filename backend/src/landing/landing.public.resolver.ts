@@ -10,6 +10,7 @@ import {
   StoreOrderResultModel,
   StorePublicModel,
   StoreSitemapEntryModel,
+  StorefrontAccessModel,
 } from './landing.store.models';
 import { LandingStoreCheckoutService } from './landing.store-checkout.service';
 import { LandingSafetyService } from './landing.safety.service';
@@ -86,8 +87,8 @@ export class LandingPublicResolver {
     @Args('input') input: StoreOrderInput,
     @Context() ctx: { req: Parameters<typeof requestMeta>[0] },
   ): Promise<StoreOrderResultModel> {
-    const { ip } = requestMeta(ctx.req);
-    return this.checkout.submit(input, ip ?? null);
+    const { ip, country } = requestMeta(ctx.req);
+    return this.checkout.submit(input, { ip: ip ?? null, country });
   }
 
   /* ── 083 ───────────────────────────────────────────────────────────────────
@@ -116,13 +117,26 @@ export class LandingPublicResolver {
     @Args('input') input: ReportStoreInput,
     @Context() ctx: { req: Parameters<typeof requestMeta>[0] },
   ): Promise<boolean> {
-    const { ip } = requestMeta(ctx.req);
-    return this.safety.report(input, ip ?? null);
+    const { ip, country } = requestMeta(ctx.req);
+    return this.safety.report(input, { ip: ip ?? null, country });
   }
 
   @Query(() => StorePublicModel, { nullable: true })
   store(@Args('slug') slug: string): Promise<StorePublicModel | null> {
     return this.stores.publicStore(slug);
+  }
+
+  /**
+   * 104 — which visitor countries may see a store (or a landing page's
+   * store). READS a list the store's own 404 behaviour already reveals.
+   * CAUSES nothing. Cached whole; the storefront gate memoises it 60s.
+   */
+  @Query(() => StorefrontAccessModel)
+  storefrontAccess(
+    @Args('store', { nullable: true }) store?: string,
+    @Args('landing', { nullable: true }) landing?: string,
+  ): Promise<StorefrontAccessModel> {
+    return this.stores.access(store, landing);
   }
 
   /** Paths only — the same URLs anyone can already reach. Cached whole. */
@@ -175,7 +189,7 @@ export class LandingPublicResolver {
     @Args('input') input: LandingOrderInput,
     @Context() ctx: { req: Parameters<typeof requestMeta>[0] },
   ): Promise<LandingOrderResultModel> {
-    const { ip } = requestMeta(ctx.req);
-    return this.service.submitOrder(input, ip ?? null);
+    const { ip, country } = requestMeta(ctx.req);
+    return this.service.submitOrder(input, { ip: ip ?? null, country });
   }
 }

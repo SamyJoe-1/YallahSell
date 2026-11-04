@@ -16,7 +16,7 @@ import {
 import { readPixels } from './landing.pixels';
 import { readOffers, totalFor } from './landing.offers';
 import { LandingFunnelService } from './landing.funnel.service';
-import { LandingGuardService } from './landing.guard.service';
+import { LandingGuardService, type Visitor } from './landing.guard.service';
 import {
   LandingOrderInput,
   LandingOrderResultModel,
@@ -59,23 +59,16 @@ export class LandingPublicService {
   private static readonly TTL = 6 * 60 * 60;
 
   /**
-   * Order-form limits, per fixed window.
+   * Order-form page ceiling, per fixed window: a distributed flood at one
+   * seller's URL, which no per-identity limit sees at all. (Per IP / device /
+   * phone rules live in `LandingGuardService`, 104.)
    *
-   * TWO counters, because they catch different things and one of them alone is
-   * useless:
-   *   PER IP    one machine hammering the endpoint.
-   *   PER PAGE  a distributed flood at one seller's URL, which no per-IP limit
-   *             sees at all, and which would otherwise write junk leads into
-   *             his call-centre queue faster than anyone could delete them.
-   *
-   * The numbers are set against a HUMAN filling a form: nobody legitimately
-   * places six COD orders from one phone in a minute, and one landing page
+   * One landing page
    * taking 120 orders a minute is either the best day in company history or an
    * attack — and the honest handling of that ambiguity is to slow it down and
    * log it, not to drop it silently.
    */
   private static readonly WINDOW_SEC = 60;
-  private static readonly MAX_PER_IP = 6;
   private static readonly MAX_PER_PAGE = 120;
 
   /**
@@ -277,11 +270,38 @@ export class LandingPublicService {
    */
   async submitOrder(
     input: LandingOrderInput,
-    ip: string | null,
+    visitor: Visitor,
   ): Promise<LandingOrderResultModel> {
-    await this.rateLimit(input.landingPageId, ip);
-    await this.guard.assertHuman(input.captchaToken, ip);
-    return this.placeOrder(input, { velocity: true });
+    await this.rateLimit(input.landingPageId);
+    // 104 — the abuse engine runs BEFORE any validation, so failed attempts
+    // count too. It needs the page's owner (scope + country lock + WhatsApp).
+    const owner = await this.db.landingPage.findFirst({
+      where: { id: input.landingPageId, deletedAt: null },
+      select: { merchantId: true },
+    });
+    let whatsapp: string | null = null;
+    if (owner) {
+      const store = await this.db.merchantStore.findUnique({
+        where: { merchantId: owner.merchantId },
+        select: { allowedCountries: true, whatsapp: true },
+      });
+      whatsapp = store?.whatsapp ?? null;
+      await this.guard.preflight(
+        { ...visitor, captchaToken: input.captchaToken, deviceId: input.deviceId, fingerprint: input.fingerprint },
+        {
+          merchantId: owner.merchantId,
+          pageId: input.landingPageId,
+          phoneCode: input.phoneCode,
+          phone: input.phone,
+          allowedCountries: store?.allowedCountries,
+        },
+      );
+    }
+    return this.placeOrder(input, {
+      quota: true,
+      visitor: { ...visitor, deviceId: input.deviceId, fingerprint: input.fingerprint },
+      whatsapp,
+    });
   }
 
   /**
@@ -292,7 +312,9 @@ export class LandingPublicService {
    */
   async placeOrder(
     input: LandingOrderInput,
-    opts: { velocity: boolean } = { velocity: false },
+    opts: { quota: boolean; visitor?: Visitor | null; whatsapp?: string | null } = {
+      quota: false,
+    },
   ): Promise<LandingOrderResultModel> {
     const page = await this.db.landingPage.findFirst({
       where: {
@@ -332,10 +354,16 @@ export class LandingPublicService {
     const type = await this.orderTypeFor(page.market, page.feeProfileId);
     const cityId = await this.resolveCity(page.countryId, input.city, page.locale);
 
-    // 103 — blocklist always (also on a seller's convert), velocity only on
-    // the public door; AFTER validation so a malformed request never burns a
-    // real customer's daily allowance.
-    await this.guard.assertPhoneAllowed(page.merchantId, input.phoneCode, input.phone, opts);
+    // 103/104 — blocklist always (also on a seller's convert); the daily
+    // per-phone quota only on the public door, and AFTER validation so a
+    // malformed request never burns a real customer's allowance.
+    await this.guard.assertPhoneAllowed(
+      page.merchantId,
+      input.phoneCode,
+      input.phone,
+      opts.visitor ?? null,
+      { quota: opts.quota, whatsapp: opts.whatsapp },
+    );
 
     // ── Claim the idempotency key BEFORE any order is written ─────────────
     const claimed = await this.claim(input.idempotencyKey, page.id);
@@ -584,25 +612,13 @@ export class LandingPublicService {
    * When Redis is away `incrWindow` counts in this process instead (per
    * instance, bounded) — customers still order, a flood still hits a ceiling.
    */
-  async rateLimit(pageId: string, ip: string | null): Promise<void> {
+  async rateLimit(pageId: string): Promise<void> {
+    // 104 — the per-IP part moved to the abuse engine (burst rule: more than
+    // 3 attempts a minute → strike). What stays here is the hard ceiling on a
+    // distributed flood at ONE page, which no per-identity rule can see.
     const window = LandingPublicService.WINDOW_SEC;
     const bucket = Math.floor(Date.now() / 1000 / window);
-
-    const [byIp, byPage] = await Promise.all([
-      ip
-        ? this.cache.incrWindow(`rl:lp:ip:${ip}:${bucket}`, window)
-        : Promise.resolve(0),
-      this.cache.incrWindow(`rl:lp:page:${pageId}:${bucket}`, window),
-    ]);
-
-    if (byIp > LandingPublicService.MAX_PER_IP) {
-      LandingPublicService.logger.warn(
-        `Landing order rate limit hit: ip=${ip} page=${pageId} (${byIp} in ${window}s)`,
-      );
-      throw AppException.validation(
-        'You have sent several orders already. Please wait a moment.',
-      );
-    }
+    const byPage = await this.cache.incrWindow(`rl:lp:page:${pageId}:${bucket}`, window);
     if (byPage > LandingPublicService.MAX_PER_PAGE) {
       LandingPublicService.logger.warn(
         `Landing page flooded: page=${pageId} (${byPage} in ${window}s)`,

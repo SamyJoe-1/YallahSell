@@ -2,6 +2,23 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+type AbuseBlock {
+  createdAt: String!
+  id: ID!
+  kind: String!
+  merchantId: String
+  mode: String!
+  reason: String!
+  strike: Int!
+  until: String
+  value: String!
+}
+
+type AbuseBlockList {
+  pageInfo: AdminPageInfo!
+  rows: [AbuseBlock!]!
+}
+
 type AccountManagerOption {
   id: String!
   label: String!
@@ -2399,6 +2416,7 @@ type LandingLeadConvert {
 input LandingLeadInput {
   address: String
   city: String
+  deviceId: String
   fullName: String
   landingPageId: String!
   phone: String!
@@ -2452,6 +2470,8 @@ input LandingOrderInput {
   address: String!
   captchaToken: String
   city: String!
+  deviceId: String
+  fingerprint: String
   fullName: String!
   idempotencyKey: String!
   landingPageId: String!
@@ -3069,6 +3089,7 @@ type Mutation {
   Generate a structured PDF of the current insights view (every figure, every row). xlsx is produced client-side.
   """
   insightsStartExport(filter: ReportFilterInput!, format: ReportExportFormat!): ExportJob!
+  liftAbuseBlock(id: ID!): Boolean!
 
   """
   Log a contact attempt. May move the order by itself: answered → processing, no-answer → no_answer, and the 9th consecutive miss cancels with reason 56.
@@ -3261,6 +3282,7 @@ type Mutation {
   setStoreActive(active: Boolean!, merchantId: String!): Boolean!
   setStoreCategories(input: StoreCategoriesInput!): Boolean!
   setStorePages(input: StorePagesInput!): Boolean!
+  setStoreProtection(input: StoreProtectionInput!): StoreSettings!
 
   """
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
@@ -4860,6 +4882,7 @@ type QsWebhookSetup {
 }
 
 type Query {
+  abuseBlocks(all: Boolean! = false, merchantId: String, page: Int! = 1, perPage: Int! = 25): AbuseBlockList!
   adminAccountManagerOptions: [AccountManagerOption!]!
   adminActivityActors(search: String): [AdminActivityActor!]!
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
@@ -5396,6 +5419,7 @@ type Query {
   storePreview(merchantId: String): Store!
   storeSettings(merchantId: String): StoreSettings!
   storeSitemap: [StoreSitemapEntry!]!
+  storefrontAccess(landing: String, store: String): StorefrontAccess!
   stores(active: Boolean, page: Int! = 1, perPage: Int! = 25, search: String): StoreList!
   userProfile(userId: ID!): UserProfile!
 
@@ -5599,6 +5623,8 @@ input ReportStoreInput {
   captchaToken: String
   contact: String
   details: String
+  deviceId: String
+  fingerprint: String
   reason: String!
   storeSlug: String!
 }
@@ -6201,6 +6227,7 @@ type Store {
   brandColor: String!
   categories: [StoreCategory!]!
   homeUrl: String
+  landingMode: Boolean!
   layout: StoreLayout!
   locale: LandingLocale!
   logoUrl: String
@@ -6341,6 +6368,8 @@ input StoreOrderInput {
   address: String!
   captchaToken: String
   city: String!
+  deviceId: String
+  fingerprint: String
   fullName: String!
   idempotencyKey: String!
   items: [StoreOrderItemInput!]!
@@ -6405,6 +6434,12 @@ type StoreProduct {
   skuCount: Int!
   slug: String!
   title: String!
+}
+
+input StoreProtectionInput {
+  allowedCountries: [String!]!
+  landingMode: Boolean!
+  merchantId: String
 }
 
 type StoreRow {
@@ -6473,10 +6508,12 @@ enum StoreSectionType {
 type StoreSettings {
   about: String
   active: Boolean!
+  allowedCountries: [String!]!
   bannerUrl: String
   brandColor: String!
   categories: [StoreCategory!]!
   exists: Boolean!
+  landingMode: Boolean!
   layout: StoreLayout!
   locale: LandingLocale!
   logoUrl: String
@@ -6558,6 +6595,10 @@ input StoreTestimonialInput {
 input StoreUtmInput {
   key: String!
   value: String!
+}
+
+type StorefrontAccess {
+  countries: [String!]!
 }
 
 input TraderInput {

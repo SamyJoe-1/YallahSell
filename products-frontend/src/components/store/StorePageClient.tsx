@@ -16,7 +16,9 @@ import {
   isAvailable,
 } from "@/lib/variants";
 import { offerSaving, readUtm, useIdempotencyKey } from "@/components/landing/order-client";
-import { TurnstileBox, useTurnstile } from "@/components/security/Turnstile";
+import { useOrderGuard } from "@/components/security/Turnstile";
+import { defaultPhoneCode, nationalNumber } from "@/lib/order-guard";
+import { CityPicker } from "@/components/landing/CityPicker";
 import { QtyStepper, useAddToCart, useStore } from "./StoreClient";
 import { CashIcon, CheckIcon, CloseIcon, LockIcon } from "./icons";
 import { WhatsAppIcon } from "@/components/landing/LandingExtras";
@@ -358,7 +360,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
   const router = useRouter();
   const { lines, subtotal, clear } = useCart(slug);
   const keyFor = useIdempotencyKey();
-  const bot = useTurnstile(locale);
+  const guard = useOrderGuard(locale);
   const [geo, setGeo] = React.useState<{ cities: string[]; phoneCodes: string[]; defaultPhoneCode: string } | null>(null);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [state, setState] = React.useState<"idle" | "sending">("idle");
@@ -396,9 +398,11 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
     const get = (k: string) => String(data.get(k) ?? "").trim();
     const next: Record<string, string> = {};
     for (const f of ["fullName", "city", "address"]) if (!get(f)) next[f] = copy.required;
-    const digits = get("phone").replace(/\D/g, "");
-    if (!digits) next.phone = copy.required;
-    else if (digits.length < 7 || digits.length > 12) next.phone = copy.phoneInvalid;
+    // 104 — the SAME rules the API applies: nothing is sent until valid.
+    const digits = nationalNumber(get("phoneCode"), get("phone")) ?? "";
+    if (!get("phone")) next.phone = copy.required;
+    else if (!digits) next.phone = copy.phoneInvalid;
+    if (get("city") && !(geo?.cities ?? []).includes(get("city"))) next.city = copy.required;
     setErrors(next);
     if (Object.keys(next).length) {
       e.currentTarget.querySelector<HTMLElement>(`[name="${Object.keys(next)[0]}"]`)?.focus();
@@ -407,11 +411,10 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
     setState("sending");
     setFailure(null);
     try {
-      const captchaToken = await bot.handle.token();
-      const res = await submitStoreOrder({
+      const res = await guard.run((extra) => submitStoreOrder({
+        ...extra,
         storeSlug: slug,
         idempotencyKey: keyFor(),
-        captchaToken,
         fullName: get("fullName"),
         phoneCode: get("phoneCode"),
         phone: digits,
@@ -419,7 +422,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
         address: get("address"),
         items: lines.map((l) => ({ landingPageId: l.pageId, skuCode: l.skuCode, quantity: l.qty })),
         utm: readUtm(),
-      });
+      }));
       try {
         sessionStorage.setItem(
           `ys-order:${slug}`,
@@ -448,7 +451,6 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
       router.push(`${base}/order-received`);
     } catch (err) {
       setState("idle");
-      bot.handle.reset();
       setFailure(err instanceof Error && err.message ? err.message : copy.required);
     }
   }
@@ -463,7 +465,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
         <Field label={copy.phone} error={errors.phone}>
           <div className="st-phone">
             <input name="phone" type="tel" inputMode="numeric" autoComplete="tel-national" className="st-input" dir="ltr" maxLength={14} />
-            <select name="phoneCode" className="st-input st-phone-code" defaultValue={geo?.defaultPhoneCode} key={geo?.defaultPhoneCode ?? "x"}>
+            <select name="phoneCode" className="st-input st-phone-code" defaultValue={defaultPhoneCode(geo?.phoneCodes ?? [], geo?.defaultPhoneCode)} key={geo ? "ready" : "x"}>
               {(geo?.phoneCodes ?? []).map((c) => (
                 <option key={c} value={c}>
                   +{c}
@@ -473,12 +475,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
           </div>
         </Field>
         <Field label={copy.city} error={errors.city}>
-          <select name="city" className="st-input" defaultValue="">
-            <option value="">{copy.cityPh}</option>
-            {(geo?.cities ?? []).map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
+          <CityPicker className="st-input" cities={geo?.cities ?? []} placeholder={copy.cityPh} invalid={Boolean(errors.city)} key={geo ? "ready" : "x"} />
         </Field>
         <Field label={copy.address} error={errors.address}>
           <input name="address" autoComplete="street-address" placeholder={copy.addressPh} className="st-input" />
@@ -535,7 +532,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
         <p className="st-co-note">
           <LockIcon size={14} /> {copy.agree}
         </p>
-        <TurnstileBox boxRef={bot.ref} />
+        {guard.ui}
         {failure ? (
           <p className="st-err" role="alert">
             {failure}

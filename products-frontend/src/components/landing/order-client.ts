@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { deviceIdentity } from "@/lib/order-guard";
 import { fireLandingPurchase } from "./Pixels";
 import type { Money } from "@/lib/catalog";
 import {
@@ -188,7 +189,7 @@ export function useLeadCapture(
       const sig = JSON.stringify(payload);
       if (sig === last.current) return;
       last.current = sig;
-      captureLandingLead(payload);
+      void deviceIdentity().then(({ deviceId }) => captureLandingLead({ ...payload, deviceId }));
     },
     [page.id, keyFor, sku?.code, qty],
   );

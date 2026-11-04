@@ -9,6 +9,7 @@ import { ProductView } from "@/components/store/StorePageClient";
 import { sanitizeLandingHtml } from "@/components/landing/StaticBlocks";
 import { StarIcon } from "@/components/store/icons";
 import { localeDigits } from "@/lib/text";
+import { LandingView } from "@/components/landing/LandingView";
 
 /**
  * `/s/[store]/p/[slug]` — the STORE product page for one landing page.
@@ -60,6 +61,11 @@ export default async function StoreProductPage({
   if (!store || !page) notFound();
   const listed = store.products.find((p) => p.slug === slug);
   if (!listed) notFound();
+
+  // 104 — LANDING-PAGE MODE: the product IS its standalone one-page landing
+  // page (order form on the page, no cart). The store chrome hides itself on
+  // this route (StoreChrome); the only way back is a quiet store link.
+  if (store.landingMode) return <LandingView page={page} storeHref={store.base || "/"} />;
 
   const copy = storeCopy(store.locale);
   const base = store.base;

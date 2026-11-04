@@ -1,4 +1,5 @@
 import { reportFault } from "./log";
+import { refusalFrom } from "./order-guard";
 import { graphqlUrl } from "./site";
 import type { Money, SkuSelection, VarietyGroup } from "./catalog";
 import { LANDING_FIXTURES } from "./landing.fixtures";
@@ -399,6 +400,9 @@ export interface LandingOrderPayload {
   idempotencyKey: string;
   /** 103 — Cloudflare Turnstile token (single use). */
   captchaToken?: string | null;
+  /** 104 — browser identity for the abuse engine (see lib/order-guard.ts). */
+  deviceId?: string;
+  fingerprint?: string;
   /**
    * Read from the URL the ad dropped the customer on. A MAP here because that
    * is what `readUtm` produces and what a caller thinks in; it is converted to
@@ -455,11 +459,12 @@ export async function submitLandingOrder(
   });
   const json = (await res.json()) as {
     data?: { submitLandingOrder: { id: string; duplicate: boolean } };
-    errors?: Array<{ message: string }>;
+    errors?: Array<{ message: string; extensions?: { details?: { reason?: string; whatsapp?: string | null } } }>;
   };
   // Surface the server's message verbatim — these are the deliberate,
-  // customer-safe validation strings from the DTO, not internals.
-  if (json.errors?.length) throw new Error(json.errors[0].message);
+  // customer-safe validation strings from the DTO, not internals. 104: typed,
+  // so the form can tell a challenge / limit / block apart.
+  if (json.errors?.length) throw refusalFrom(json.errors[0]);
   if (!json.data) throw new Error("No response from the order API");
   return json.data.submitLandingOrder;
 }
@@ -506,6 +511,8 @@ export interface LandingLeadPayload {
   skuCode?: string;
   quantity: number;
   utm?: Record<string, string> | null;
+  /** 104 — a blocked device's captures are dropped server-side. */
+  deviceId?: string;
 }
 
 /**

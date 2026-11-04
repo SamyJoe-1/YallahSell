@@ -1,7 +1,7 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { GqlExecutionContext } from '@nestjs/graphql';
 import type { AuthContextUser } from '../auth.types';
-import { clientIp } from '../../common/net/client-ip';
+import { clientCountry, clientIp } from '../../common/net/client-ip';
 
 export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthContextUser => {
@@ -29,8 +29,12 @@ export function requestMeta(req: {
   ip?: string;
   headers: Record<string, unknown>;
   socket?: { remoteAddress?: string };
-}): { ip?: string; userAgent?: string } {
+}): { ip?: string; userAgent?: string; country: string | null } {
   const ip = clientIp(req);
   const ua = req.headers['user-agent'];
-  return { ip, userAgent: typeof ua === 'string' ? ua : undefined };
+  return {
+    ip,
+    userAgent: typeof ua === 'string' ? ua : undefined,
+    country: clientCountry(req),
+  };
 }

@@ -17,6 +17,7 @@ import {
   type StoreDomainInfo,
 } from "@/lib/api/landing";
 import { Panel } from "./hub-ui";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 
 /**
  * 090 — My Store → Domain. Three states, one screen:
@@ -29,6 +30,8 @@ import { Panel } from "./hub-ui";
  */
 export function DomainTab({ merchantId }: { merchantId?: string }) {
   const { t } = useI18n();
+  const me = useDashboardUser();
+  const isStaff = (me?.permissions ?? []).includes("landing-pages.viewAll");
   const [info, setInfo] = React.useState<StoreDomainInfo | null>(null);
   const [host, setHost] = React.useState("");
   const [busy, setBusy] = React.useState<"connect" | "check" | null>(null);
@@ -210,6 +213,14 @@ export function DomainTab({ merchantId }: { merchantId?: string }) {
                   <li>{t("hub.domain.cfNote")}</li>
                   <li>{t("hub.domain.waitNote")}</li>
                 </ul>
+                {/* 104 — the storefront security check only runs on hostnames
+                    listed on the Cloudflare Turnstile widget; staff add each
+                    merchant domain there by hand. */}
+                {isStaff ? (
+                  <p className="rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 px-3 py-2 text-xs" dir="auto">
+                    {t("hub.domain.turnstile").replace("{host}", d.hostname)}
+                  </p>
+                ) : null}
                 {d.lastError ? (
                   <p className="rounded-[var(--radius-md)] bg-[var(--surface-muted)] px-3 py-2 text-xs" dir="auto">
                     {d.lastError}

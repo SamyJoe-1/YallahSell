@@ -3,7 +3,8 @@
 import * as React from "react";
 import { graphqlUrl } from "@/lib/site";
 import type { StoreCopy } from "@/lib/store.copy";
-import { TurnstileBox, useTurnstile } from "@/components/security/Turnstile";
+import { useOrderGuard } from "@/components/security/Turnstile";
+import { refusalFrom } from "@/lib/order-guard";
 
 const REASONS = ["phishing", "counterfeit", "scam", "illegal", "other"] as const;
 
@@ -17,7 +18,7 @@ export function ReportStoreForm({
   locale: string;
   copy: StoreCopy;
 }) {
-  const bot = useTurnstile(locale);
+  const guard = useOrderGuard(locale);
   const [state, setState] = React.useState<"idle" | "sending" | "done">("idle");
   const [failure, setFailure] = React.useState<string | null>(null);
 
@@ -29,7 +30,7 @@ export function ReportStoreForm({
     setState("sending");
     setFailure(null);
     try {
-      const captchaToken = await bot.handle.token();
+      await guard.run(async (extra) => {
       const res = await fetch(graphqlUrl(), {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -42,16 +43,18 @@ export function ReportStoreForm({
               reason: get("reason"),
               details: get("details").slice(0, 1000) || null,
               contact: get("contact") || null,
-              captchaToken,
+              ...extra,
             },
           },
         }),
       });
-      const json = (await res.json()) as { errors?: Array<{ message: string }> };
-      if (json.errors?.length) throw new Error(json.errors[0].message);
+      const json = (await res.json()) as {
+        errors?: Array<{ message: string; extensions?: { details?: { reason?: string } } }>;
+      };
+      if (json.errors?.length) throw refusalFrom(json.errors[0]);
+      });
       setState("done");
     } catch (err) {
-      bot.handle.reset();
       setState("idle");
       setFailure(err instanceof Error && err.message ? err.message : "Error");
     }
@@ -85,7 +88,7 @@ export function ReportStoreForm({
         <span>{copy.reportContact}</span>
         <input name="contact" type="email" className="st-input" maxLength={160} dir="ltr" />
       </label>
-      <TurnstileBox boxRef={bot.ref} />
+      {guard.ui}
       {failure ? (
         <p className="st-err" role="alert">
           {failure}

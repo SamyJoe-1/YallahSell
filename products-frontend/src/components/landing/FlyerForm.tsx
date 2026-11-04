@@ -18,7 +18,9 @@ import {
   useLeadCapture,
 } from "./order-client";
 import { OfferPicker } from "./OfferPicker";
-import { TurnstileBox, useTurnstile } from "@/components/security/Turnstile";
+import { useOrderGuard } from "@/components/security/Turnstile";
+import { defaultPhoneCode, nationalNumber } from "@/lib/order-guard";
+import { CityPicker } from "./CityPicker";
 
 /**
  * The flyer template's order form — deliberately smaller than `OrderForm`.
@@ -50,7 +52,7 @@ export function FlyerForm({
   const keyFor = useIdempotencyKey();
   const capture = useLeadCapture(page, keyFor, sku, qty);
   const router = useRouter();
-  const bot = useTurnstile(page.locale);
+  const guard = useOrderGuard(page.locale);
   const hasOffers = page.offers.length > 0 && Boolean(sku);
 
   const unit = sku?.price;
@@ -70,9 +72,12 @@ export function FlyerForm({
     for (const f of ["fullName", "city", "address"]) {
       if (!get(f)) next[f] = copy.required;
     }
-    const digits = get("phone").replace(/\D/g, "");
-    if (!digits) next.phone = copy.required;
-    else if (digits.length < 7 || digits.length > 12) next.phone = copy.phoneInvalid;
+    // 104 — the SAME rules the API applies (lib/order-guard.ts): nothing is
+    // sent until it would be accepted.
+    const digits = nationalNumber(get("phoneCode"), get("phone")) ?? "";
+    if (!get("phone")) next.phone = copy.required;
+    else if (!digits) next.phone = copy.phoneInvalid;
+    if (get("city") && !page.cities.includes(get("city"))) next.city = copy.required;
 
     setErrors(next);
     const firstBad = Object.keys(next)[0];
@@ -86,10 +91,9 @@ export function FlyerForm({
     setState("sending");
     setFailure(null);
     try {
-      const captchaToken = await bot.handle.token();
-      const result = await submitLandingOrder({
+      const result = await guard.run((extra) => submitLandingOrder({
+        ...extra,
         landingPageId: page.id,
-        captchaToken,
         skuCode: sku?.code ?? "",
         quantity: qty,
         fullName: get("fullName"),
@@ -100,7 +104,7 @@ export function FlyerForm({
         paymentMethod: payment?.value ?? "cod",
         idempotencyKey: keyFor(),
         utm: readUtm(),
-      });
+      }));
       reportPurchase(result, sku, qty, total);
       setState("done");
       goToThanks(router.push, page, {
@@ -112,7 +116,6 @@ export function FlyerForm({
       });
     } catch (err) {
       setState("idle");
-      bot.handle.reset();
       setFailure(err instanceof Error && err.message ? err.message : copy.orderFailed);
     }
   }
@@ -155,7 +158,7 @@ export function FlyerForm({
             <select
               className="lp-ctrl lp-phone-code"
               name="phoneCode"
-              defaultValue={page.defaultPhoneCode}
+              defaultValue={defaultPhoneCode(page.phoneCodes, page.defaultPhoneCode)}
               aria-label={copy.phone}
             >
               {page.phoneCodes.map((c) => (
@@ -183,18 +186,13 @@ export function FlyerForm({
               {copy.city}
               <span className="lp-req" aria-hidden="true">*</span>
             </label>
-            <select
-              className="lp-ctrl"
+            <CityPicker
               id="lp-city"
-              name="city"
-              defaultValue=""
-              aria-invalid={errors.city ? true : undefined}
-            >
-              <option value="">{copy.cityPlaceholder}</option>
-              {page.cities.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+              className="lp-ctrl"
+              cities={page.cities}
+              placeholder={copy.cityPlaceholder}
+              invalid={Boolean(errors.city)}
+            />
             {errors.city ? <span className="lp-err" role="alert">{errors.city}</span> : null}
           </div>
 
@@ -270,7 +268,7 @@ export function FlyerForm({
           </div>
         </div>
 
-        <TurnstileBox boxRef={bot.ref} />
+        {guard.ui}
         {failure ? <p className="lp-err" role="alert">{failure}</p> : null}
 
         <button

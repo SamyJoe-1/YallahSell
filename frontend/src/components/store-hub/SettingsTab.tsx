@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Ban, Phone, Power, Radar, Store as StoreIcon } from "lucide-react";
+import { Ban, Phone, Power, Radar, ShieldCheck, Store as StoreIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { SelectField, TextField } from "@/components/form/Field";
 import { MediaInput } from "@/components/form/MediaInput";
@@ -13,9 +13,11 @@ import { saveStore, setStoreActive, type StoreSettings } from "@/lib/api/landing
 import { FormGrid, HubTabs, Panel, SaveBar } from "./hub-ui";
 import { BrandPreview } from "./StoreOnboarding";
 import { BlockedPhonesPanel } from "./BlockedPhonesPanel";
+import { AbuseBlocksPanel } from "./AbuseBlocksPanel";
+import { ProtectionPanel } from "./ProtectionPanel";
 import { draftFrom, saveInput, SLUG_OK, whatsappOk, type StoreDraft } from "./store-draft";
 
-type Sub = "brand" | "contact" | "tracking" | "blocked" | "status";
+type Sub = "brand" | "contact" | "tracking" | "protection" | "blocked" | "status";
 
 /** Store identity in four short groups; one Save for all of them. */
 export function SettingsTab({
@@ -35,7 +37,7 @@ export function SettingsTab({
 }) {
   const { t } = useI18n();
   const [sub, setSub] = React.useState<Sub>(
-    (["brand", "contact", "tracking", "blocked", "status"] as const).includes(initial as Sub) ? (initial as Sub) : "brand",
+    (["brand", "contact", "tracking", "protection", "blocked", "status"] as const).includes(initial as Sub) ? (initial as Sub) : "brand",
   );
   const [d, setD] = React.useState<StoreDraft>(() => draftFrom(s));
   const [dirty, setDirty] = React.useState(false);
@@ -66,6 +68,7 @@ export function SettingsTab({
     { key: "brand" as const, label: t("hub.set.brand"), icon: StoreIcon },
     { key: "contact" as const, label: t("hub.set.contact"), icon: Phone },
     { key: "tracking" as const, label: t("hub.set.tracking"), icon: Radar, badge: d.pixels.length || undefined },
+    { key: "protection" as const, label: t("hub.prot.tab"), icon: ShieldCheck },
     { key: "blocked" as const, label: t("hub.block.tab"), icon: Ban },
     ...(isStaff && mayReview ? [{ key: "status" as const, label: t("hub.set.status"), icon: Power }] : []),
   ];
@@ -134,8 +137,13 @@ export function SettingsTab({
             />
           </div>
         </Panel>
+      ) : sub === "protection" ? (
+        <ProtectionPanel s={s} merchantId={merchantId} onSaved={onSaved} />
       ) : sub === "blocked" ? (
-        <BlockedPhonesPanel merchantId={merchantId} />
+        <div className="flex flex-col gap-4">
+          <BlockedPhonesPanel merchantId={merchantId} />
+          <AbuseBlocksPanel merchantId={merchantId} />
+        </div>
       ) : sub === "tracking" ? (
         <Panel title={t("hub.pixels.title")} hint={t("hub.pixels.hint")}>
           <PixelEditor value={d.pixels} onChange={(v) => set("pixels", v)} />
@@ -163,7 +171,7 @@ export function SettingsTab({
         </Panel>
       )}
 
-      {sub !== "status" && sub !== "blocked" ? (
+      {sub !== "status" && sub !== "blocked" && sub !== "protection" ? (
         <SaveBar dirty={dirty}>
           <Button size="sm" loading={busy} disabled={!dirty || !valid} onClick={() => void save()}>
             {t("store.save")}

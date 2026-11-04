@@ -405,6 +405,17 @@ export class LandingOrderInput {
   @MaxLength(2048)
   captchaToken?: string;
 
+  /** 104 — browser identity from our storefront (abuse engine). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9-]{16,64}$/)
+  deviceId?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[a-f0-9]{16,64}$/)
+  fingerprint?: string;
+
   /** Ad attribution, verbatim from the query string. Stored in `extra_json`. */
   @Field(() => [LandingUtmInput], { nullable: true })
   @IsOptional()
@@ -447,6 +458,8 @@ export class LandingLeadInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) address?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) skuCode?: string;
   @Field(() => Int, { defaultValue: 1 }) @IsInt() @Min(1) @Max(20) quantity: number = 1;
+  /** 104 — a blocked device's captures are dropped. */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^[A-Za-z0-9-]{16,64}$/) deviceId?: string;
 
   @Field(() => [LandingUtmInput], { nullable: true })
   @IsOptional()

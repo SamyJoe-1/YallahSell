@@ -72,18 +72,95 @@ async function lookup(host: string): Promise<HostAnswer | undefined> {
   }
 }
 
+/* ── 104 — per-store country lock ─────────────────────────────────────────
+   A store (and its landing pages) can be limited to a list of countries.
+   Visitors elsewhere get a bare "Not found" — no store name, no layout, no
+   page render, no API traffic beyond this one memoised lookup. The visitor's
+   country is Cloudflare's CF-IPCountry. The API enforces the same list on
+   every ORDER with an edge-verified country, so a forged header here at most
+   shows a page; it can never place an order. */
+const accessMemo = new Map<string, { at: number; v: string[] }>();
+
+async function allowedCountries(kind: "store" | "landing", slug: string): Promise<string[]> {
+  const k = kind + ":" + slug;
+  const hit = accessMemo.get(k);
+  if (hit && Date.now() - hit.at < MEMO_MS) return hit.v;
+  try {
+    const res = await fetch(INTERNAL_GRAPHQL_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        query: "query($s: String, $l: String) { storefrontAccess(store: $s, landing: $l) { countries } }",
+        variables: kind === "store" ? { s: slug } : { l: slug },
+      }),
+      signal: AbortSignal.timeout(3000),
+      cache: "no-store",
+    });
+    const json = (await res.json()) as { data?: { storefrontAccess: { countries: string[] } } };
+    const v = json.data?.storefrontAccess.countries ?? [];
+    if (accessMemo.size >= MEMO_MAX) accessMemo.clear();
+    accessMemo.set(k, { at: Date.now(), v });
+    return v;
+  } catch {
+    // API unreachable: do not lock everyone out of every store.
+    return hit?.v ?? [];
+  }
+}
+
+function visitorCountry(req: NextRequest): string | null {
+  const c = (req.headers.get("cf-ipcountry") ?? "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(c) && c !== "XX" && c !== "T1" ? c : null;
+}
+
+/** Null = let it through; a response = this visitor may not see it. */
+async function countryGate(req: NextRequest, kind: "store" | "landing", slug: string): Promise<NextResponse | null> {
+  const country = visitorCountry(req);
+  if (!country || !slug) return null;
+  const list = await allowedCountries(kind, slug);
+  if (!list.length || list.includes(country)) return null;
+  return new NextResponse("Not found", { status: 404, headers: { "cache-control": "private, no-store" } });
+}
+
+/** Which store / landing page a catalog-host path belongs to, if any. */
+function gateTarget(pathname: string): { kind: "store" | "landing"; slug: string } | null {
+  const s = pathname.match(/^\/s\/([a-z0-9-]{1,60})(?:\/|$)/);
+  if (s && s[1] !== "preview") return { kind: "store", slug: s[1] };
+  const l = pathname.match(/^\/lp\/([a-z0-9-]{1,120})(?:\/|$)/);
+  if (l) return { kind: "landing", slug: l[1] };
+  return null;
+}
+
 export async function proxy(req: NextRequest) {
   const host = (req.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
-  if (!host || OWN_HOSTS.has(host)) return NextResponse.next();
-
   const { pathname, search } = req.nextUrl;
-  if (PASS_THROUGH.test(pathname)) return NextResponse.next();
+
+  if (!host || OWN_HOSTS.has(host)) {
+    const t = gateTarget(pathname);
+    if (t) {
+      const blocked = await countryGate(req, t.kind, t.slug);
+      if (blocked) return blocked;
+    }
+    return NextResponse.next();
+  }
+
+  if (PASS_THROUGH.test(pathname)) {
+    const t = gateTarget(pathname);
+    if (t && t.kind === "landing") {
+      const blocked = await countryGate(req, "landing", t.slug);
+      if (blocked) return blocked;
+    }
+    return NextResponse.next();
+  }
 
   const store = await lookup(host);
   if (store === undefined) {
     return new NextResponse("Store temporarily unavailable", { status: 503, headers: { "retry-after": "30" } });
   }
   if (!store) return new NextResponse("Not found", { status: 404 });
+  {
+    const blocked = await countryGate(req, "store", store.slug);
+    if (blocked) return blocked;
+  }
 
   // One canonical host per store (subdomain → custom domain once it is live).
   const canonical = new URL(store.homeUrl);

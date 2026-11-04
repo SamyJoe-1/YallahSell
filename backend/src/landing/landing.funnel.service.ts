@@ -9,6 +9,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { isBot } from '../blog/blog.analytics.classify';
 import { landingStatsKey } from './landing.service';
+import { LandingGuardService } from './landing.guard.service';
 import type { LandingLeadInput } from './landing.models';
 
 /**
@@ -53,6 +54,7 @@ export class LandingFunnelService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
+    private readonly guard: LandingGuardService,
   ) {}
 
   onModuleInit(): void {
@@ -168,6 +170,9 @@ export class LandingFunnelService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, merchantId: true },
     });
     if (!page) return false;
+    // 104 — a device blocked for abuse does not get to fill the seller's
+    // abandoned-checkout queue either. Answers false, as for any refusal.
+    if (await this.guard.isDeviceBlocked(page.merchantId, input.deviceId)) return false;
 
     // The variety, resolved against THIS page's SKUs only (same rule as the
     // order path): a code from some other page resolves to nothing.

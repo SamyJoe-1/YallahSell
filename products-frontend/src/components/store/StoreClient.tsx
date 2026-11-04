@@ -36,6 +36,8 @@ interface Ctx {
   base: string;
   locale: "ar" | "en";
   copy: StoreCopy;
+  /** 104 — landing-page mode: no cart anywhere, products open as landing pages. */
+  landingMode?: boolean;
 }
 const StoreCtx = React.createContext<Ctx | null>(null);
 
@@ -82,8 +84,9 @@ export function SearchBox({ compact = false }: { compact?: boolean }) {
 /* ── Header cart pill ────────────────────────────────────────────────────── */
 
 export function CartButton() {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, landingMode } = useStore();
   const { count, subtotal } = useCart(slug);
+  if (landingMode) return null;
   return (
     <button type="button" className="st-cartpill" onClick={openCartDrawer} aria-label={copy.cart}>
       <span className="st-cartpill-ic">
@@ -272,8 +275,16 @@ export function AddToCartButton({
   /** 087 — the theme's glyph before the label (bag, cart), if any. */
   icon?: React.ReactNode;
 }) {
-  const { copy } = useStore();
+  const { copy, landingMode } = useStore();
   const addToCart = useAddToCart();
+  if (landingMode && !disabled) {
+    return (
+      <Link href={href} className="st-btn st-btn-main st-btn-block">
+        {icon}
+        {copy.buyNow}
+      </Link>
+    );
+  }
   if (disabled) {
     return (
       <span className="st-btn st-btn-main st-btn-block" aria-disabled="true" data-disabled="1">
@@ -360,7 +371,7 @@ export function MobileMenu({
 }
 
 export function MobileTabBar() {
-  const { slug, locale, copy, base } = useStore();
+  const { slug, locale, copy, base, landingMode } = useStore();
   const { count } = useCart(slug);
   return (
     <nav className="st-tabbar" aria-label={copy.menu}>
@@ -376,6 +387,7 @@ export function MobileTabBar() {
         <GridIcon size={22} />
         <span>{copy.categories}</span>
       </button>
+      {landingMode ? null : (
       <button type="button" onClick={openCartDrawer}>
         <span className="st-tabbar-cart">
           <CartIcon size={22} />
@@ -383,6 +395,7 @@ export function MobileTabBar() {
         </span>
         <span>{copy.cart}</span>
       </button>
+      )}
     </nav>
   );
 }

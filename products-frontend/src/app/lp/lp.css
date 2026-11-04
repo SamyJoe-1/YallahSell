@@ -1584,3 +1584,17 @@ html:has(.lp-ed) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* 104 — landing-page mode: the quiet way back to the store (flyer/editorial
+   templates have no brand bar). Deliberately small and low-contrast. */
+.lp-store-back {
+  margin: 18px auto 28px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.6;
+}
+.lp-store-back a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

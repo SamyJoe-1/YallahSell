@@ -16,6 +16,7 @@ import {
 } from "@/lib/api/landing";
 import { Panel } from "./hub-ui";
 import { BlockedPhonesPanel } from "./BlockedPhonesPanel";
+import { AbuseBlocksPanel } from "./AbuseBlocksPanel";
 
 /**
  * 103 — staff trust & safety under the Stores table: the open public abuse
@@ -94,6 +95,9 @@ export function StoreSafetyPanel() {
         )}
       </Panel>
       <BlockedPhonesPanel platform />
+      <div className="lg:col-span-2">
+        <AbuseBlocksPanel all />
+      </div>
     </div>
   );
 }

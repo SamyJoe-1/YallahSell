@@ -11,6 +11,8 @@ import { LandingStoreService } from './landing.store.service';
 import { LandingStoreDomainService } from './landing.store-domain.service';
 import { LandingSafetyService } from './landing.safety.service';
 import {
+  AbuseBlockArgs,
+  AbuseBlockListModel,
   BlockPhoneInput,
   BlockedPhoneArgs,
   BlockedPhoneListModel,
@@ -28,6 +30,7 @@ import {
   StorePagesInput,
   StoreSettingsArgs,
   StoreSettingsModel,
+  StoreProtectionInput,
 } from './landing.store.models';
 import {
   LandingLeadArgs,
@@ -240,6 +243,19 @@ export class LandingResolver {
     return this.safety.unblock(id, me.id);
   }
 
+  /** 104 — automatic abuse blocks (merchant: own store; staff: any / all). */
+  @Query(() => AbuseBlockListModel)
+  @Permissions('landing-pages.view')
+  abuseBlocks(@Args() args: AbuseBlockArgs, @CurrentUser() me: AuthContextUser): Promise<AbuseBlockListModel> {
+    return this.safety.abuseBlocks(args, me.id);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.manage')
+  liftAbuseBlock(@Args('id', { type: () => ID }) id: string, @CurrentUser() me: AuthContextUser): Promise<boolean> {
+    return this.safety.liftAbuseBlock(id, me.id);
+  }
+
   @Query(() => StoreAbuseReportListModel)
   @Permissions('landing-pages.review')
   storeAbuseReports(@Args() args: StoreAbuseReportArgs): Promise<StoreAbuseReportListModel> {
@@ -253,6 +269,16 @@ export class LandingResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
     return this.safety.closeReport(id, me.id);
+  }
+
+  /** 104 — landing-page mode + allowed countries (merchant own / staff any). */
+  @Mutation(() => StoreSettingsModel)
+  @Permissions('landing-pages.manage')
+  setStoreProtection(
+    @Args('input') input: StoreProtectionInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StoreSettingsModel> {
+    return this.stores.setProtection(input, me.id);
   }
 
   /** Staff kill switch — the same trust as taking a landing page off the web. */

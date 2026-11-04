@@ -150,12 +150,16 @@ export function StoreFooter({ store, copy }: { store: Store; copy: StoreCopy }) 
             <li>
               <Link href={base || "/"}>{copy.home}</Link>
             </li>
-            <li>
-              <Link href={`${base}/cart`}>{copy.yourCart}</Link>
-            </li>
-            <li>
-              <Link href={`${base}/checkout`}>{copy.checkout}</Link>
-            </li>
+            {store.landingMode ? null : (
+              <>
+                <li>
+                  <Link href={`${base}/cart`}>{copy.yourCart}</Link>
+                </li>
+                <li>
+                  <Link href={`${base}/checkout`}>{copy.checkout}</Link>
+                </li>
+              </>
+            )}
             <li>
               <Link href={`${base}/privacy`}>{copy.privacy}</Link>
             </li>

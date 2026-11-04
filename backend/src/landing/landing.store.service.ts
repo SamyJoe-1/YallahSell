@@ -26,6 +26,8 @@ import type {
   StoreProductModel,
   StorePublicModel,
   StoreSettingsModel,
+  StorefrontAccessModel,
+  StoreProtectionInput,
   StoreSitemapEntryModel,
 } from './landing.store.models';
 import {
@@ -163,6 +165,7 @@ export class LandingStoreService {
     layout: Prisma.JsonValue | null;
     pixels: Prisma.JsonValue | null;
     categoryPrefs: Prisma.JsonValue | null;
+    landingMode?: boolean;
   }): Promise<StorePublicModel> {
     const locale = (store.locale === 'en' ? 'en' : 'ar') as 'ar' | 'en';
     const catalog = await this.catalogFor(store.merchantId, locale, store.categoryPrefs);
@@ -172,6 +175,7 @@ export class LandingStoreService {
     const categories = catalog.categories.filter((c) => c.visible);
 
     return {
+      landingMode: store.landingMode ?? false,
       slug: store.slug,
       name: store.name,
       mark: store.mark,
@@ -465,6 +469,8 @@ export class LandingStoreService {
       locale: (store?.locale ?? 'ar') as unknown as LandingLocaleGql,
       whatsapp: store?.whatsapp ?? null,
       active: store?.active ?? true,
+      landingMode: store?.landingMode ?? false,
+      allowedCountries: readCountries(store?.allowedCountries),
       exists: Boolean(store),
       publicUrl:
         store && store.active && PUBLIC_CATALOG_URL
@@ -616,6 +622,69 @@ export class LandingStoreService {
       entityId: owner.toString(),
       entityLabel: name,
       summary: `Saved store /s/${slug}`,
+      actorId,
+    });
+    return this.settings(actorId, owner.toString());
+  }
+
+  /**
+   * 104 — PUBLIC: which visitor countries may see a store, or the store a
+   * landing page belongs to. Read by the storefront's request gate on a 60s
+   * in-process memo, so this is at most one Redis GET per slug per minute per
+   * storefront process. Cached whole (6h, `lp` — every store save bumps it).
+   * Empty list = open to everyone; unknown slug = empty (the page itself 404s).
+   */
+  async access(store?: string | null, landing?: string | null): Promise<StorefrontAccessModel> {
+    const s = (store ?? '').trim().toLowerCase().replace(/^~/, '');
+    const l = (landing ?? '').trim().toLowerCase();
+    if (!s && !l) return { countries: [] };
+    const v = await this.cache.version(LandingStoreService.NS);
+    return this.cache.getOrLoad(`cat:lp:v${v}:access:${s ? 's:' + s : 'l:' + l}`, LandingStoreService.TTL, async () => {
+      let merchantId: bigint | null = null;
+      if (s) {
+        const row = await this.db.merchantStore.findFirst({
+          where: { slug: s },
+          select: { allowedCountries: true },
+        });
+        return { countries: readCountries(row?.allowedCountries) };
+      }
+      const page = await this.db.landingPage.findFirst({
+        where: { slug: l, deletedAt: null },
+        select: { merchantId: true },
+      });
+      merchantId = page?.merchantId ?? null;
+      if (!merchantId) return { countries: [] };
+      const row = await this.db.merchantStore.findUnique({
+        where: { merchantId },
+        select: { allowedCountries: true },
+      });
+      return { countries: readCountries(row?.allowedCountries) };
+    });
+  }
+
+  /**
+   * 104 — landing-page mode + country lock. Merchant for his own store, staff
+   * for anyone's (`ownerFor`). Bumps `lp` + publishes the storefront tag:
+   * both the store payload (landingMode) and the access answers change.
+   */
+  async setProtection(input: StoreProtectionInput, actorId: bigint): Promise<StoreSettingsModel> {
+    const owner = await this.landing.ownerFor(actorId, input.merchantId);
+    const countries = [...new Set(input.allowedCountries.map((c) => c.toUpperCase()))].sort();
+    const res = await this.db.merchantStore.updateMany({
+      where: { merchantId: owner },
+      data: {
+        landingMode: input.landingMode,
+        allowedCountries: countries.length ? countries : Prisma.DbNull,
+      },
+    });
+    if (!res.count) throw AppException.validation('Set up your store first.');
+    await this.afterWrite();
+    this.activity.record({
+      action: 'store.updated',
+      entityType: 'store',
+      entityId: owner.toString(),
+      entityLabel: owner.toString(),
+      summary: `Store protection: landing mode ${input.landingMode ? 'on' : 'off'}, countries ${countries.join(',') || 'all'}`,
       actorId,
     });
     return this.settings(actorId, owner.toString());
@@ -838,4 +907,10 @@ export class LandingStoreService {
     await this.cache.bumpVersion(LandingStoreService.NS);
     this.storefront.publish(['landing:page']);
   }
+}
+
+/** 104 — stored allowed-country list → clean upper-case ISO codes. */
+function readCountries(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((c): c is string => typeof c === 'string' && /^[A-Za-z]{2}$/.test(c)).map((c) => c.toUpperCase());
 }

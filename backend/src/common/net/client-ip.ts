@@ -100,3 +100,22 @@ export function clientIp(req: {
   }
   return edge ?? undefined;
 }
+
+/**
+ * 104 — the visitor's country (ISO alpha-2, upper case) from Cloudflare's
+ * `CF-IPCountry`, trusted under the SAME rule as `clientIp`: only when the edge
+ * peer is a Cloudflare address. Null when unknown (`XX`), Tor (`T1`), or the
+ * request did not come through Cloudflare — callers treat null as "cannot
+ * tell" and do not lock anyone out on it.
+ */
+export function clientCountry(req: {
+  ip?: string;
+  headers: Record<string, unknown>;
+  socket?: { remoteAddress?: string };
+}): string | null {
+  const edge = normaliseIp(req.ip ?? req.socket?.remoteAddress);
+  if (!edge || !isCloudflareIp(edge)) return null;
+  const raw = req.headers['cf-ipcountry'];
+  const c = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return /^[A-Z]{2}$/.test(c) && c !== 'XX' && c !== 'T1' ? c : null;
+}

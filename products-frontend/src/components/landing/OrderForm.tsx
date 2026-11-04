@@ -18,7 +18,9 @@ import {
   useLeadCapture,
 } from "./order-client";
 import { OfferPicker } from "./OfferPicker";
-import { TurnstileBox, useTurnstile } from "@/components/security/Turnstile";
+import { useOrderGuard } from "@/components/security/Turnstile";
+import { defaultPhoneCode, nationalNumber } from "@/lib/order-guard";
+import { CityPicker } from "./CityPicker";
 
 /**
  * The order form — the page's only destination.
@@ -53,7 +55,7 @@ export function OrderForm({
 
   const keyFor = useIdempotencyKey();
   const capture = useLeadCapture(page, keyFor, sku, qty);
-  const bot = useTurnstile(page.locale);
+  const guard = useOrderGuard(page.locale);
   const router = useRouter();
   const hasOffers = page.offers.length > 0 && Boolean(sku);
   const money = (m: Money) => formatMoney(m, page.locale);
@@ -76,9 +78,12 @@ export function OrderForm({
     for (const f of ["fullName", "city", "address"]) {
       if (!get(f)) next[f] = copy.required;
     }
-    const digits = get("phone").replace(/\D/g, "");
-    if (!digits) next.phone = copy.required;
-    else if (digits.length < 7 || digits.length > 12) next.phone = copy.phoneInvalid;
+    // 104 — the SAME rules the API applies (lib/order-guard.ts): nothing is
+    // sent until it would be accepted.
+    const digits = nationalNumber(get("phoneCode"), get("phone")) ?? "";
+    if (!get("phone")) next.phone = copy.required;
+    else if (!digits) next.phone = copy.phoneInvalid;
+    if (get("city") && !page.cities.includes(get("city"))) next.city = copy.required;
 
     setErrors(next);
     const firstBad = Object.keys(next)[0];
@@ -92,10 +97,9 @@ export function OrderForm({
     setState("sending");
     setFailure(null);
     try {
-      const captchaToken = await bot.handle.token();
-      const result = await submitLandingOrder({
+      const result = await guard.run((extra) => submitLandingOrder({
+        ...extra,
         landingPageId: page.id,
-        captchaToken,
         // The SKU, not a price. The server re-derives what this costs.
         skuCode: sku?.code ?? "",
         quantity: qty,
@@ -107,7 +111,7 @@ export function OrderForm({
         paymentMethod: get("payment"),
         idempotencyKey: keyFor(),
         utm: readUtm(),
-      });
+      }));
       // Only now, and only if it was not a retry of an order we already have.
       reportPurchase(result, sku, qty, lineTotal);
       setState("done");
@@ -120,7 +124,6 @@ export function OrderForm({
       });
     } catch (err) {
       setState("idle");
-      bot.handle.reset(); // tokens are single-use: a retry needs a fresh one
       // The server's own customer-safe message when it gave one; never a stack.
       setFailure(err instanceof Error && err.message ? err.message : copy.orderFailed);
     }
@@ -159,7 +162,7 @@ export function OrderForm({
             <select
               className="lp-ctrl lp-phone-code"
               name="phoneCode"
-              defaultValue={page.defaultPhoneCode}
+              defaultValue={defaultPhoneCode(page.phoneCodes, page.defaultPhoneCode)}
               aria-label={copy.phone}
             >
               {page.phoneCodes.map((c) => (
@@ -184,18 +187,13 @@ export function OrderForm({
 
         <div className={hasOffers ? undefined : "lp-row2"}>
           <Field id="lp-city" name="city" label={copy.city} error={errors.city}>
-            <select
-              className="lp-ctrl"
+            <CityPicker
               id="lp-city"
-              name="city"
-              defaultValue=""
-              aria-invalid={errors.city ? true : undefined}
-            >
-              <option value="">{copy.cityPlaceholder}</option>
-              {page.cities.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+              className="lp-ctrl"
+              cities={page.cities}
+              placeholder={copy.cityPlaceholder}
+              invalid={Boolean(errors.city)}
+            />
           </Field>
 
           {hasOffers ? null : (
@@ -276,7 +274,7 @@ export function OrderForm({
           </div>
         </div>
 
-        <TurnstileBox boxRef={bot.ref} />
+        {guard.ui}
 
         {failure ? (
           <p className="lp-err" role="alert">

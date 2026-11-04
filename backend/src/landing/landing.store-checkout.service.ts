@@ -8,7 +8,7 @@ import { OrderCreateService } from '../orders/order-create.service';
 import { OrderItemsService } from '../orders/order-items.service';
 import { LandingPublicService } from './landing.public.service';
 import { LandingFunnelService } from './landing.funnel.service';
-import { LandingGuardService } from './landing.guard.service';
+import { LandingGuardService, type Visitor } from './landing.guard.service';
 import { readOffers, totalFor } from './landing.offers';
 import type { StoreOrderInput, StoreOrderResultModel } from './landing.store.models';
 
@@ -54,17 +54,29 @@ export class LandingStoreCheckoutService {
     private readonly guard: LandingGuardService,
   ) {}
 
-  async submit(input: StoreOrderInput, ip: string | null): Promise<StoreOrderResultModel> {
+  async submit(input: StoreOrderInput, visitor: Visitor): Promise<StoreOrderResultModel> {
     const store = await this.db.merchantStore.findFirst({
       where: { slug: input.storeSlug.trim().toLowerCase(), active: true },
-      select: { slug: true, merchantId: true },
+      select: { slug: true, merchantId: true, allowedCountries: true, whatsapp: true },
     });
     if (!store) throw AppException.validation('This store is not available.');
 
-    // Rate limited on the first page, like the single-page form: per IP and
-    // per page, failing open on a Redis outage (see `rateLimit`).
-    await this.pub.rateLimit(input.items[0].landingPageId, ip);
-    await this.guard.assertHuman(input.captchaToken, ip);
+    // Page-flood ceiling on the first page, then the abuse engine (104) —
+    // BEFORE any validation, so failed attempts count too.
+    await this.pub.rateLimit(input.items[0].landingPageId);
+    const who: Visitor = {
+      ...visitor,
+      captchaToken: input.captchaToken,
+      deviceId: input.deviceId,
+      fingerprint: input.fingerprint,
+    };
+    await this.guard.preflight(who, {
+      merchantId: store.merchantId,
+      pageId: input.items[0].landingPageId,
+      phoneCode: input.phoneCode,
+      phone: input.phone,
+      allowedCountries: store.allowedCountries,
+    });
 
     const ids = [...new Set(input.items.map((i) => i.landingPageId))];
     const pages = await this.db.landingPage.findMany({
@@ -113,7 +125,10 @@ export class LandingStoreCheckoutService {
 
     // 103 — blocklist + per-phone daily cap, AFTER every validation above so a
     // malformed request never burns a real customer's daily allowance.
-    await this.guard.assertPhoneAllowed(store.merchantId, input.phoneCode, input.phone);
+    await this.guard.assertPhoneAllowed(store.merchantId, input.phoneCode, input.phone, who, {
+      quota: true,
+      whatsapp: store.whatsapp,
+    });
 
     const groups = new Map<string, Line[]>();
     for (const l of lines) groups.set(l.group, [...(groups.get(l.group) ?? []), l]);

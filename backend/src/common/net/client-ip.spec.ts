@@ -1,4 +1,9 @@
-import { clientIp, isCloudflareIp, normaliseIp } from './client-ip';
+import {
+  clientCountry,
+  clientIp,
+  isCloudflareIp,
+  normaliseIp,
+} from './client-ip';
 
 describe('clientIp', () => {
   it('honours CF-Connecting-IP only when the edge peer is Cloudflare', () => {
@@ -38,5 +43,19 @@ describe('clientIp', () => {
   it('normalises', () => {
     expect(normaliseIp('::ffff:10.0.0.1')).toBe('10.0.0.1');
     expect(normaliseIp('x')).toBeNull();
+  });
+});
+
+describe('clientCountry', () => {
+  it('reads CF-IPCountry only from a Cloudflare edge', () => {
+    expect(
+      clientCountry({ ip: '162.158.1.10', headers: { 'cf-ipcountry': 'sa' } }),
+    ).toBe('SA');
+    expect(
+      clientCountry({ ip: '45.12.9.9', headers: { 'cf-ipcountry': 'SA' } }),
+    ).toBeNull();
+    expect(
+      clientCountry({ ip: '162.158.1.10', headers: { 'cf-ipcountry': 'XX' } }),
+    ).toBeNull();
   });
 });

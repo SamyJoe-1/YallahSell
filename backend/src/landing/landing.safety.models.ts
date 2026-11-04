@@ -10,6 +10,7 @@ import {
 import {
   IsBoolean,
   IsEmail,
+  Matches,
   IsIn,
   IsInt,
   IsNumberString,
@@ -120,6 +121,17 @@ export class ReportStoreInput {
   @IsString()
   @MaxLength(2048)
   captchaToken?: string;
+
+  /** 104 — browser identity from our storefront (abuse engine). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9-]{16,64}$/)
+  deviceId?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[a-f0-9]{16,64}$/)
+  fingerprint?: string;
 }
 
 @ObjectType('StoreAbuseReport')
@@ -150,6 +162,53 @@ export class StoreAbuseReportArgs {
   @Field(() => StoreAbuseStatusGql, { nullable: true })
   @IsOptional()
   status?: StoreAbuseStatusGql;
+  @Field(() => Int, { defaultValue: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  page: number = 1;
+  @Field(() => Int, { defaultValue: 25 })
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  perPage: number = 25;
+}
+
+/* ── 104 — automatic abuse blocks ────────────────────────────────────────── */
+
+@ObjectType('AbuseBlock')
+export class AbuseBlockModel {
+  @Field(() => ID) id!: string;
+  /** phone | device | fp | ip */
+  @Field() kind!: string;
+  @Field() value!: string;
+  /** block (refused) | challenge (must pass Turnstile) */
+  @Field() mode!: string;
+  /** phone_daily | ip_burst */
+  @Field() reason!: string;
+  @Field(() => Int) strike!: number;
+  /** Null = permanent. */
+  @Field(() => String, { nullable: true }) until?: string | null;
+  /** Null = platform-wide. */
+  @Field(() => String, { nullable: true }) merchantId?: string | null;
+  @Field() createdAt!: string;
+}
+
+@ObjectType('AbuseBlockList')
+export class AbuseBlockListModel {
+  @Field(() => [AbuseBlockModel]) rows!: AbuseBlockModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+@ArgsType()
+export class AbuseBlockArgs {
+  /** Staff: one merchant's store. Ignored for merchants (always their own). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  merchantId?: string;
+  /** Staff: every active block on the platform. */
+  @Field({ defaultValue: false }) @IsBoolean() all: boolean = false;
   @Field(() => Int, { defaultValue: 1 })
   @IsInt()
   @Min(1)

@@ -6,8 +6,14 @@ import { AuthzService } from '../authz/authz.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import { LandingService } from './landing.service';
-import { LandingGuardService, phoneKey } from './landing.guard.service';
+import {
+  LandingGuardService,
+  phoneKey,
+  type Visitor,
+} from './landing.guard.service';
 import type {
+  AbuseBlockArgs,
+  AbuseBlockListModel,
   BlockPhoneInput,
   BlockedPhoneArgs,
   BlockedPhoneListModel,
@@ -161,13 +167,106 @@ export class LandingSafetyService {
     return true;
   }
 
+  /* ── 104 — automatic abuse blocks ──────────────────────────────────────── */
+
+  /**
+   * ACTIVE blocks only (not lifted, not expired), newest first, paged in SQL
+   * on `idx_ab_list`. Merchant: his store's blocks. Staff: a merchant's, or
+   * `all` = every block on the platform (incl. platform-wide permanents).
+   */
+  async abuseBlocks(
+    args: AbuseBlockArgs,
+    actorId: bigint,
+  ): Promise<AbuseBlockListModel> {
+    const isStaff = await this.authz.hasAny(actorId, ['landing-pages.viewAll']);
+    const all = isStaff && args.all;
+    const owner = all
+      ? null
+      : await this.landing.ownerFor(actorId, args.merchantId);
+    const where: Prisma.AbuseBlockWhereInput = {
+      liftedAt: null,
+      OR: [{ until: null }, { until: { gt: new Date() } }],
+      ...(owner !== null ? { scopeKey: { in: [owner, 0n] } } : {}),
+    };
+    const total = await this.db.abuseBlock.count({ where });
+    const info = pageInfo(total, args.page, args.perPage);
+    const rows = await this.db.abuseBlock.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (info.page - 1) * args.perPage,
+      take: args.perPage,
+    });
+    return {
+      rows: rows.map((r) => ({
+        id: r.id.toString(),
+        kind: r.kind,
+        value: r.value,
+        mode: r.mode,
+        reason: r.reason,
+        strike: r.strike,
+        until: r.until?.toISOString() ?? null,
+        merchantId: r.merchantId?.toString() ?? null,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      pageInfo: { ...info, to: total === 0 ? 0 : info.from + rows.length - 1 },
+    };
+  }
+
+  /**
+   * Lift a block. A merchant may lift only his store's own; platform-wide
+   * (permanent) blocks need `landing-pages.review`. Kept as a row (audit).
+   * The strike COUNT is not reset: a lifted abuser who reoffends still
+   * escalates — lifting is mercy, not amnesia.
+   */
+  async liftAbuseBlock(id: string, actorId: bigint): Promise<boolean> {
+    let rowId: bigint;
+    try {
+      rowId = BigInt(id);
+    } catch {
+      throw AppException.validation('That block is not valid.');
+    }
+    const row = await this.db.abuseBlock.findUnique({
+      where: { id: rowId },
+      select: { merchantId: true, kind: true },
+    });
+    if (!row) return true;
+    if (row.merchantId === null) {
+      if (!(await this.authz.hasAny(actorId, ['landing-pages.review']))) {
+        throw AppException.forbidden(
+          'Only reviewers can lift a platform-wide block.',
+        );
+      }
+    } else {
+      const owner = await this.landing.ownerFor(
+        actorId,
+        row.merchantId.toString(),
+      );
+      if (owner !== row.merchantId)
+        throw AppException.forbidden('That block is not yours.');
+    }
+    await this.db.abuseBlock.updateMany({
+      where: { id: rowId, liftedAt: null },
+      data: { liftedAt: new Date(), liftedBy: actorId },
+    });
+    this.activity.record({
+      action: 'store.phone.unblocked',
+      entityType: 'store',
+      entityId: row.merchantId?.toString() ?? 'platform',
+      entityLabel: `${row.kind} #${id}`,
+      summary: `Lifted an automatic ${row.kind} block`,
+      actorId,
+    });
+    return true;
+  }
+
   /* ── abuse reports ─────────────────────────────────────────────────────── */
 
   /**
    * PUBLIC. Answers `true` for unknown and switched-off stores alike, so the
    * form cannot probe which slugs exist. Bot-checked and 5/hour/IP.
    */
-  async report(input: ReportStoreInput, ip: string | null): Promise<boolean> {
+  async report(input: ReportStoreInput, visitor: Visitor): Promise<boolean> {
+    const ip = visitor.ip;
     const bucket = Math.floor(Date.now() / 3_600_000);
     if (ip) {
       const n = await this.cache.incrWindow(
@@ -180,13 +279,29 @@ export class LandingSafetyService {
         );
       }
     }
-    await this.guard.assertHuman(input.captchaToken, ip);
-
     const store = await this.db.merchantStore.findFirst({
       where: { slug: input.storeSlug.trim().toLowerCase(), active: true },
-      select: { id: true, slug: true },
+      select: {
+        id: true,
+        slug: true,
+        merchantId: true,
+        allowedCountries: true,
+      },
     });
     if (!store) return true;
+    // 104 — same engine as the order doors: a report is an attempt too.
+    await this.guard.preflight(
+      {
+        ...visitor,
+        captchaToken: input.captchaToken,
+        deviceId: input.deviceId,
+        fingerprint: input.fingerprint,
+      },
+      {
+        merchantId: store.merchantId,
+        allowedCountries: store.allowedCountries,
+      },
+    );
     await this.db.storeAbuseReport.create({
       data: {
         storeId: store.id,

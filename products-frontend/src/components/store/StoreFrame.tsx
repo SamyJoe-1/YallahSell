@@ -5,6 +5,7 @@ import { storeFontClass } from "@/lib/store.fonts";
 import { Pixels } from "@/components/landing/Pixels";
 import { StoreProvider } from "./StoreClient";
 import { StoreFooter, StoreHeader } from "./StoreBlocks";
+import { StoreChrome } from "./StoreChrome";
 
 /**
  * The store's outer frame: colours, theme, type, header, footer, cart. Used
@@ -52,10 +53,14 @@ export function StoreFrame({
       {/* 085 — the seller's store-wide pixels: page view on every store page,
           purchase fired by the checkout on an order the API accepted. */}
       {preview ? null : <Pixels pixels={store.pixels} />}
-      <StoreProvider value={{ slug: store.slug, base: store.base, locale: store.locale, copy }}>
-        <StoreHeader store={store} copy={copy} />
+      <StoreProvider value={{ slug: store.slug, base: store.base, locale: store.locale, copy, landingMode: store.landingMode }}>
+        <StoreChrome landingMode={store.landingMode}>
+          <StoreHeader store={store} copy={copy} />
+        </StoreChrome>
         <main className="st-main">{children}</main>
-        <StoreFooter store={store} copy={copy} />
+        <StoreChrome landingMode={store.landingMode}>
+          <StoreFooter store={store} copy={copy} />
+        </StoreChrome>
       </StoreProvider>
     </div>
   );

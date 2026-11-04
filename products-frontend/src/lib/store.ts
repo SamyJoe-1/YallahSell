@@ -1,5 +1,6 @@
 import { reportFault } from "./log";
 import { graphqlUrl, SITE } from "./site";
+import { refusalFrom } from "./order-guard";
 import { storeLink, storeRoute } from "./store-host";
 import type { Money } from "./catalog";
 import {
@@ -111,6 +112,8 @@ export interface StoreLayout {
 
 export interface Store {
   slug: string;
+  /** 104 — products open as standalone landing pages; no cart. */
+  landingMode: boolean;
   name: string;
   mark: string;
   tagline?: string | null;
@@ -144,7 +147,7 @@ const SLIDE = "{ image eyebrow title subtitle cta href }";
 const STORE_QUERY = `
   query Store($slug: String!) {
     store(slug: $slug) {
-      slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp homeUrl
+      slug landingMode name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp homeUrl
       products {
         pageId slug title badge countryCode inStock freeShipping offerQty
         categoryId skuCount defaultSkuCode ordersCount createdAt
@@ -225,6 +228,9 @@ export interface StoreOrderPayload {
   idempotencyKey: string;
   /** 103 — Cloudflare Turnstile token (single use). */
   captchaToken?: string | null;
+  /** 104 — browser identity for the abuse engine (see lib/order-guard.ts). */
+  deviceId?: string;
+  fingerprint?: string;
   fullName: string;
   phoneCode: string;
   phone: string;
@@ -261,9 +267,9 @@ export async function submitStoreOrder(p: StoreOrderPayload): Promise<StoreOrder
   });
   const json = (await res.json()) as {
     data?: { submitStoreOrder: StoreOrderResult };
-    errors?: Array<{ message: string }>;
+    errors?: Array<{ message: string; extensions?: { details?: { reason?: string; whatsapp?: string | null } } }>;
   };
-  if (json.errors?.length) throw new Error(json.errors[0].message);
+  if (json.errors?.length) throw refusalFrom(json.errors[0]);
   if (!json.data) throw new Error("No response from the order API");
   return json.data.submitStoreOrder;
 }

@@ -179,8 +179,9 @@ export function MenuTrigger({ label = false }: { label?: boolean }) {
 
 /** Bag/cart glyph with the item count — the themes' header cart. */
 export function CartTrigger() {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, landingMode } = useStore();
   const { count } = useCart(slug);
+  if (landingMode) return null;
   return (
     <button type="button" className="st-th-icon st-th-cart" onClick={openCartDrawer} aria-label={copy.cart}>
       <BagIcon size={21} />

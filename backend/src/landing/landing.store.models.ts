@@ -26,6 +26,7 @@ import {
   Min,
   MinLength,
   ValidateNested,
+  Matches,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { MoneyModel } from '../catalog/catalog.models';
@@ -212,6 +213,8 @@ export class StoreLayoutModel {
 @ObjectType('Store')
 export class StorePublicModel {
   @Field() slug!: string;
+  /** 104 — products open as standalone landing pages (no cart). */
+  @Field({ defaultValue: false }) landingMode!: boolean;
   @Field() name!: string;
   @Field() mark!: string;
   @Field(() => String, { nullable: true }) tagline?: string | null;
@@ -275,6 +278,9 @@ export class StorePageRowModel {
 
 @ObjectType('StoreSettings')
 export class StoreSettingsModel {
+  /** 104 — store protection settings. */
+  @Field({ defaultValue: false }) landingMode!: boolean;
+  @Field(() => [String]) allowedCountries!: string[];
   /** Null until the seller saves his store the first time. */
   @Field(() => String, { nullable: true }) slug?: string | null;
   @Field(() => String, { nullable: true }) name?: string | null;
@@ -501,6 +507,9 @@ export class StoreOrderInput {
   @Field() @IsUUID('4') idempotencyKey!: string;
   /** 103 — Cloudflare Turnstile token; required when the challenge is on. */
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2048) captchaToken?: string;
+  /** 104 — browser identity from our storefront (abuse engine). */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^[A-Za-z0-9-]{16,64}$/) deviceId?: string;
+  @Field({ nullable: true }) @IsOptional() @Matches(/^[a-f0-9]{16,64}$/) fingerprint?: string;
   @Field() @IsString() @MinLength(2) @MaxLength(120) fullName!: string;
   @Field() @IsString() @MaxLength(6) phoneCode!: string;
   @Field() @IsString() @MaxLength(32) phone!: string;
@@ -651,4 +660,24 @@ export class ConnectStoreDomainInput {
   @Field() @IsString() @MaxLength(300) hostname!: string;
   /** Staff only — same scoping as `SaveStoreInput.merchantId`. */
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
+}
+
+/* ── 104 — store protection: landing mode + country lock ─────────────────── */
+@InputType('StoreProtectionInput')
+export class StoreProtectionInput {
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
+  @Field() @IsBoolean() landingMode!: boolean;
+  /** ISO alpha-2 codes. Empty = open to every country. */
+  @Field(() => [String])
+  @IsArray()
+  @ArrayMaxSize(250)
+  @Matches(/^[A-Za-z]{2}$/, { each: true })
+  allowedCountries!: string[];
+}
+
+/** Public: which visitor countries may see a store / a landing page. */
+@ObjectType('StorefrontAccess')
+export class StorefrontAccessModel {
+  /** Empty = everyone. */
+  @Field(() => [String]) countries!: string[];
 }
