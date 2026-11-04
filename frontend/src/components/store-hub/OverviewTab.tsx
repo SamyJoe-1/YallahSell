@@ -37,9 +37,20 @@ export function OverviewTab({
   const { t } = useI18n();
   const st = s.stats;
   const cvr = st.views30d ? ((st.orders30d / st.views30d) * 100).toFixed(1) : null;
-  const revenue = st.revenue30d.length
-    ? st.revenue30d.map((m) => formatMoney(m.amount, m.currencyCode)).join(" · ")
-    : "0";
+  // One line per currency, zero amounts dropped — joined on one line it
+  // overflowed the card and got cut ("28.00 KWD · 0.00 S…").
+  const earned = st.revenue30d.filter((m) => Number(m.amount) !== 0);
+  const revenue = earned.length ? (
+    <span className="flex flex-col">
+      {earned.map((m) => (
+        <span key={m.currencyCode} className="whitespace-nowrap">
+          {formatMoney(m.amount, m.currencyCode)}
+        </span>
+      ))}
+    </span>
+  ) : (
+    "0"
+  );
 
   const checklist: { done: boolean; label: MessageKey; tab: HubTab; sub?: string }[] = [
     { done: Boolean(s.logoUrl), label: "hub.check.logo", tab: "settings", sub: "brand" },

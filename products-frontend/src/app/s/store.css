@@ -3445,21 +3445,13 @@
   white-space: nowrap;
 }
 
-/* ── 104 — every store, every theme, in ONE centred frame ──────────────────
-   Content rows were already capped (.st-wrap, 1440px) but full-bleed bands —
-   header bars, heroes, section backgrounds, the footer — stretched with the
-   viewport, so zooming far out (or a very wide monitor) pulled the design
-   apart. The whole store now lives in a frame no wider than 1600px, centred,
-   with a quiet neutral beyond it. Fixed overlays (drawer, scrim, WhatsApp
-   button, mobile tab bar) stay viewport-anchored, which is what they are for.
-   The editor's live preview iframe is exempt: it sizes itself. */
-.st:not([data-preview]) {
+/* ── 104 — the page's SECTIONS live in one centred container ──────────────
+   Zooming far out (or a very wide monitor) stretched full-bleed section bands
+   (heroes, sliders, banners, product rows) and pulled the layout apart. The
+   content area — every section between the header and the footer — is now
+   capped at 1600px and centred. The header/navbar, announcement bar and
+   footer stay FULL WIDTH, as designed. The editor's live preview is exempt. */
+.st:not([data-preview]) .st-main {
   max-width: 1600px;
   margin-inline: auto;
-  min-height: 100vh;
-  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.05);
-}
-html:has(.st:not([data-preview])),
-html:has(.st:not([data-preview])) body {
-  background: #eceef2;
 }

@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import {
-  ArrowLeft,
   Copy,
   ExternalLink,
   FolderTree,
@@ -14,7 +13,6 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { Spinner } from "@/components/ui/Modal";
-import Link from "next/link";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -51,7 +49,6 @@ export function StoreHub({
   initialTab,
   initialSub,
   merchantId,
-  backHref,
 }: {
   initialTab?: string;
   initialSub?: string;
@@ -133,12 +130,6 @@ export function StoreHub({
 
   return (
     <div className="flex w-full flex-col gap-4">
-      {backHref ? (
-        <Link href={backHref} className="inline-flex items-center gap-1 self-start text-sm text-[var(--text-body)] hover:underline">
-          <ArrowLeft className="h-4 w-4 rtl:rotate-180" /> {t("nav.allStores")}
-        </Link>
-      ) : null}
-
       {error ? <ErrorState code={500} /> : null}
       {!error && !s && !staffWithoutMerchant ? (
         <div className="flex justify-center py-20">
@@ -166,7 +157,7 @@ export function StoreHub({
           />
           {tab === "overview" ? <OverviewTab s={s} go={go} merchantId={mid} /> : null}
           {tab === "products" ? (
-            <ProductsTab key={version} s={s} merchantId={mid} isStaff={isStaff} onChanged={load} sub={sub} go={go} />
+            <ProductsTab key={version} s={s} merchantId={mid} isStaff={isStaff} mayReview={mayReview} onChanged={load} sub={sub} go={go} />
           ) : null}
           {tab === "categories" ? <CategoriesTab key={version} s={s} merchantId={mid} /> : null}
           {tab === "abandoned" ? <LandingLeadsTable embedded merchantId={mid} /> : null}
