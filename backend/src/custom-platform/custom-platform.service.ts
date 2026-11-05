@@ -32,8 +32,13 @@ export interface Platform {
   name: string;
   baseUrl: string;
   locale: Locale;
+  /** users.id of the merchant this platform belongs to (null = legacy, not linked yet). */
+  marketerId: string | null;
+  marketerName: string | null;
   /** Key names + masked tails only — values never leave the server. */
   headers: { key: string; masked: string }[];
+  productsEnabled: boolean;
+  webhookEnabled: boolean;
   createdAt: Date;
 }
 
@@ -84,6 +89,9 @@ interface PlatformRow {
   base_url: string;
   headers_enc: Buffer | null;
   locale: Locale;
+  marketer_id: bigint | null;
+  products_enabled?: number | boolean | null;
+  webhook_enabled?: number | boolean | null;
   created_at: Date;
 }
 
@@ -139,12 +147,17 @@ export class CustomPlatformService {
     }
   }
 
-  private toPlatform(r: PlatformRow): Platform {
+  private toPlatform(r: PlatformRow, names?: Map<string, string>): Platform {
+    const mid = r.marketer_id === null || r.marketer_id === undefined ? null : String(r.marketer_id);
     return {
       id: Number(r.id),
       name: r.name,
       baseUrl: r.base_url,
       locale: r.locale,
+      marketerId: mid,
+      marketerName: mid ? (names?.get(mid) ?? `#${mid}`) : null,
+      productsEnabled: truthy(r.products_enabled),
+      webhookEnabled: truthy(r.webhook_enabled),
       headers: this.headersOf(r).map((h) => ({
         key: h.key,
         masked: h.value.length <= 4 ? '••••' : `••••${h.value.slice(-4)}`,
@@ -155,21 +168,44 @@ export class CustomPlatformService {
 
   private async platformRow(id: number): Promise<PlatformRow> {
     const rows = await this.db.$queryRaw<PlatformRow[]>`
-      SELECT id, name, base_url, headers_enc, locale, created_at
+      SELECT id, name, base_url, headers_enc, locale, marketer_id, created_at
         FROM custom_platforms WHERE id = ${id} AND deleted_at IS NULL`;
     if (!rows[0]) throw AppException.notFound('Platform not found');
     return rows[0];
   }
 
+  private async merchantNames(rows: PlatformRow[]): Promise<Map<string, string>> {
+    const ids = [...new Set(rows.map((r) => r.marketer_id).filter((x): x is bigint => x !== null && x !== undefined))];
+    const out = new Map<string, string>();
+    if (ids.length === 0) return out;
+    const us = await this.db.$queryRaw<{ id: bigint; username: string | null; email: string | null }[]>`
+      SELECT id, username, email FROM users WHERE id IN (${Prisma.join(ids)})`;
+    for (const u of us) out.set(String(u.id), u.username || u.email || `#${u.id}`);
+    return out;
+  }
+
+  /** Admin list (cold path, a handful of rows): the table filters/pages it in memory. */
   async list(): Promise<Platform[]> {
     const rows = await this.db.$queryRaw<PlatformRow[]>`
-      SELECT id, name, base_url, headers_enc, locale, created_at
-        FROM custom_platforms WHERE deleted_at IS NULL ORDER BY name, id LIMIT 500`;
-    return rows.map((r) => this.toPlatform(r));
+      SELECT p.id, p.name, p.base_url, p.headers_enc, p.locale, p.marketer_id, p.created_at,
+             (SELECT MAX(f.enabled) FROM custom_platform_feeds f WHERE f.platform_id = p.id) AS products_enabled,
+             (SELECT MAX(w.enabled) FROM custom_platform_webhooks w WHERE w.platform_id = p.id) AS webhook_enabled
+        FROM custom_platforms p WHERE p.deleted_at IS NULL ORDER BY p.name, p.id LIMIT 500`;
+    const names = await this.merchantNames(rows);
+    return rows.map((r) => this.toPlatform(r, names));
   }
 
   async get(id: number): Promise<Platform> {
-    return this.toPlatform(await this.platformRow(id));
+    const r = await this.platformRow(id);
+    return this.toPlatform(r, await this.merchantNames([r]));
+  }
+
+  /** sha256 of the connection (url + credentials) plus caller parts — a test is valid only for this. */
+  async fingerprint(platformId: number, parts: unknown[]): Promise<string> {
+    const p = await this.platformRow(platformId);
+    return createHash('sha256')
+      .update(JSON.stringify([p.base_url, this.headersOf(p), ...parts]))
+      .digest('hex');
   }
 
   /**
@@ -177,7 +213,7 @@ export class CustomPlatformService {
    * value on an EXISTING key keeps the stored value (values are write-only).
    */
   async save(
-    input: { id?: number; name: string; baseUrl: string; locale: Locale; headers: HeaderPair[] },
+    input: { id?: number; name: string; baseUrl: string; locale: Locale; marketerId: string; headers: HeaderPair[] },
     actorId: bigint,
   ): Promise<Platform> {
     const name = input.name.trim();
@@ -189,6 +225,10 @@ export class CustomPlatformService {
       throw AppException.validation(`Base URL: ${(e as Error).message}`);
     }
     if (baseUrl.length > 500) throw AppException.validation('Base URL is too long.');
+    if (!/^\d{1,18}$/.test(input.marketerId)) throw AppException.validation('Pick the merchant this store belongs to.');
+    const marketer = BigInt(input.marketerId);
+    const u = await this.db.$queryRaw<{ id: bigint }[]>`SELECT id FROM users WHERE id = ${marketer}`;
+    if (!u[0]) throw AppException.validation('No user has that ID.');
 
     const old = input.id ? this.headersOf(await this.platformRow(input.id)) : [];
     const seen = new Set<string>();
@@ -216,13 +256,13 @@ export class CustomPlatformService {
     if (id) {
       await this.db.$executeRaw`
         UPDATE custom_platforms SET name = ${name}, base_url = ${baseUrl},
-               headers_enc = ${enc}, locale = ${input.locale}
+               headers_enc = ${enc}, locale = ${input.locale}, marketer_id = ${marketer}
          WHERE id = ${id} AND deleted_at IS NULL`;
     } else {
       await this.db.$transaction(async (tx) => {
         await tx.$executeRaw`
-          INSERT INTO custom_platforms (name, base_url, headers_enc, locale, created_by)
-          VALUES (${name}, ${baseUrl}, ${enc}, ${input.locale}, ${actorId})`;
+          INSERT INTO custom_platforms (name, base_url, headers_enc, locale, marketer_id, created_by)
+          VALUES (${name}, ${baseUrl}, ${enc}, ${input.locale}, ${marketer}, ${actorId})`;
         const r = await tx.$queryRaw<{ id: bigint }[]>`SELECT LAST_INSERT_ID() AS id`;
         id = Number(r[0].id);
         await tx.$executeRaw`

@@ -2,34 +2,44 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
-import { CustomPlatformService, type HttpMethod } from './custom-platform.service';
+import { CustomPlatformService, type HttpMethod, type SendResult } from './custom-platform.service';
 import { feedUrl } from './custom-platform.mapping';
 
-export interface HookConfig {
-  /** Key the order object sits under; blank = body is the object itself. */
-  wrapper: string;
-  /** our field → THEIR key (blank = not sent). */
-  keys: { orderNumber: string; orderId: string; status: string; statusAr: string };
-  /** our order status → what to tell them. A status not listed is never sent. */
-  statusMap: Record<string, { code: string; ar: string }>;
+/**
+ * The order-status webhook body. FIXED — the integration is English-only and the
+ * outside platform gets exactly these four keys, for EVERY status change:
+ *   reference     our order id
+ *   ext_reference their own order number (null when the order has none)
+ *   status_from   the status it left   (our raw status name)
+ *   status_to     the status it entered
+ */
+export interface HookBody {
+  reference: string;
+  ext_reference: string | null;
+  status_from: string;
+  status_to: string;
 }
 
 export interface Hook {
-  id: number;
   platformId: number;
   marketerId: string;
   method: HttpMethod;
   path: string;
   url: string;
-  config: HookConfig;
   enabled: boolean;
+  /** The current settings are the ones that passed the last test request. */
+  tested: boolean;
+  testedAt: Date | null;
   pending: number;
   dead: number;
+  /** What the test request sends. */
+  sample: HookBody;
 }
 
 export interface Delivery {
   id: number;
   orderId: string;
+  statusFrom: string;
   status: string;
   state: 'pending' | 'done' | 'dead';
   attempts: number;
@@ -38,115 +48,35 @@ export interface Delivery {
   createdAt: Date;
 }
 
-export const OUR_STATUSES = [
-  'pending',
-  'processing',
-  'no_answer',
-  'duplicated',
-  'cancelled',
-  'confirmed',
-  'wfd',
-  'dip',
-  'delivered',
-  'returned',
-  'delayed',
-] as const;
-
-export const DEFAULT_HOOK_CONFIG: HookConfig = {
-  wrapper: 'order',
-  keys: {
-    orderNumber: 'order_number',
-    orderId: 'yallasell_order_id',
-    status: 'status',
-    statusAr: 'status_ar',
-  },
-  statusMap: {
-    wfd: { code: 'preparing', ar: 'قيد التجهيز' },
-    dip: { code: 'shipped', ar: 'تم الشحن' },
-    delivered: { code: 'delivered', ar: 'تم التسليم' },
-    returned: { code: 'returned', ar: 'مرتجع' },
-    cancelled: { code: 'cancelled', ar: 'ملغي' },
-  },
+export const SAMPLE_BODY: HookBody = {
+  reference: 'TEST',
+  ext_reference: 'TEST-EXT',
+  status_from: 'pending',
+  status_to: 'confirmed',
 };
 
-const KEY_RE = /^[A-Za-z0-9_\-$]+(\.[A-Za-z0-9_\-$]+)*$/;
-const FORBIDDEN = new Set(['__proto__', 'prototype', 'constructor']);
 /** Minutes to wait after failed attempt 1, 2, 3…; dead after MAX_ATTEMPTS. */
 const BACKOFF_MIN = [1, 5, 30, 120, 360, 720, 1440];
 const MAX_ATTEMPTS = 8;
 
-function cleanKey(v: unknown, where: string): string {
-  const s = typeof v === 'string' ? v.trim() : '';
-  if (!s) return '';
-  if (s.length > 120 || !KEY_RE.test(s) || s.split('.').some((p) => FORBIDDEN.has(p)))
-    throw new Error(`"${where}" key "${s}" is invalid.`);
-  return s;
-}
-
-export function normaliseHookConfig(raw: unknown): HookConfig {
-  const r = (raw ?? {}) as Partial<{
-    wrapper: unknown;
-    keys: Record<string, unknown>;
-    statusMap: Record<string, unknown>;
-  }>;
-  const keys = {
-    orderNumber: cleanKey(r.keys?.orderNumber, 'Order number'),
-    orderId: cleanKey(r.keys?.orderId, 'Our order ID'),
-    status: cleanKey(r.keys?.status, 'Status'),
-    statusAr: cleanKey(r.keys?.statusAr, 'Arabic status'),
-  };
-  if (!keys.status) throw new Error('The Status key is required.');
-  const vals = Object.values(keys).filter(Boolean);
-  if (new Set(vals).size !== vals.length) throw new Error('Two fields map to the same key.');
-  const statusMap: HookConfig['statusMap'] = {};
-  for (const [ours, v] of Object.entries(r.statusMap ?? {})) {
-    if (!(OUR_STATUSES as readonly string[]).includes(ours)) throw new Error(`Unknown status "${ours}".`);
-    const o = (v ?? {}) as { code?: unknown; ar?: unknown };
-    const code = typeof o.code === 'string' ? o.code.trim().slice(0, 60) : '';
-    if (!code) continue; // blank = this status is not sent
-    statusMap[ours] = { code, ar: typeof o.ar === 'string' ? o.ar.trim().slice(0, 100) : '' };
-  }
-  if (Object.keys(statusMap).length === 0) throw new Error('Map at least one status.');
-  return { wrapper: cleanKey(r.wrapper, 'wrapper'), keys, statusMap };
-}
-
-function setPath(t: Record<string, unknown>, path: string, value: unknown): void {
-  const parts = path.split('.');
-  let cur = t;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const n = cur[parts[i]];
-    if (typeof n !== 'object' || n === null || Array.isArray(n)) cur[parts[i]] = {};
-    cur = cur[parts[i]] as Record<string, unknown>;
-  }
-  cur[parts[parts.length - 1]] = value;
-}
-
-/** The request body for one status change, or null when that status is not mapped. */
-export function buildHookBody(
-  c: HookConfig,
-  o: { orderNumber: string | null; orderId: string; ours: string },
-): Record<string, unknown> | null {
-  const m = c.statusMap[o.ours];
-  if (!m) return null;
-  const one: Record<string, unknown> = {};
-  if (c.keys.orderNumber && o.orderNumber) setPath(one, c.keys.orderNumber, o.orderNumber);
-  if (c.keys.orderId) setPath(one, c.keys.orderId, o.orderId);
-  setPath(one, c.keys.status, m.code);
-  if (c.keys.statusAr && m.ar) setPath(one, c.keys.statusAr, m.ar);
-  if (!c.wrapper) return one;
-  const out: Record<string, unknown> = {};
-  setPath(out, c.wrapper, one);
-  return out;
+export function buildHookBody(o: {
+  orderId: string;
+  extReference: string | null;
+  from: string;
+  to: string;
+}): HookBody {
+  return { reference: o.orderId, ext_reference: o.extReference || null, status_from: o.from, status_to: o.to };
 }
 
 interface HookRow {
   id: number;
   platform_id: number;
-  marketer_id: bigint;
+  marketer_id: bigint | null;
   method: HttpMethod;
   path: string;
-  config_json: unknown;
   enabled: number | boolean;
+  tested_hash: string | null;
+  tested_at: Date | null;
   cursor_id: bigint;
 }
 
@@ -186,18 +116,15 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
 
   private async row(platformId: number): Promise<HookRow | null> {
     const r = await this.db.$queryRaw<HookRow[]>`
-      SELECT id, platform_id, marketer_id, method, path, config_json, enabled, cursor_id
-        FROM custom_platform_webhooks WHERE platform_id = ${platformId}`;
+      SELECT w.id, w.platform_id, p.marketer_id, w.method, w.path, w.enabled, w.tested_hash, w.tested_at, w.cursor_id
+        FROM custom_platform_webhooks w
+        JOIN custom_platforms p ON p.id = w.platform_id
+       WHERE w.platform_id = ${platformId}`;
     return r[0] ?? null;
   }
 
-  private configOf(r: HookRow): HookConfig {
-    const raw = typeof r.config_json === 'string' ? JSON.parse(r.config_json) : r.config_json;
-    try {
-      return normaliseHookConfig(raw);
-    } catch {
-      return DEFAULT_HOOK_CONFIG;
-    }
+  private currentHash(platformId: number, method: string, path: string): Promise<string> {
+    return this.platforms.fingerprint(platformId, ['webhook', method, path]);
   }
 
   async get(platformId: number): Promise<Hook> {
@@ -205,69 +132,85 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     const r = await this.row(platformId);
     if (!r) {
       return {
-        id: 0,
         platformId,
-        marketerId: '',
+        marketerId: p.marketerId ?? '',
         method: 'POST',
         path: '',
         url: feedUrl(p.baseUrl, ''),
-        config: DEFAULT_HOOK_CONFIG,
         enabled: false,
+        tested: false,
+        testedAt: null,
         pending: 0,
         dead: 0,
+        sample: SAMPLE_BODY,
       };
     }
     const c = await this.db.$queryRaw<{ state: string; n: bigint }[]>`
       SELECT state, COUNT(*) AS n FROM custom_platform_hook_queue
        WHERE webhook_id = ${r.id} AND state IN ('pending','dead') GROUP BY state`;
     const n = (s: string): number => Number(c.find((x) => x.state === s)?.n ?? 0);
+    const tested = !!r.tested_hash && r.tested_hash === (await this.currentHash(platformId, r.method, r.path));
     return {
-      id: Number(r.id),
       platformId,
-      marketerId: String(r.marketer_id),
+      marketerId: p.marketerId ?? '',
       method: r.method,
       path: r.path,
       url: feedUrl(p.baseUrl, r.path),
-      config: this.configOf(r),
-      enabled: truthy(r.enabled),
+      enabled: truthy(r.enabled) && tested,
+      tested,
+      testedAt: r.tested_at,
       pending: n('pending'),
       dead: n('dead'),
+      sample: SAMPLE_BODY,
     };
   }
 
-  async save(
-    platformId: number,
-    input: { marketerId: string; method: HttpMethod; path: string; config: unknown },
-  ): Promise<Hook> {
+  async save(platformId: number, input: { method: HttpMethod; path: string }): Promise<Hook> {
     const p = await this.platforms.get(platformId);
-    let config: HookConfig;
     try {
-      config = normaliseHookConfig(input.config);
       feedUrl(p.baseUrl, input.path);
     } catch (e) {
       throw AppException.validation((e as Error).message);
     }
-    if (!/^\d{1,18}$/.test(input.marketerId)) throw AppException.validation('Marketer ID must be a number.');
-    const marketer = BigInt(input.marketerId);
-    const u = await this.db.$queryRaw<{ id: bigint }[]>`SELECT id FROM users WHERE id = ${marketer}`;
-    if (!u[0]) throw AppException.validation('No user has that ID.');
+    if (!p.marketerId) throw AppException.validation('Link this store to a merchant first (Edit store).');
     const path = input.path.trim().slice(0, 500);
+    const old = await this.row(platformId);
+    const changed = !old || old.method !== input.method || old.path !== path;
     await this.db.$executeRaw`
       INSERT INTO custom_platform_webhooks (platform_id, marketer_id, method, path, config_json)
-      VALUES (${platformId}, ${marketer}, ${input.method}, ${path}, ${JSON.stringify(config)})
-      ON DUPLICATE KEY UPDATE marketer_id = VALUES(marketer_id), method = VALUES(method),
-        path = VALUES(path), config_json = VALUES(config_json)`;
+      VALUES (${platformId}, ${BigInt(p.marketerId)}, ${input.method}, ${path}, JSON_OBJECT())
+      ON DUPLICATE KEY UPDATE marketer_id = VALUES(marketer_id), method = VALUES(method), path = VALUES(path),
+        enabled = IF(${changed ? 1 : 0} = 1, 0, enabled)`;
     return this.get(platformId);
+  }
+
+  /** ONE sample request. Success stamps the config hash → the webhook may be enabled. */
+  async test(platformId: number): Promise<{ hook: Hook; result: SendResult; sent: HookBody }> {
+    const r = await this.row(platformId);
+    if (!r) throw AppException.validation('Save the webhook endpoint first.');
+    const result = await this.platforms.sendOnce(platformId, r.method, r.path, JSON.stringify(SAMPLE_BODY));
+    if (result.ok) {
+      const h = await this.currentHash(platformId, r.method, r.path);
+      await this.db.$executeRaw`
+        UPDATE custom_platform_webhooks SET tested_hash = ${h}, tested_at = NOW() WHERE id = ${r.id}`;
+    }
+    return { hook: await this.get(platformId), result, sent: SAMPLE_BODY };
   }
 
   async setEnabled(platformId: number, enabled: boolean): Promise<Hook> {
     const r = await this.row(platformId);
-    if (!r) throw AppException.validation('Save the webhook settings first.');
+    if (!r) throw AppException.validation('Save the webhook endpoint first.');
     if (enabled) {
+      const hash = await this.currentHash(platformId, r.method, r.path);
+      if (r.tested_hash !== hash)
+        throw AppException.validation('Send a successful test request with the current settings first.', {
+          rule: 'custom_platform_untested',
+        });
       // Start from NOW: never replay old status changes to the outside platform.
       const m = await this.db.$queryRaw<{ m: bigint | null }[]>`SELECT MAX(id) AS m FROM activity_log`;
       await this.db.$executeRaw`
-        UPDATE custom_platform_webhooks SET enabled = 1, cursor_id = ${m[0]?.m ?? 0} WHERE id = ${r.id}`;
+        UPDATE custom_platform_webhooks SET enabled = 1, cursor_id = ${m[0]?.m ?? 0}
+         WHERE id = ${r.id} AND tested_hash = ${hash}`;
     } else {
       await this.db.$executeRaw`UPDATE custom_platform_webhooks SET enabled = 0 WHERE id = ${r.id}`;
     }
@@ -278,12 +221,14 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     const r = await this.row(platformId);
     if (!r) return [];
     const rows = await this.db.$queryRaw<Record<string, unknown>[]>`
-      SELECT id, order_id, status, state, attempts, http_status, last_error, created_at
+      SELECT id, order_id, status, state, attempts, http_status, last_error, created_at,
+             JSON_UNQUOTE(JSON_EXTRACT(body_json, '$.status_from')) AS status_from
         FROM custom_platform_hook_queue WHERE webhook_id = ${r.id}
        ORDER BY id DESC LIMIT ${Math.min(limit, 200)}`;
     return rows.map((x) => ({
       id: Number(x.id),
       orderId: String(x.order_id),
+      statusFrom: String(x.status_from ?? ''),
       status: String(x.status),
       state: x.state as Delivery['state'],
       attempts: Number(x.attempts),
@@ -300,12 +245,18 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       const hooks = await this.db.$queryRaw<HookRow[]>`
-        SELECT w.id, w.platform_id, w.marketer_id, w.method, w.path, w.config_json, w.enabled, w.cursor_id
+        SELECT w.id, w.platform_id, p.marketer_id, w.method, w.path, w.enabled, w.tested_hash, w.tested_at, w.cursor_id
           FROM custom_platform_webhooks w
           JOIN custom_platforms p ON p.id = w.platform_id AND p.deleted_at IS NULL
-         WHERE w.enabled = 1`;
+         WHERE w.enabled = 1 AND p.marketer_id IS NOT NULL`;
       for (const h of hooks) {
         try {
+          // URL / credentials / endpoint changed since the test → switch off, never send untested.
+          const hash = await this.currentHash(Number(h.platform_id), h.method, h.path);
+          if (h.tested_hash !== hash) {
+            await this.db.$executeRaw`UPDATE custom_platform_webhooks SET enabled = 0 WHERE id = ${h.id}`;
+            continue;
+          }
           await this.discover(h);
           await this.deliver(h);
         } catch (e) {
@@ -322,15 +273,14 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** New `order.status_changed` rows after the cursor → queue those of OUR marketer. */
+  /** New status-change rows after the cursor → queue those of OUR merchant, EVERY status. */
   private async discover(h: HookRow): Promise<void> {
     const events = await this.db.$queryRaw<{ id: bigint; entity_id: string; diff_json: string | null }[]>`
       SELECT id, entity_id, diff_json FROM activity_log
        WHERE id > ${h.cursor_id} AND occurred_at >= NOW() - INTERVAL 2 DAY
-         AND action IN ('order.status_changed', 'order.refunded') AND entity_type = 'order'
+         AND action IN ('order.status_changed', 'order.reset', 'order.refunded') AND entity_type = 'order'
        ORDER BY id LIMIT 500`;
     if (events.length === 0) return;
-    const cfg = this.configOf(h);
     const ids = [
       ...new Set(events.map((e) => e.entity_id).filter((x) => /^\d+$/.test(x))),
     ].map((x) => BigInt(x));
@@ -343,19 +293,22 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     }
     for (const e of events) {
       if (!mine.has(e.entity_id)) continue;
+      let from: string | undefined;
       let to: string | undefined;
       try {
-        to = (JSON.parse(e.diff_json ?? '{}') as { status?: [string, string] }).status?.[1];
+        const st = (JSON.parse(e.diff_json ?? '{}') as { status?: [string | null, string | null] }).status;
+        from = st?.[0] ?? undefined;
+        to = st?.[1] ?? undefined;
       } catch {
         /* malformed diff: skip */
       }
-      if (!to) continue;
-      const body = buildHookBody(cfg, {
-        orderNumber: mine.get(e.entity_id) ?? null,
+      if (!from || !to || from === to) continue;
+      const body = buildHookBody({
         orderId: e.entity_id,
-        ours: to,
+        extReference: mine.get(e.entity_id) ?? null,
+        from,
+        to,
       });
-      if (!body) continue;
       await this.db.$executeRaw`
         INSERT IGNORE INTO custom_platform_hook_queue (webhook_id, activity_id, order_id, status, body_json)
         VALUES (${h.id}, ${e.id}, ${BigInt(e.entity_id)}, ${to}, ${JSON.stringify(body)})`;

@@ -28,6 +28,11 @@ export class CustomPlatformModel {
   @Field() baseUrl!: string;
   @Field(() => Locale) locale!: Locale;
   @Field(() => [CustomPlatformHeaderModel]) headers!: CustomPlatformHeaderModel[];
+  /** users.id of the merchant this store belongs to (null = legacy, not linked yet). */
+  @Field(() => String, { nullable: true }) marketerId!: string | null;
+  @Field(() => String, { nullable: true }) marketerName!: string | null;
+  @Field() productsEnabled!: boolean;
+  @Field() webhookEnabled!: boolean;
   @Field(() => Date) createdAt!: Date;
 }
 
@@ -94,6 +99,7 @@ export class CustomPlatformInput {
   @Field() @IsString() @MaxLength(120) name!: string;
   @Field() @IsString() @MaxLength(500) baseUrl!: string;
   @Field(() => Locale) @IsIn(Object.values(Locale)) locale!: Locale;
+  @Field() @IsString() @MaxLength(18) marketerId!: string;
   @Field(() => [CustomPlatformHeaderInput])
   @ArrayMaxSize(10)
   @ValidateNested({ each: true })
@@ -112,22 +118,35 @@ export class CustomPlatformFeedInput {
 @ObjectType('CustomPlatformHook')
 export class CustomPlatformHookModel {
   @Field(() => Int) platformId!: number;
-  /** users.id of the marketer, as text; empty = not configured yet. */
   @Field() marketerId!: string;
   @Field() method!: string;
   @Field() path!: string;
   @Field() url!: string;
-  /** JSON: {wrapper, keys:{orderNumber,orderId,status,statusAr}, statusMap:{ours:{code,ar}}}. */
-  @Field() configJson!: string;
   @Field() enabled!: boolean;
+  /** The current settings are the ones that passed the last test request. */
+  @Field() tested!: boolean;
+  @Field(() => Date, { nullable: true }) testedAt!: Date | null;
   @Field(() => Int) pending!: number;
   @Field(() => Int) dead!: number;
+  /** JSON of the fixed body the test (and every real call) sends. */
+  @Field() sampleJson!: string;
+}
+
+@ObjectType('CustomPlatformHookTest')
+export class CustomPlatformHookTestModel {
+  @Field(() => CustomPlatformHookModel) hook!: CustomPlatformHookModel;
+  @Field() ok!: boolean;
+  @Field(() => Int, { nullable: true }) httpStatus!: number | null;
+  @Field(() => Int) durationMs!: number;
+  @Field(() => String, { nullable: true }) responseExcerpt!: string | null;
+  @Field(() => String, { nullable: true }) error!: string | null;
 }
 
 @ObjectType('CustomPlatformDelivery')
 export class CustomPlatformDeliveryModel {
   @Field(() => Int) id!: number;
   @Field() orderId!: string;
+  @Field() statusFrom!: string;
   @Field() status!: string;
   @Field() state!: string;
   @Field(() => Int) attempts!: number;
@@ -139,10 +158,8 @@ export class CustomPlatformDeliveryModel {
 @InputType('CustomPlatformHookInput')
 export class CustomPlatformHookInput {
   @Field(() => Int) @IsInt() @Min(1) platformId!: number;
-  @Field() @IsString() @MaxLength(18) marketerId!: string;
   @Field() @IsIn(['POST', 'PUT', 'PATCH']) method!: 'POST' | 'PUT' | 'PATCH';
   @Field() @IsString() @MaxLength(500) path!: string;
-  @Field() @IsString() @MaxLength(5000) configJson!: string;
 }
 
 @ArgsType()

@@ -12,6 +12,7 @@ import {
   CustomPlatformDeliveryModel,
   CustomPlatformHookInput,
   CustomPlatformHookModel,
+  CustomPlatformHookTestModel,
   CustomPlatformEnabledArgs,
   CustomPlatformFeedInput,
   CustomPlatformFeedModel,
@@ -50,10 +51,12 @@ const hookModel = (h: Hook): CustomPlatformHookModel => ({
   method: h.method,
   path: h.path,
   url: h.url,
-  configJson: JSON.stringify(h.config),
   enabled: h.enabled,
+  tested: h.tested,
+  testedAt: h.testedAt,
   pending: h.pending,
   dead: h.dead,
+  sampleJson: JSON.stringify(h.sample),
 });
 
 @Resolver()
@@ -72,15 +75,20 @@ export class CustomPlatformResolver {
 
   @Mutation(() => CustomPlatformHookModel)
   async customPlatformSaveHook(@Args('input') i: CustomPlatformHookInput): Promise<CustomPlatformHookModel> {
-    let config: unknown;
-    try {
-      config = JSON.parse(i.configJson);
-    } catch {
-      throw AppException.validation('Settings are not valid JSON.');
-    }
-    return hookModel(
-      await this.hooks.save(i.platformId, { marketerId: i.marketerId, method: i.method, path: i.path, config }),
-    );
+    return hookModel(await this.hooks.save(i.platformId, { method: i.method, path: i.path }));
+  }
+
+  @Mutation(() => CustomPlatformHookTestModel)
+  async customPlatformTestHook(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformHookTestModel> {
+    const r = await this.hooks.test(a.platformId);
+    return {
+      hook: hookModel(r.hook),
+      ok: r.result.ok,
+      httpStatus: r.result.status,
+      durationMs: r.result.durationMs,
+      responseExcerpt: r.result.excerpt,
+      error: r.result.error,
+    };
   }
 
   @Mutation(() => CustomPlatformHookModel)

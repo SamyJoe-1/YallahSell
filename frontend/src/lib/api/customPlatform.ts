@@ -10,6 +10,10 @@ export interface CustomPlatform {
   name: string;
   baseUrl: string;
   locale: CpLocale;
+  marketerId: string | null;
+  marketerName: string | null;
+  productsEnabled: boolean;
+  webhookEnabled: boolean;
   headers: { key: string; masked: string }[];
   createdAt: string;
 }
@@ -19,6 +23,7 @@ export interface CustomPlatformInput {
   name: string;
   baseUrl: string;
   locale: CpLocale;
+  marketerId: string;
   /** Empty value on an existing key = keep the stored one. */
   headers: { key: string; value: string }[];
 }
@@ -66,7 +71,7 @@ export interface CpRun {
 }
 
 const A = { auth: true } as const;
-const P = "id name baseUrl locale createdAt headers { key masked }";
+const P = "id name baseUrl locale marketerId marketerName productsEnabled webhookEnabled createdAt headers { key masked }";
 const F = "id platformId kind method path url mappingJson enabled tested testedAt lastRunAt lastRunOk";
 const R =
   "id trigger productCount skuCount payloadBytes attempts httpStatus ok durationMs responseExcerpt hasPayload error createdAt";
@@ -165,41 +170,35 @@ export async function fetchProductsRuns(platformId: number): Promise<CpRun[]> {
 
 // ── order-status webhook ─────────────────────────────────────────────────────
 
-export const OUR_STATUSES = [
-  "pending",
-  "processing",
-  "no_answer",
-  "duplicated",
-  "cancelled",
-  "confirmed",
-  "wfd",
-  "dip",
-  "delivered",
-  "returned",
-  "delayed",
-] as const;
-
-export interface HookConfig {
-  wrapper: string;
-  keys: { orderNumber: string; orderId: string; status: string; statusAr: string };
-  statusMap: Record<string, { code: string; ar: string }>;
-}
-
 export interface CpHook {
   platformId: number;
   marketerId: string;
   method: CpMethod;
   path: string;
   url: string;
-  config: HookConfig;
   enabled: boolean;
+  /** The current settings are the ones that passed the last test request. */
+  tested: boolean;
+  testedAt: string | null;
   pending: number;
   dead: number;
+  /** The fixed body every call sends: reference / ext_reference / status_from / status_to. */
+  sample: Record<string, unknown>;
+}
+
+export interface CpHookTest {
+  hook: CpHook;
+  ok: boolean;
+  httpStatus: number | null;
+  durationMs: number;
+  responseExcerpt: string | null;
+  error: string | null;
 }
 
 export interface CpDelivery {
   id: number;
   orderId: string;
+  statusFrom: string;
   status: string;
   state: "pending" | "done" | "dead";
   attempts: number;
@@ -208,9 +207,9 @@ export interface CpDelivery {
   createdAt: string;
 }
 
-const H = "platformId marketerId method path url configJson enabled pending dead";
-type RawHook = Omit<CpHook, "config"> & { configJson: string };
-const hook = ({ configJson, ...rest }: RawHook): CpHook => ({ ...rest, config: JSON.parse(configJson) as HookConfig });
+const H = "platformId marketerId method path url enabled tested testedAt pending dead sampleJson";
+type RawHook = Omit<CpHook, "sample"> & { sampleJson: string };
+const hook = ({ sampleJson, ...rest }: RawHook): CpHook => ({ ...rest, sample: JSON.parse(sampleJson) });
 
 export async function fetchHook(platformId: number): Promise<CpHook> {
   const r = await gql<{ customPlatformHook: RawHook }>(
@@ -221,19 +220,26 @@ export async function fetchHook(platformId: number): Promise<CpHook> {
   return hook(r.customPlatformHook);
 }
 
-export async function saveHook(
-  platformId: number,
-  marketerId: string,
-  method: CpMethod,
-  path: string,
-  config: HookConfig,
-): Promise<CpHook> {
+export async function saveHook(platformId: number, method: CpMethod, path: string): Promise<CpHook> {
   const r = await gql<{ customPlatformSaveHook: RawHook }>(
     `mutation($input: CustomPlatformHookInput!) { customPlatformSaveHook(input: $input) { ${H} } }`,
-    { input: { platformId, marketerId, method, path, configJson: JSON.stringify(config) } },
+    { input: { platformId, method, path } },
     A,
   );
   return hook(r.customPlatformSaveHook);
+}
+
+export async function testHook(platformId: number): Promise<CpHookTest> {
+  const r = await gql<{
+    customPlatformTestHook: Omit<CpHookTest, "hook"> & { hook: RawHook };
+  }>(
+    `mutation($platformId: Int!) { customPlatformTestHook(platformId: $platformId) {
+       ok httpStatus durationMs responseExcerpt error hook { ${H} } } }`,
+    { platformId },
+    A,
+  );
+  const t = r.customPlatformTestHook;
+  return { ...t, hook: hook(t.hook) };
 }
 
 export async function setHookEnabled(platformId: number, enabled: boolean): Promise<CpHook> {
@@ -248,10 +254,19 @@ export async function setHookEnabled(platformId: number, enabled: boolean): Prom
 
 export async function fetchHookDeliveries(platformId: number): Promise<CpDelivery[]> {
   const r = await gql<{ customPlatformHookDeliveries: CpDelivery[] }>(
-    `query($platformId: Int!) { customPlatformHookDeliveries(platformId: $platformId, limit: 30) {
-       id orderId status state attempts httpStatus error createdAt } }`,
+    `query($platformId: Int!) { customPlatformHookDeliveries(platformId: $platformId, limit: 50) {
+       id orderId statusFrom status state attempts httpStatus error createdAt } }`,
     { platformId },
     A,
   );
   return r.customPlatformHookDeliveries;
+}
+
+export async function fetchCustomPlatform(platformId: number): Promise<CustomPlatform> {
+  const r = await gql<{ customPlatform: CustomPlatform }>(
+    `query($platformId: Int!) { customPlatform(platformId: $platformId) { ${P} } }`,
+    { platformId },
+    A,
+  );
+  return r.customPlatform;
 }
