@@ -314,6 +314,18 @@ export class AdminProductsArgs extends AdminListArgs {
   @IsBoolean()
   availability?: boolean;
 
+  /**
+   * ONE combined Status filter: an approval-pipeline status
+   * (moderator_approval … rejected_admin) OR the two post-approval views
+   * `listed` / `hidden` (= accepted_admin AND availability true / false).
+   * Anything else is ignored by the service rather than erroring.
+   */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  status?: string;
+
   @Field({ nullable: true })
   @IsOptional()
   @IsBoolean()

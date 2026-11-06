@@ -255,10 +255,10 @@ export async function fetchProducts(
     adminProducts: { rows: AdminProductRow[]; pageInfo: PageInfo };
   }>(
     `query AdminProducts(${LIST_VARS}, $countryCode: String, $categoryId: Int,
-                         $availability: Boolean, $inStock: Boolean,
+                         $status: String, $inStock: Boolean,
                          $saleType: String, $merchantId: String, $traderIds: [Int!]) {
        adminProducts(${LIST_ARGS}, countryCode: $countryCode, categoryId: $categoryId,
-                     availability: $availability, inStock: $inStock,
+                     status: $status, inStock: $inStock,
                      saleType: $saleType, merchantId: $merchantId, traderIds: $traderIds) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 status countryCodes markets { code name flagSvg } traders { id name code }
@@ -274,7 +274,7 @@ export async function fetchProducts(
         const n = Number(q.get("categoryId"));
         return Number.isInteger(n) && n > 0 ? n : undefined;
       })(),
-      availability: bool(q.get("availability")),
+      status: q.get("status") || undefined,
       inStock: bool(q.get("inStock")),
       saleType: q.get("saleType") || undefined,
       // A STRING on the wire: user ids are BIGINT and a JS number stops being

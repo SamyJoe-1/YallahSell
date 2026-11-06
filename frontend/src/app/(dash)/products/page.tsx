@@ -470,7 +470,23 @@ export default function ProductsPage() {
         kind: "tagselect",
         options: traders.map((tr) => ({ value: String(tr.id), label: `${tr.code} · ${tr.name}` })),
       },
-      { key: "availability", label: t("col.listed"), kind: "bool" },
+      // One Status filter: the approval pipeline (moderator / call center /
+      // admin, plus their rejections) AND the post-approval Listed / Hidden.
+      {
+        key: "status",
+        label: t("col.status"),
+        kind: "select",
+        options: [
+          { value: "moderator_approval", label: "Moderator approval" },
+          { value: "rejected_moderator", label: "Rejected by moderator" },
+          { value: "callcenter_approval", label: "Call center approval" },
+          { value: "rejected_callcenter", label: "Rejected by call center" },
+          { value: "admin_approval", label: "Admin approval" },
+          { value: "rejected_admin", label: "Rejected by admin" },
+          { value: "listed", label: t("col.listed") },
+          { value: "hidden", label: t("status.hidden") },
+        ],
+      },
       stock,
     ];
   }, [t, merchants, loadMerchants, traders, countries, categories, isMerchant]);

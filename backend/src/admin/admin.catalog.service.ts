@@ -28,6 +28,7 @@ import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 import { mintPrivateLinkToken } from '../catalog/private-link';
+import { PRODUCT_STATUSES, type ProductStatus } from '../catalog/product-status';
 
 /** "0–1" / "3" — one formatter, so no screen invents its own range. */
 function range(min: number, max: number): string {
@@ -248,6 +249,17 @@ export class AdminCatalogService {
     }
     if (args.categoryId) where.categoryId = args.categoryId;
     if (args.availability !== undefined) where.availability = args.availability;
+    // Combined Status filter: pipeline statuses, plus listed/hidden which are
+    // "approved" split by the storefront toggle. Unknown values are ignored.
+    if (args.status === 'listed' || args.status === 'hidden') {
+      where.status = 'accepted_admin';
+      where.availability = args.status === 'listed';
+    } else if (
+      args.status &&
+      (PRODUCT_STATUSES as readonly string[]).includes(args.status)
+    ) {
+      where.status = args.status as ProductStatus;
+    }
     // Country and stock are properties of the OFFER, not the product, so they
     // filter through the relation rather than through a denormalized column
     // that would then have to be kept true on every SKU write.
