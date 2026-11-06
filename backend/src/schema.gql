@@ -2127,6 +2127,7 @@ type Integration {
   countryId: Int!
   countryName: String!
   createdAt: String!
+  failedCount: Int!
   feeProfileId: Int!
   flagSvg: String
   id: ID!
@@ -2190,17 +2191,17 @@ type IntegrationSecret {
   webhookUrl: String!
 }
 
-type IntegrationSigningSecret {
-  id: ID!
-  signingSecret: String!
-}
-
 type IntegrationSheetCheck {
   critical: Boolean!
   detail: String!
   id: String!
   label: String!
   status: String!
+}
+
+type IntegrationSigningSecret {
+  id: ID!
+  signingSecret: String!
 }
 
 type IntegrationSku {

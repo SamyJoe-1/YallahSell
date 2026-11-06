@@ -60,6 +60,8 @@ export interface IntegrationRow {
   webhookPath?: string | null;
   secretRotatedAt?: string | null;
   productCount: number;
+  /** Failed deliveries (dead/retrying intake jobs) in the last 48h. */
+  failedCount: number;
   ordersReceived: number;
   lastReceivedAt?: string | null;
   verifiedAt?: string | null;
@@ -109,7 +111,7 @@ const ROW_FIELDS = `
     googleAccountId googleAccountEmail spreadsheetId sheetName spreadsheetTitle hasRefreshToken
     lastRowImported lastSyncedAt
   }
-  webhookPath secretRotatedAt productCount ordersReceived
+  webhookPath secretRotatedAt productCount failedCount ordersReceived
   lastReceivedAt verifiedAt createdAt updatedAt`;
 
 /**

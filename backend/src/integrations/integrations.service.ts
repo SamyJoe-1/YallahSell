@@ -198,9 +198,48 @@ export class IntegrationsService {
     // blurred.
     if (owner !== null && !args.userId) {
       const all = await this.byOwner(owner, canViewPii);
-      return this.paginate(this.filterInMemory(all, args), args);
+      return this.withFailedCounts(
+        this.paginate(this.filterInMemory(all, args), args),
+      );
     }
-    return this.listFromDb(args, owner, canViewPii);
+    return this.withFailedCounts(await this.listFromDb(args, owner, canViewPii));
+  }
+
+  /**
+   * Failed deliveries in the last 48h, per row of THIS page.
+   *
+   * Overlaid AFTER the cache on purpose: the count is clock-derived (a job
+   * ages out of the window with no write), so a cached value would be false
+   * the moment it was read. One grouped query over at most `perPage` ids,
+   * served by `uq_intake_event` (integration_id leads).
+   * "Failed" = the intake job is `dead` (gave up) or `retrying` (failing now).
+   */
+  private async withFailedCounts(
+    page: IntegrationPageModel,
+  ): Promise<IntegrationPageModel> {
+    if (page.rows.length === 0) return page;
+    let counts = new Map<string, number>();
+    try {
+      const groups = await this.db.integrationIntakeJob.groupBy({
+        by: ['integrationId'],
+        where: {
+          integrationId: { in: page.rows.map((r) => r.id) },
+          status: { in: ['dead', 'retrying'] as never },
+          createdAt: { gte: new Date(Date.now() - 48 * 3_600_000) },
+        },
+        _count: { _all: true },
+      });
+      counts = new Map(groups.map((g) => [g.integrationId, g._count._all]));
+    } catch (e) {
+      // A broken counter must never take the list down.
+      IntegrationsService.logger.error(
+        `failed-delivery count unavailable: ${(e as Error)?.message}`,
+      );
+    }
+    return {
+      ...page,
+      rows: page.rows.map((r) => ({ ...r, failedCount: counts.get(r.id) ?? 0 })),
+    };
   }
 
   /** One merchant's whole list, cache-first. */
@@ -217,7 +256,7 @@ export class IntegrationsService {
       async () => {
         const rows = await this.db.integration.findMany({
           where: { userId, deletedAt: null },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
           include: this.rowInclude(),
         });
         return this.mapRows(rows, canViewPii);
@@ -302,7 +341,8 @@ export class IntegrationsService {
 
     const rows = await this.db.integration.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      // Live first, then newest first.
+      orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
       skip: (page - 1) * args.perPage,
       take: args.perPage,
       include: this.rowInclude(),
@@ -453,6 +493,7 @@ export class IntegrationsService {
         : undefined,
       secretRotatedAt: r.secretRotatedAt?.toISOString() ?? undefined,
       productCount: r._count?.products ?? 0,
+      failedCount: 0, // overlaid per request by withFailedCounts
       ordersReceived: r.ordersReceived as number,
       lastReceivedAt: r.lastReceivedAt?.toISOString() ?? undefined,
       verifiedAt: r.verifiedAt?.toISOString() ?? undefined,
@@ -483,6 +524,7 @@ export class IntegrationsService {
                 products: {
                   select: { id: true, titleEn: true, thumbnail: true },
                 },
+                skuList: { select: { code: true } },
               },
             },
           },
@@ -973,7 +1015,7 @@ export class IntegrationsService {
         });
         await this.replaceProducts(tx, id, skuIds);
         return { id, token: secret?.token ?? null };
-      });
+      }, { timeout: 30_000, maxWait: 10_000 });
 
     // THE UNIQUE KEYS ARE BUSINESS RULES, so their violations are business
     // errors, not 500s. Prisma reports `uq_int_combo` as a duplicate on a
@@ -984,13 +1026,31 @@ export class IntegrationsService {
     // no diagnosis, plus an invitation to repeat it.
     let result: { id: string; token: string | null };
     try {
-      result = await run();
+      result = await this.runWithRetry(run);
     } catch (e) {
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
         e.code === 'P2002'
       ) {
         throw this.uniqueViolation(e, input);
+      }
+      // Say what actually failed. A bare 500 with an empty log is how this
+      // went undiagnosed: log the Prisma code + meta, and translate the two
+      // faults a retry cannot fix into something the user can act on.
+      const code = (e as { code?: string })?.code;
+      IntegrationsService.logger.error(
+        `saveIntegration failed (id=${input.id ?? 'new'} type=${type} skus=${skuIds.length} code=${code ?? 'n/a'}): ${(e as Error)?.message}`,
+        (e as Error)?.stack,
+      );
+      if (code === 'P2003') {
+        throw AppException.validation(
+          'One of the selected products was just removed. Reload the list and pick again.',
+        );
+      }
+      if (code === 'P2028' || code === 'P2034') {
+        throw AppException.validation(
+          'The server was busy saving this integration. Please press Save again.',
+        );
       }
       throw e;
     }
@@ -1400,6 +1460,21 @@ export class IntegrationsService {
     }
   }
 
+  /** Retry a transaction that lost a deadlock / write-conflict (P2034) once or twice. */
+  private async runWithRetry<T>(fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fn();
+      } catch (e) {
+        if ((e as { code?: string })?.code === 'P2034' && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 50 * attempt));
+          continue;
+        }
+        throw e;
+      }
+    }
+  }
+
   /**
    * Replace the product scope wholesale.
    *
@@ -1416,10 +1491,14 @@ export class IntegrationsService {
   ): Promise<void> {
     await tx.integrationProduct.deleteMany({ where: { integrationId } });
     if (skuIds.length === 0) return;
-    await tx.integrationProduct.createMany({
-      data: skuIds.map((skuId) => ({ integrationId, skuId })),
-      skipDuplicates: true,
-    });
+    // Chunked: one giant multi-row INSERT can exceed max_allowed_packet or the
+    // transaction's time budget on a big catalogue.
+    for (let i = 0; i < skuIds.length; i += 500) {
+      await tx.integrationProduct.createMany({
+        data: skuIds.slice(i, i + 500).map((skuId) => ({ integrationId, skuId })),
+        skipDuplicates: true,
+      });
+    }
   }
 
   /**

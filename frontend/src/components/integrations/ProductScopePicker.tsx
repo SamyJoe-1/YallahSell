@@ -49,6 +49,7 @@ export function ProductScopePicker({
   userId,
   value,
   onChange,
+  initialRows,
 }: {
   countryId: number | null;
   market: IntegrationMarket;
@@ -58,6 +59,8 @@ export function ProductScopePicker({
   userId?: string;
   value: string[];
   onChange: (ids: string[]) => void;
+  /** Already-attached rows loaded with the integration, for chip labels. */
+  initialRows?: IntegrationSku[];
 }) {
   const { t } = useI18n();
   const [search, setSearch] = React.useState("");
@@ -65,6 +68,14 @@ export function ProductScopePicker({
   const [loading, setLoading] = React.useState(false);
   /** skuId → row, so a chip survives leaving the current result page. */
   const [known, setKnown] = React.useState<Map<string, IntegrationSku>>(new Map());
+  React.useEffect(() => {
+    if (!initialRows?.length) return;
+    setKnown((prev) => {
+      const next = new Map(prev);
+      for (const r of initialRows) next.set(r.skuId, r);
+      return next;
+    });
+  }, [initialRows]);
 
   // Debounced: a query per keystroke against a SKU table is a scan generator,
   // and the picker is useful the moment typing pauses, not before.

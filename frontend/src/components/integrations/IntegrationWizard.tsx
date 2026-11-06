@@ -36,6 +36,7 @@ import {
   rotateIntegrationSigningSecret,
   saveIntegration,
   TYPE_LABEL,
+  type IntegrationSku,
   type IntegrationMarket,
   type IntegrationType,
   type MappingLine,
@@ -67,6 +68,8 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [countryId, setCountryId] = React.useState("");
   const [userId, setUserId] = React.useState("");
   const [skuIds, setSkuIds] = React.useState<string[]>([]);
+  // The saved rows (title, code…) so the picker can label chips on edit.
+  const [initialSkus, setInitialSkus] = React.useState<IntegrationSku[]>([]);
   // The fetched picks, tagged with the country+market they belong to so a
   // stale list from the previous scope is ignored rather than cleared in an
   // effect.
@@ -151,6 +154,12 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
       .then((d) => {
         if (!alive) return;
         const r = d.integration;
+        // Mark this scope as already-current BEFORE the country/market state
+        // lands. Otherwise the scope-change effect below sees "country went
+        // from empty to X", takes it for the user switching scope, and wipes
+        // the products loaded from the server — which the next Save then
+        // persists as an empty selection.
+        lastScope.current = `${r.countryId}:${r.market}`;
         setType(r.type);
         setTypePicked(true);
         setLabel(r.label ?? "");
@@ -162,6 +171,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
           .then((m) => alive && setMerchantLabel(m[0]?.label ?? `#${r.userId}`))
           .catch(() => alive && setMerchantLabel(`#${r.userId}`));
         setSkuIds(d.products.map((p) => p.skuId));
+        setInitialSkus(d.products);
         // Editing: the stored choice wins, never an auto-pick. `""` = the
         // connection was deliberately saved without one.
         setFeeChoice(r.feeProfileId ? String(r.feeProfileId) : "");
@@ -573,6 +583,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
                 userId={isAdmin && userId ? userId : undefined}
                 value={skuIds}
                 onChange={setSkuIds}
+                initialRows={initialSkus}
               />
             </div>
           </section>

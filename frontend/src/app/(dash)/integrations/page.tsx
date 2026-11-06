@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
+import { PlatformChip } from "@/components/integrations/PlatformChip";
 import { DateCell, EditIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import {
@@ -252,7 +253,7 @@ export default function IntegrationsPage() {
         // would say his own name. Populated for staff.
         render: (r) => (
           <span className="flex flex-col items-start gap-1">
-            <Pill tone="info">{t(TYPE_LABEL[r.type])}</Pill>
+            <PlatformChip type={r.type} label={t(TYPE_LABEL[r.type])} />
             {!isMerchant && r.userName ? (
               <span className="text-xs text-[var(--text-body)]">{r.userName}</span>
             ) : null}
@@ -273,18 +274,17 @@ export default function IntegrationsPage() {
         ),
       },
       {
-        key: "products",
-        label: t("col.products"),
+        key: "failed",
+        label: t("col.failed"),
         align: "end",
-        secondary: true,
-        // A connection with no products attached can never match a line item,
-        // so every order it receives is discarded. Same class of silent failure
-        // as a fee profile that prices nothing.
+        // Deliveries that arrived but could not become an order in the last
+        // 48h. Zero is the healthy state and says so (green); anything else is
+        // a connection that is losing orders (red).
         render: (r) =>
-          r.productCount === 0 ? (
-            <Pill tone="danger">0</Pill>
+          r.failedCount === 0 ? (
+            <Pill tone="success">0</Pill>
           ) : (
-            <Num>{r.productCount}</Num>
+            <Pill tone="danger">{r.failedCount}</Pill>
           ),
       },
       {

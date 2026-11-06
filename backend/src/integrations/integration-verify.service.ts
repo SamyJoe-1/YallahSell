@@ -769,15 +769,19 @@ export class IntegrationVerifyService {
       if (domain) {
         const clean = domain.trim().toLowerCase();
         if (row.shopify) {
-          await this.db.integrationShopify.update({
-            where: { id: row.shopify.id },
-            data: { shopDomain: clean },
-          });
+          await this.claimDomainResolving(
+            'shopify',
+            row.shopify.id,
+            clean,
+            row.userId,
+          );
         } else if (row.easyOrder) {
-          await this.db.integrationEasyOrder.update({
-            where: { id: row.easyOrder.id },
-            data: { shopDomain: clean },
-          });
+          await this.claimDomainResolving(
+            'easyOrder',
+            row.easyOrder.id,
+            clean,
+            row.userId,
+          );
         }
       }
 
@@ -801,6 +805,55 @@ export class IntegrationVerifyService {
         `Integration ${integrationId}: passive verification failed — ${e?.message}`,
       );
     }
+  }
+
+  /**
+   * Write the platform-asserted domain, settling a `uq_*_domain` collision
+   * instead of leaving the connection pending forever (orders were arriving
+   * while the badge stayed "Not verified").
+   *
+   *   holder soft-deleted  → it is a ghost; release the domain and take it.
+   *   holder is the SAME owner → same merchant, two connections to one store
+   *                          (allowed since 102); verify WITHOUT the domain —
+   *                          the older row keeps the identity claim.
+   *   holder is ANOTHER owner → genuine clash: rethrow P2002 so the caller
+   *                          leaves it pending and logs it.
+   */
+  private async claimDomainResolving(
+    kind: 'shopify' | 'easyOrder',
+    targetId: number,
+    domain: string,
+    ownerId: bigint | null,
+  ): Promise<void> {
+    const model: any =
+      kind === 'shopify' ? this.db.integrationShopify : this.db.integrationEasyOrder;
+    try {
+      await model.update({ where: { id: targetId }, data: { shopDomain: domain } });
+      return;
+    } catch (e: any) {
+      if (e?.code !== 'P2002') throw e;
+    }
+    const holder = await model.findFirst({
+      where: { shopDomain: domain, NOT: { id: targetId } },
+      select: { id: true },
+    });
+    if (!holder) throw Object.assign(new Error('domain clash'), { code: 'P2002' });
+    const link = await this.db.integration.findFirst({
+      where: kind === 'shopify' ? { shopifyId: holder.id } : { easyOrderId: holder.id },
+      select: { userId: true, deletedAt: true },
+    });
+    if (!link || link.deletedAt) {
+      await model.update({ where: { id: holder.id }, data: { shopDomain: null } });
+      await model.update({ where: { id: targetId }, data: { shopDomain: domain } });
+      return;
+    }
+    if (ownerId != null && link.userId != null && link.userId === ownerId) {
+      IntegrationVerifyService.logger.warn(
+        `Domain ${domain} already held by another connection of the same owner — verifying without claiming it.`,
+      );
+      return;
+    }
+    throw Object.assign(new Error('domain clash'), { code: 'P2002' });
   }
 
   /** `https://acme.myshopify.com/x` → `acme.myshopify.com`. Null when unusable. */

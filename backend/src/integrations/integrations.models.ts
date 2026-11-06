@@ -235,6 +235,8 @@ export class IntegrationModel {
   @Field({ nullable: true }) secretRotatedAt?: string;
 
   @Field(() => Int) productCount!: number;
+  /** Intake jobs that failed (dead/retrying) in the last 48h. Overlaid per request, never cached. */
+  @Field(() => Int) failedCount!: number;
   @Field(() => Int) ordersReceived!: number;
   @Field({ nullable: true }) lastReceivedAt?: string;
   @Field({ nullable: true }) verifiedAt?: string;
