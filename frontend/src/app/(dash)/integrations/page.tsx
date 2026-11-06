@@ -64,8 +64,20 @@ const MERCHANT_ROLES = new Set(["seller", "merchant"]);
 
 /** Only ever returns an http(s) URL — the value is user-typed, so a
  * `javascript:` href must never reach an anchor. Bare domains get https://. */
+/**
+ * Stored store URLs are typed/pasted by merchants and sometimes carry markdown
+ * debris — `shop.myshopify.com](https://shop.myshopify.com`. Pull out the one
+ * real URL: the target of a `[x](url)` pair if present, else everything up to
+ * the first bracket / space / quote.
+ */
+function cleanUrlText(raw: string): string {
+  const md = raw.match(/\]\(\s*(https?:\/\/[^\s)\]]+)/i);
+  if (md) return md[1];
+  return raw.trim().split(/[\]\[()<>"'\s]/)[0] ?? "";
+}
+
 function normalizeUrl(raw?: string | null): string | null {
-  const v = raw?.trim();
+  const v = raw ? cleanUrlText(raw) : "";
   if (!v) return null;
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`;
   try {
@@ -78,7 +90,7 @@ function normalizeUrl(raw?: string | null): string | null {
 
 function hostOf(raw: string): string {
   const u = normalizeUrl(raw);
-  if (!u) return raw;
+  if (!u) return cleanUrlText(raw) || raw;
   try {
     return new URL(u).host;
   } catch {
@@ -196,11 +208,9 @@ export default function IntegrationsPage() {
           const name = isSheet
             ? (r.target.spreadsheetTitle || r.target.spreadsheetId || "—")
             : (r.target.storeName || r.target.shopDomain || r.target.spreadsheetId || "—");
-          // Store names are free text and some run long enough to shove every
-          // other column off a laptop screen. Cap the visible text at 15 chars
-          // with an ellipsis; the full value stays reachable on hover.
-          const MAX = 15;
-          const shown = name.length > MAX ? `${name.slice(0, MAX)}…` : name;
+          // Store names are free text and some run long. They WRAP inside a
+          // capped cell (see `wrap` below) rather than being cut off.
+          const wrap = "max-w-full whitespace-normal [overflow-wrap:anywhere]";
           // The line under the name is a link to wherever this connection
           // lives: the spreadsheet for a Google Sheet, otherwise the store's
           // own URL (typed, or auto-fetched from the platform), falling back
@@ -221,25 +231,21 @@ export default function IntegrationsPage() {
           return (
             <span className="flex items-center gap-2">
               <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} showCode={false} />
-              <span className="flex flex-col">
-                <span
-                  className="font-medium"
-                  title={name.length > MAX ? name : undefined}
-                >
-                  {shown}
-                </span>
+              <span className="flex min-w-0 max-w-[240px] flex-col">
+                <span className={`font-medium ${wrap}`}>{name}</span>
                 {sub && href ? (
                   <a
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
-                    className="text-xs text-[var(--text-body)] underline-offset-2 hover:underline"
+                    title={sub}
+                    className="block max-w-full truncate text-xs text-[var(--text-body)] underline-offset-2 hover:underline"
                   >
                     {sub}
                   </a>
                 ) : sub ? (
-                  <span className="text-xs text-[var(--text-body)]">{sub}</span>
+                  <span title={sub} className="block max-w-full truncate text-xs text-[var(--text-body)]">{sub}</span>
                 ) : null}
               </span>
             </span>
@@ -252,10 +258,10 @@ export default function IntegrationsPage() {
         // Blank owner line for a merchant looking at his own list — every row
         // would say his own name. Populated for staff.
         render: (r) => (
-          <span className="flex flex-col items-start gap-1">
+          <span className="flex min-w-0 max-w-[200px] flex-col items-start gap-1">
             <PlatformChip type={r.type} label={t(TYPE_LABEL[r.type])} />
             {!isMerchant && r.userName ? (
-              <span className="text-xs text-[var(--text-body)]">{r.userName}</span>
+              <span className="max-w-full whitespace-normal text-xs text-[var(--text-body)] [overflow-wrap:anywhere]">{r.userName}</span>
             ) : null}
           </span>
         ),
