@@ -30,8 +30,11 @@ export function ProfilePreview({
    * that would let them edit, so nothing is drawn at all.
    */
   actions,
+  accountManager,
 }: {
   profile: UserProfile;
+  /** Admin-only. undefined = not entitled / still loading (row hidden); null = none assigned. */
+  accountManager?: { id: string; label: string } | null;
   actions?: React.ReactNode;
 }) {
   const fullName = [profile.firstName, profile.lastName].filter(Boolean).join(" ");
@@ -160,6 +163,20 @@ export function ProfilePreview({
             </Row>
           )}
           {profile.countryCode && <Row label="Country">{profile.countryCode}</Row>}
+          {accountManager !== undefined && (
+            <Row label="Account manager">
+              {accountManager ? (
+                <a
+                  href={`/users/${accountManager.id}`}
+                  className="hover:text-[var(--color-primary)]"
+                >
+                  {accountManager.label}
+                </a>
+              ) : (
+                <span className="text-[var(--text-muted)]">Not assigned</span>
+              )}
+            </Row>
+          )}
           <Row label="Member since">
             {new Date(profile.createdAt).toLocaleDateString(undefined, {
               year: "numeric",

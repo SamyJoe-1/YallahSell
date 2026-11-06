@@ -26,6 +26,7 @@ import {
   IntegrationModel,
   IntegrationPageModel,
   IntegrationSecretModel,
+  IntegrationSigningSecretModel,
   IntegrationSkuModel,
   IntegrationState,
   IntegrationTypeGql,
@@ -1512,5 +1513,43 @@ export class IntegrationsService {
       id,
       webhookUrl: `${this.webhookBase()}/${TYPE_TO_URL[type]}/${id}?t=${secret.token}`,
     };
+  }
+
+  /**
+   * Issue (or replace) the request-signing secret of a Custom integration.
+   *
+   * Returned ONCE. Stored sealed, because the server must recompute the HMAC.
+   * From this moment a valid X-Signature/X-Timestamp is mandatory for the
+   * integration — rotating therefore invalidates the sender's old key at once.
+   */
+  async rotateSigningSecret(
+    id: string,
+    actorId: bigint,
+  ): Promise<IntegrationSigningSecretModel> {
+    const row = await this.db.integration.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!row) throw AppException.notFound('That integration no longer exists.');
+    await this.assertOwner(row.userId, actorId);
+    if ((row.type as IntegrationTypeGql) !== IntegrationTypeGql.custom) {
+      throw AppException.validation(
+        'Request signing is only available for Custom Platform integrations.',
+      );
+    }
+    const signingSecret = randomBytes(32).toString('hex');
+    await this.db.integration.update({
+      where: { id },
+      data: { signingSecretEnc: new Uint8Array(seal(signingSecret)) },
+    });
+    await this.cache.bumpVersion(IntegrationsService.NS);
+    this.activity.record({
+      action: 'integration.signing_secret_rotated',
+      entityType: 'integration',
+      entityId: id,
+      entityLabel: row.label,
+      summary: `Rotated the signing secret for "${row.label}" — signed requests are now required`,
+      actorId,
+    });
+    return { id, signingSecret };
   }
 }

@@ -314,6 +314,21 @@ export class WebhookController {
       }
     }
 
+    // ── 3a. Custom: request signing (107) ────────────────────────────────────
+    // Once a signing secret exists the URL token is only an address; a valid
+    // timestamped HMAC is mandatory. No secret = legacy mode, logged.
+    if (type === 'custom') {
+      const verdict = this.verifyCustomSignature(integration, req, raw);
+      if (verdict === 'invalid') {
+        return this.reject(id, 'Custom signature verification failed');
+      }
+      if (verdict === 'unconfigured') {
+        WebhookController.logger.warn(
+          `Integration ${id}: accepted an unsigned Custom webhook — no signing secret configured.`,
+        );
+      }
+    }
+
     // ── 3b. Salla: signature/token, event filter, store identity ─────────────
     // Salla delivers EVERY subscribed event to the one URL. Only `order.created`
     // becomes an order; the rest are acknowledged and dropped (200, so Salla
@@ -523,6 +538,42 @@ export class WebhookController {
   }
 
   /**
+   * Custom Platform request signing.
+   *   X-Timestamp: unix seconds (±5 min, bounds the replay window)
+   *   X-Signature: hex HMAC-SHA256(signingSecret, `${timestamp}.${rawBody}`)
+   * The timestamp is inside the MAC so it cannot be swapped on a captured
+   * request. Constant-time compare; an undecryptable secret rejects.
+   */
+  private verifyCustomSignature(
+    integration: { signingSecretEnc?: Uint8Array | null },
+    req: Request,
+    raw: Buffer,
+  ): 'valid' | 'invalid' | 'unconfigured' {
+    const sealed = integration.signingSecretEnc;
+    if (!sealed) return 'unconfigured';
+    const secret = openOrNull(sealed);
+    if (!secret) {
+      WebhookController.logger.error(
+        'Custom signing secret could not be decrypted — rejecting the webhook.',
+      );
+      return 'invalid';
+    }
+    const ts = req.get('X-Timestamp')?.trim();
+    const sig = req.get('X-Signature')?.trim().toLowerCase();
+    if (!ts || !sig || !/^\d{9,13}$/.test(ts)) return 'invalid';
+    let seconds = Number(ts);
+    if (seconds > 1e11) seconds = Math.floor(seconds / 1000); // tolerate ms
+    if (Math.abs(Date.now() / 1000 - seconds) > 300) return 'invalid';
+    const expected = createHmac('sha256', secret)
+      .update(`${ts}.`)
+      .update(raw)
+      .digest('hex');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b) ? 'valid' : 'invalid';
+  }
+
+  /**
    * Salla authentication, over the RAW body.
    *
    * Salla offers two strategies, announced in `X-Salla-Security-Strategy`:
@@ -561,7 +612,7 @@ export class WebhookController {
     }
     const auth = req.get('Authorization');
     if (auth) {
-      const token = auth.replace(/^Bearers+/i, '').trim();
+      const token = auth.replace(/^Bearer\s+/i, '').trim();
       return safeEq(token, secret) ? 'valid' : 'invalid';
     }
     return 'invalid';

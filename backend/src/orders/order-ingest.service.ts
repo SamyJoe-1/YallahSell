@@ -143,12 +143,19 @@ export class OrderIngestService {
         status: true,
         verifiedAt: true,
         feeProfile: { select: { operation: true, public: true } },
-        shopify: { select: { storefrontUrl: true } },
-        easyOrder: { select: { storefrontUrl: true } },
-        salla: { select: { storefrontUrl: true } },
-        custom: { select: { document: true, platformUrl: true } },
+        type: true,
+        label: true,
+        shopify: { select: { storefrontUrl: true, storeName: true } },
+        easyOrder: { select: { storefrontUrl: true, storeName: true } },
+        salla: { select: { storefrontUrl: true, storeName: true } },
+        custom: { select: { document: true, platformUrl: true, platformName: true } },
         googleSheet: {
-          select: { columnMapping: true, spreadsheetId: true, sheetName: true },
+          select: {
+            columnMapping: true,
+            spreadsheetId: true,
+            sheetName: true,
+            spreadsheetTitle: true,
+          },
         },
       },
     });
@@ -390,6 +397,21 @@ export class OrderIngestService {
     for (const [k, v] of Object.entries(canonical.extras)) {
       if (v) extra[k] = String(v).slice(0, 500);
     }
+    // The connection's identity (its store / platform / sheet name) rides on
+    // the order itself, so an agent sees WHICH store an order came from without
+    // opening the integration. Same derivation as `OrdersMapper.store`.
+    const integrationName = (
+      integ.shopify?.storeName ??
+      integ.easyOrder?.storeName ??
+      integ.salla?.storeName ??
+      integ.custom?.platformName ??
+      integ.googleSheet?.spreadsheetTitle ??
+      integ.googleSheet?.sheetName ??
+      integ.label ??
+      ''
+    ).trim();
+    if (integrationName) extra.integration_name = integrationName.slice(0, 190);
+    extra.integration_type = String(integ.type);
     if (canonical.provenance.storeUrl)
       extra.store_url = canonical.provenance.storeUrl.slice(0, 500);
     if (canonical.provenance.utmSource)

@@ -6,6 +6,7 @@ import { ErrorState, type ErrorCode } from "@/components/feedback/ErrorState";
 import { ProfilePreview } from "./ProfilePreview";
 import { ProfileInformation } from "./ProfileInformation";
 import { fetchMyProfile, fetchUserProfile, type UserProfile } from "@/lib/api/profile";
+import { fetchUser } from "@/lib/api/admin";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { EditIcon } from "@/components/table/cells";
 
@@ -78,6 +79,32 @@ export function ProfilePage({
 
   React.useEffect(load, [load]);
 
+  // Admin-only: who manages this account. Gated on the same grant that lets the
+  // viewer assign one, and never requested for the viewer's own profile.
+  const canSeeManager =
+    !self &&
+    (canManage || (dashboardUser?.permissions ?? []).includes("users.assignManager"));
+  const [manager, setManager] = React.useState<{ id: string; label: string } | null | undefined>(
+    undefined,
+  );
+  React.useEffect(() => {
+    if (!canSeeManager) return;
+    let live = true;
+    fetchUser(target)
+      .then((u) => {
+        if (!live) return;
+        setManager(
+          u.accountManagerId
+            ? { id: u.accountManagerId, label: u.accountManagerLabel ?? `#${u.accountManagerId}` }
+            : null,
+        );
+      })
+      .catch(() => live && setManager(undefined));
+    return () => {
+      live = false;
+    };
+  }, [canSeeManager, target]);
+
   if (error) return <ErrorState code={error} />;
 
   return (
@@ -92,6 +119,7 @@ export function ProfilePage({
       ) : tab === "preview" ? (
         <ProfilePreview
           profile={profile}
+          accountManager={canSeeManager ? manager : undefined}
           /*
             THE ONE ACTION A PROFILE OFFERS, overlaid on the cover.
 

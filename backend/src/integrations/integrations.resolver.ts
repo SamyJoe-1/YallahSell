@@ -20,6 +20,7 @@ import {
   IntegrationModel,
   IntegrationPageModel,
   IntegrationSecretModel,
+  IntegrationSigningSecretModel,
   IntegrationSkuModel,
   SaveIntegrationInput,
   SheetFetchResultModel,
@@ -159,6 +160,16 @@ export class IntegrationsResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<IntegrationSecretModel> {
     return this.service.rotateSecret(id, me.id);
+  }
+
+  /** Issue/replace the request-signing secret (Custom only). Shown once. */
+  @Mutation(() => IntegrationSigningSecretModel)
+  @Permissions('integrations.manage')
+  rotateIntegrationSigningSecret(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<IntegrationSigningSecretModel> {
+    return this.service.rotateSigningSecret(id, me.id);
   }
 
   /**

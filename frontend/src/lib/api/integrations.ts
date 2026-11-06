@@ -279,6 +279,22 @@ export async function rotateIntegrationSecret(
   return res.rotateIntegrationSecret;
 }
 
+/** Custom Platform request signing — the secret is returned ONCE. */
+export async function rotateIntegrationSigningSecret(
+  id: string,
+): Promise<{ id: string; signingSecret: string }> {
+  const res = await gql<{
+    rotateIntegrationSigningSecret: { id: string; signingSecret: string };
+  }>(
+    `mutation RotateIntegrationSigningSecret($id: ID!) {
+       rotateIntegrationSigningSecret(id: $id) { id signingSecret }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.rotateIntegrationSigningSecret;
+}
+
 /** One line of the Google Sheet Test checklist (054). */
 export interface SheetCheck {
   id: string;

@@ -33,6 +33,7 @@ import {
   isMappedType,
   isPushType,
   rotateIntegrationSecret,
+  rotateIntegrationSigningSecret,
   saveIntegration,
   TYPE_LABEL,
   type IntegrationMarket,
@@ -624,6 +625,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               }
               webhookUrl={webhookUrl}
               webhookPath={webhookPath}
+              signingId={integrationId ?? createdId ?? null}
               generating={generating}
               onGenerate={() => void handleGenerate()}
               feeProfiles={visibleFeeProfiles}
@@ -769,6 +771,7 @@ function SetupFields({
   googleReturnTo,
   webhookUrl,
   webhookPath,
+  signingId,
   generating,
   onGenerate,
   feeProfiles,
@@ -781,6 +784,7 @@ function SetupFields({
   sheetProbe,
   t,
 }: {
+  signingId: string | null;
   type: IntegrationType;
   storeName: string;
   setStoreName: (v: string) => void;
@@ -885,6 +889,7 @@ function SetupFields({
           onGenerate={onGenerate}
         />
       )}
+      {type === "custom" && <SigningField id={signingId} />}
       {profilePicker}
       <TextField
         label="Store name"
@@ -1014,6 +1019,86 @@ function WebhookField({
           Already issued. Regenerate it from the list if it leaked.
         </span>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Request signing (Custom Platform). The secret never travels on the wire: the
+ * sender signs `X-Timestamp + "." + body` with HMAC-SHA256 and sends the hex in
+ * `X-Signature`. Shown once; generating (or regenerating) makes signing
+ * mandatory and invalidates the previous key.
+ */
+function SigningField({ id }: { id: string | null }) {
+  const [secret, setSecret] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+
+  const generate = async (): Promise<void> => {
+    if (!id) return;
+    setBusy(true);
+    try {
+      const res = await rotateIntegrationSigningSecret(id);
+      setSecret(res.signingSecret);
+      notify.success("Signing secret generated — signed requests are now required.");
+    } catch {
+      notify.error("Could not generate the signing secret.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async (): Promise<void> => {
+    if (!secret) return;
+    try {
+      await navigator.clipboard.writeText(secret);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      notify.error("Could not copy — select the secret and copy it manually.");
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+        Signing secret
+      </span>
+      <Input
+        value={secret ?? ""}
+        readOnly
+        placeholder={id ? "Not generated — requests are accepted by URL only." : "Generate the webhook URL first."}
+        aria-label="Signing secret"
+        className="pr-[8.75rem]"
+        rightSlot={
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void generate()}
+              disabled={!id || busy}
+              className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-semibold text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {busy && <Spinner />}
+              {secret ? "Regenerate" : "Generate"}
+            </button>
+            <button
+              type="button"
+              title="Copy"
+              aria-label="Copy"
+              onClick={() => void copy()}
+              disabled={!secret}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--border)] text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {copied ? CheckIcon : ClipboardIcon}
+            </button>
+          </div>
+        }
+      />
+      <span className={secret ? "text-xs text-warning" : "text-xs text-[var(--text-body)]"}>
+        {secret
+          ? "Shown once — store it now. Send X-Timestamp (unix seconds) and X-Signature = hex HMAC-SHA256(secret, timestamp + \".\" + body); requests older than 5 minutes are rejected."
+          : "Recommended. Once generated, unsigned requests are rejected."}
+      </span>
     </div>
   );
 }

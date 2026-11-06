@@ -265,6 +265,13 @@ export class IntegrationDetailModel {
  * outside the merchant's clipboard: we store its SHA-256 and cannot show it
  * again, which is stated in the UI at the moment it is displayed.
  */
+/** Returned ONCE by `rotateIntegrationSigningSecret`; stored sealed, never re-readable. */
+@ObjectType('IntegrationSigningSecret')
+export class IntegrationSigningSecretModel {
+  @Field(() => ID) id!: string;
+  @Field() signingSecret!: string;
+}
+
 @ObjectType('IntegrationSecret')
 export class IntegrationSecretModel {
   @Field(() => ID) id!: string;

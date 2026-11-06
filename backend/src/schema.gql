@@ -2190,6 +2190,11 @@ type IntegrationSecret {
   webhookUrl: String!
 }
 
+type IntegrationSigningSecret {
+  id: ID!
+  signingSecret: String!
+}
+
 type IntegrationSheetCheck {
   critical: Boolean!
   detail: String!
@@ -3256,6 +3261,7 @@ type Mutation {
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
+  rotateIntegrationSigningSecret(id: ID!): IntegrationSigningSecret!
   saveBlogAdCreative(input: BlogAdCreativeInput!): [BlogAdminSlotModel!]!
   saveBlogAdSlot(input: BlogAdSlotInput!): [BlogAdminSlotModel!]!
   saveBlogCategory(input: BlogCategoryInput!): BlogAdminCategoryModel!

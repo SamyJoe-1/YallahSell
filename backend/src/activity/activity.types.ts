@@ -60,6 +60,7 @@ export type ActivityAction =
   | 'integration.enabled'
   | 'integration.disabled'
   | 'integration.secret_rotated'
+  | 'integration.signing_secret_rotated'
   // Orders (016). Four verbs and not `order.updated`, because the order view's
   // activity panel is read to answer four DIFFERENT questions and `.updated`
   // answers none of them: "who confirmed it?", "who unwound it and what came

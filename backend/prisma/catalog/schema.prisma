@@ -1004,6 +1004,9 @@ model Integration {
   /// inbound URL) — `ck_int_secret` makes that correspondence a database rule.
   secretHash      String?                 @unique(map: "uq_int_secret") @map("secret_hash") @db.Char(64)
   secretRotatedAt DateTime?               @map("secret_rotated_at") @db.Timestamp(0)
+  /// Sealed HMAC key for request signing (107). NULL = legacy URL-token-only;
+  /// once set, a valid X-Signature/X-Timestamp is mandatory.
+  signingSecretEnc Bytes?                 @map("signing_secret_enc") @db.VarBinary(1024)
   shopifyId       Int?                    @map("shopify_id") @db.UnsignedInt
   easyOrderId     Int?                    @map("easy_order_id") @db.UnsignedInt
   customId        Int?                    @map("custom_id") @db.UnsignedInt
