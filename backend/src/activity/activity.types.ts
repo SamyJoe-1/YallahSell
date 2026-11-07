@@ -115,6 +115,7 @@ export type ActivityAction =
   // 30-day sweep). Its own verb because it removes a row WITHOUT moving a
   // balance — "who deleted this, and when?" with no matching rollup change.
   | 'wallet.txn_deleted'
+  | 'wallet.txn_corrected'
   // Invoices (046). A merchant owes the platform; these four are the payment
   // trail. `.requested` and `.recorded` are distinct doors (merchant asks vs
   // admin books it directly); `.approved` / `.rejected` are the admin's

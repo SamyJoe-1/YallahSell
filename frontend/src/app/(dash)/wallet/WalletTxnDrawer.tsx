@@ -9,6 +9,7 @@ import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { BalanceDetails, PaymentDetails } from "./PaymentDetails";
 import { feeDetailLines } from "@/lib/wallet-fee-details";
+import { useCorrectionEditor } from "./WalletTxnCorrection";
 import {
   fetchWalletTransaction,
   formatMoney,
@@ -164,6 +165,15 @@ export function WalletTxnDrawer({
     };
   }, [open, txn]);
 
+  // Admin "Edit" - a wallet-only correction (see WalletTxnCorrection.tsx).
+  const ed = useCorrectionEditor({
+    detail,
+    onDone: () => {
+      onChanged();
+      onClose();
+    },
+  });
+
   const act = async (status: WalletTxnStatus): Promise<void> => {
     if (!txn) return;
     setBusy(true);
@@ -206,11 +216,19 @@ export function WalletTxnDrawer({
         </span>
       }
       footer={
+        ed.editing ? (
+          ed.footer
+        ) : (
         <div className="flex w-full items-center justify-between gap-2">
           <span className="flex gap-2">
             <Button size="sm" variant="outline" onClick={onClose}>
               Close
             </Button>
+            {canReview && detail?.correctionDraft && (
+              <Button size="sm" variant="outline" onClick={ed.start}>
+                Edit
+              </Button>
+            )}
             {txn && (
               <Button
                 size="sm"
@@ -257,9 +275,11 @@ export function WalletTxnDrawer({
             </span>
           )}
         </div>
+        )
       }
     >
-      {detail && (
+      {detail && ed.editing && ed.body}
+      {detail && !ed.editing && (
         <div className="space-y-2">
           {/* One header strip replaces the two Transaction / Order cards. */}
           {/* Phone: only what matters as pills (order, status, note); the rest is
@@ -348,6 +368,12 @@ export function WalletTxnDrawer({
             {isOrder && pcs > 0 && <Fact label="Items" value={`${pcs} pcs`} />}
             {detail.row.note && !detail.payment && (
               <Fact label="Note" tone="warning" value={detail.row.note} />
+            )}
+            {detail.replacesTxnId && (
+              <Fact label="Corrects" tone="info" value={`#${detail.replacesTxnId}`} />
+            )}
+            {detail.replacedByTxnId && (
+              <Fact label="Replaced by" tone="info" value={`#${detail.replacedByTxnId}`} />
             )}
           </div>
 

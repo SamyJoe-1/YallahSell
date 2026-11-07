@@ -2516,6 +2516,10 @@ model WalletTxn {
   /// Set for kind 'order', NULL otherwise (ck_wtxn_order_shape).
   orderId      BigInt?         @map("order_id") @db.UnsignedBigInt
   epoch        Int?            @db.UnsignedInt
+  /// 109 — 0 for every original row; an admin correction writes predecessor+1.
+  revision     Int             @default(0) @db.UnsignedSmallInt
+  /// 109 — the row this one replaced (UNIQUE: a row is corrected once).
+  replacesTxnId BigInt?        @unique(map: "uq_wtxn_replaces") @map("replaces_txn_id") @db.UnsignedBigInt
   /// USD, signed. Negative is real (a returned drop-shipping order settles only
   /// an RTO fee). The only figure the cards sum.
   grossBase    Decimal         @map("gross_base") @db.Decimal(14, 2)
@@ -2528,6 +2532,9 @@ model WalletTxn {
   status       WalletTxnStatus @default(approved)
   /// Accountant trail; also carries system reasons ('reset').
   note         String?         @db.VarChar(500)
+  /// 109 — the admin's edited breakdown (see WalletCorrectionService). NULL on
+  /// every row that was never corrected.
+  correction   Json?
   decidedBy    BigInt?         @map("decided_by")
   decidedAt    DateTime?       @map("decided_at") @db.Timestamp(0)
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
@@ -2536,7 +2543,7 @@ model WalletTxn {
   /// approval. NULL for every settlement row (the common case).
   invoicePayment WalletInvoicePayment?
 
-  @@unique([userId, kind, orderId, epoch], map: "uq_wtxn_event")
+  @@unique([userId, kind, orderId, epoch, revision], map: "uq_wtxn_event")
   @@index([userId, createdAt, id], map: "idx_wtxn_list")
   @@index([userId, status, createdAt], map: "idx_wtxn_status")
   @@index([orderId, epoch], map: "idx_wtxn_order")

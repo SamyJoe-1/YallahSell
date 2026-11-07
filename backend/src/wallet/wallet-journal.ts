@@ -11,6 +11,7 @@ export interface JournalEntry {
     | 'commission'
     | 'store_fee'
     | 'status_change'
+    | 'txn_corrected'
     | 'withdrawal'
     | 'invoice_payment'
     | 'reset'

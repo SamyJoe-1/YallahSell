@@ -153,6 +153,60 @@ export interface WalletTxnDetail {
   payment: WalletTxnPayment | null;
   /** Balance before / after this transaction — on EVERY row. */
   balance: WalletTxnBalance;
+  /** 109 — 0 = never corrected. */
+  revision: number;
+  replacesTxnId: string | null;
+  replacedByTxnId: string | null;
+  /** Pre-fill for the admin Edit form; null when the row cannot be edited. */
+  correctionDraft: WalletTxnCorrectionDraft | null;
+}
+
+export interface WalletCorrectionFee {
+  feeKey: string;
+  label: string;
+  amount: string;
+}
+export interface WalletCorrectionCostLine {
+  productId: number;
+  kind: string;
+  qty: number;
+  unitCost: string;
+}
+/** Every editable number, order currency. Money = decimal strings. */
+export interface WalletTxnCorrectionDraft {
+  mode: "order" | "amount";
+  amountSrc: string | null;
+  primaryTotal: string | null;
+  primaryCostTotal: string | null;
+  deliveryLegFee: string | null;
+  callcenterFee: string | null;
+  rtoFee: string | null;
+  primaryOther: string | null;
+  liftTotal: string | null;
+  liftCostTotal: string | null;
+  freeGiftCost: string | null;
+  liftOther: string | null;
+  costLines: WalletCorrectionCostLine[];
+  fees: WalletCorrectionFee[];
+}
+export interface WalletTxnCorrectionInput
+  extends Partial<Omit<WalletTxnCorrectionDraft, "mode">> {
+  txnId: string;
+  /** Why the OLD transaction is rejected (confirm only). */
+  note?: string;
+}
+export interface WalletTxnCorrectionPreview {
+  breakdown: WalletTxnBreakdown | null;
+  costLines: WalletTxnCostLine[];
+  fees: WalletTxnFeeLine[];
+  currencyCode: string | null;
+  grossSrc: string | null;
+  grossBase: string;
+  deltaSrc: string | null;
+  deltaBase: string;
+  affects: "withdrawn" | "pending";
+  balanceBeforeBase: string;
+  balanceAfterBase: string;
 }
 
 export interface WalletTxnBalance {
@@ -378,6 +432,13 @@ export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {
          balance {
            beforeBase afterBase changeBase beforeSrc afterSrc changeSrc currencyCode
          }
+         revision replacesTxnId replacedByTxnId
+         correctionDraft {
+           mode amountSrc primaryTotal primaryCostTotal deliveryLegFee callcenterFee rtoFee
+           primaryOther liftTotal liftCostTotal freeGiftCost liftOther
+           costLines { productId kind qty unitCost }
+           fees { feeKey label amount }
+         }
        }
      }`,
     { id },
@@ -397,6 +458,44 @@ export function setWalletTxnStatus(
     { input: { txnId, status, note: note ?? null } },
     { auth: true },
   ).then((r) => r.setWalletTxnStatus);
+}
+
+/** Drop the nulls the draft carries: the input type takes absent fields only. */
+function cleanInput(i: WalletTxnCorrectionInput): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(i).filter(([, v]) => v != null));
+}
+
+/** Live preview of an admin correction (writes nothing). */
+export function previewWalletCorrection(
+  input: WalletTxnCorrectionInput,
+): Promise<WalletTxnCorrectionPreview> {
+  return gql<{ walletTxnCorrectionPreview: WalletTxnCorrectionPreview }>(
+    `query WalletTxnCorrectionPreview($input: WalletTxnCorrectionInput!) {
+       walletTxnCorrectionPreview(input: $input) {
+         breakdown {
+           primaryTotal primaryCostTotal deliveryFee callcenterFee deliveryLegFee rtoFee primaryNet
+           liftTotal liftCostTotal liftProfit marketerLiftNet liftFeesTotal liftNetAfterFees companyLiftNet
+           freeGiftCost feesTotal payout exchangeRate
+         }
+         costLines { productId kind qty unitCost lineCost }
+         fees { feeKey label amount }
+         currencyCode grossSrc grossBase deltaSrc deltaBase affects balanceBeforeBase balanceAfterBase
+       }
+     }`,
+    { input: cleanInput(input) },
+    { auth: true },
+  ).then((r) => r.walletTxnCorrectionPreview);
+}
+
+/** Reject the wrong transaction (note required) and write the corrected one. */
+export function correctWalletTxn(input: WalletTxnCorrectionInput): Promise<string> {
+  return gql<{ correctWalletTxn: string }>(
+    `mutation CorrectWalletTxn($input: WalletTxnCorrectionInput!) {
+       correctWalletTxn(input: $input)
+     }`,
+    { input: cleanInput(input) },
+    { auth: true },
+  ).then((r) => r.correctWalletTxn);
 }
 
 // ── Formatting ──────────────────────────────────────────────────────────────

@@ -9,11 +9,14 @@ import { AuthzService } from '../authz/authz.service';
 import { WalletService, type WalletViewer } from './wallet.service';
 import { WalletWriteService } from './wallet-write.service';
 import { WalletStatementService } from './wallet-statement.service';
+import { WalletCorrectionService } from './wallet-correction.service';
 import { ExportJobModel } from '../admin/admin.models';
 import {
   SetWalletTxnStatusInput,
   WalletCountryModel,
   WalletOverviewModel,
+  WalletTxnCorrectionInput,
+  WalletTxnCorrectionPreviewModel,
   WalletTxnDetailModel,
   WalletTxnListArgs,
   WalletTxnPageModel,
@@ -47,6 +50,7 @@ export class WalletResolver {
     private readonly write: WalletWriteService,
     private readonly authz: AuthzService,
     private readonly statements: WalletStatementService,
+    private readonly corrections: WalletCorrectionService,
   ) {}
 
   /**
@@ -171,6 +175,30 @@ export class WalletResolver {
       input.note ?? null,
     );
     return true;
+  }
+
+  @Query(() => WalletTxnCorrectionPreviewModel, {
+    description:
+      'Live preview of an admin correction: the recomputed breakdown, the new amount and what it adds to / takes from the balance. Writes nothing.',
+  })
+  @Permissions('wallet.review')
+  async walletTxnCorrectionPreview(
+    @Args('input') input: WalletTxnCorrectionInput,
+  ): Promise<WalletTxnCorrectionPreviewModel> {
+    return this.corrections.preview(input);
+  }
+
+  @Mutation(() => ID, {
+    description:
+      'Admin correction: rejects the wrong transaction (note required) and writes a replacement with the edited numbers, moving the wallet balance. Wallet only - the order and its ledger are untouched. Returns the new transaction id.',
+  })
+  @Permissions('wallet.review')
+  async correctWalletTxn(
+    @Args('input') input: WalletTxnCorrectionInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    const r = await this.corrections.correct(input, me.id);
+    return r.newTxnId.toString();
   }
 
   @Mutation(() => Boolean, {

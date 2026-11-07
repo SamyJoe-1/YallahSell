@@ -3087,6 +3087,11 @@ type Mutation {
   convertLandingLead(id: ID!): LandingLeadConvert!
 
   """
+  Admin correction: rejects the wrong transaction (note required) and writes a replacement with the edited numbers, moving the wallet balance. Wallet only - the order and its ledger are untouched. Returns the new transaction id.
+  """
+  correctWalletTxn(input: WalletTxnCorrectionInput!): ID!
+
+  """
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
   """
   createOrder(input: CreateOrderInputGql!): CreatedOrder!
@@ -5543,6 +5548,11 @@ type Query {
 
   """The wallet transaction grid. Page-paginated; never unbounded."""
   walletTransactions(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+
+  """
+  Live preview of an admin correction: the recomputed breakdown, the new amount and what it adds to / takes from the balance. Writes nothing.
+  """
+  walletTxnCorrectionPreview(input: WalletTxnCorrectionInput!): WalletTxnCorrectionPreview!
 }
 
 type QuickSearch {
@@ -6932,6 +6942,19 @@ enum WalletCategory {
   withdrawal
 }
 
+input WalletCorrectionCostLineInput {
+  kind: String!
+  productId: Int!
+  qty: Int!
+  unitCost: String!
+}
+
+input WalletCorrectionFeeInput {
+  amount: String!
+  feeKey: String!
+  label: String!
+}
+
 type WalletCountry {
   code: String!
   id: Int!
@@ -7013,6 +7036,68 @@ type WalletTxnBreakdown {
   rtoFee: String!
 }
 
+type WalletTxnCorrectionCostLine {
+  kind: String!
+  productId: Int!
+  qty: Int!
+  unitCost: String!
+}
+
+type WalletTxnCorrectionDraft {
+  amountSrc: String
+  callcenterFee: String
+  costLines: [WalletTxnCorrectionCostLine!]!
+  deliveryLegFee: String
+  fees: [WalletTxnCorrectionFee!]!
+  freeGiftCost: String
+  liftCostTotal: String
+  liftOther: String
+  liftTotal: String
+  mode: String!
+  primaryCostTotal: String
+  primaryOther: String
+  primaryTotal: String
+  rtoFee: String
+}
+
+type WalletTxnCorrectionFee {
+  amount: String!
+  feeKey: String!
+  label: String!
+}
+
+input WalletTxnCorrectionInput {
+  amountSrc: String
+  callcenterFee: String
+  costLines: [WalletCorrectionCostLineInput!]
+  deliveryLegFee: String
+  fees: [WalletCorrectionFeeInput!]
+  freeGiftCost: String
+  liftCostTotal: String
+  liftOther: String
+  liftTotal: String
+  note: String
+  primaryCostTotal: String
+  primaryOther: String
+  primaryTotal: String
+  rtoFee: String
+  txnId: ID!
+}
+
+type WalletTxnCorrectionPreview {
+  affects: String!
+  balanceAfterBase: String!
+  balanceBeforeBase: String!
+  breakdown: WalletTxnBreakdown
+  costLines: [WalletTxnCostLine!]!
+  currencyCode: String
+  deltaBase: String!
+  deltaSrc: String
+  fees: [WalletTxnFeeLine!]!
+  grossBase: String!
+  grossSrc: String
+}
+
 type WalletTxnCostLine {
   kind: String!
   lineCost: String!
@@ -7024,6 +7109,7 @@ type WalletTxnCostLine {
 type WalletTxnDetail {
   balance: WalletTxnBalance!
   breakdown: WalletTxnBreakdown
+  correctionDraft: WalletTxnCorrectionDraft
   costLines: [WalletTxnCostLine!]!
   countryId: Int
   fees: [WalletTxnFeeLine!]!
@@ -7031,6 +7117,9 @@ type WalletTxnDetail {
   orderStatus: String
   orderType: String
   payment: WalletTxnPayment
+  replacedByTxnId: ID
+  replacesTxnId: ID
+  revision: Int!
   row: WalletTxnRow!
 }
 

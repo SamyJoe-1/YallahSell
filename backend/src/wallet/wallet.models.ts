@@ -11,11 +11,17 @@ import {
   ArrayMaxSize,
   IsArray,
   IsEnum,
+  IsInt,
   IsNumberString,
   IsOptional,
   IsString,
+  Matches,
+  Max,
   MaxLength,
+  Min,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { AdminListArgs } from '../admin/admin.args';
 import { PageInfoModel } from '../admin/admin.models';
 
@@ -357,6 +363,127 @@ export class WalletTxnDetailModel {
   /** Balance before / after this transaction. Every row. */
   @Field(() => WalletTxnBalanceModel)
   balance!: WalletTxnBalanceModel;
+  /** 109 - which revision this row is (0 = never corrected). */
+  @Field(() => Int) revision!: number;
+  /** 109 - the row this one replaced / the row that replaced it. */
+  @Field(() => ID, { nullable: true }) replacesTxnId!: string | null;
+  @Field(() => ID, { nullable: true }) replacedByTxnId!: string | null;
+  /**
+   * 109 - the pre-fill for the admin "Edit" form: every editable number of this
+   * transaction. Null when the row cannot be corrected (payouts, rejected rows).
+   */
+  @Field(() => WalletTxnCorrectionDraftModel, { nullable: true })
+  correctionDraft!: WalletTxnCorrectionDraftModel | null;
+}
+
+// -- Admin correction (109) ---------------------------------------------------
+
+@ObjectType('WalletTxnCorrectionCostLine')
+export class WalletTxnCorrectionCostLineModel {
+  @Field(() => Int) productId!: number;
+  @Field() kind!: string;
+  @Field(() => Int) qty!: number;
+  @Field() unitCost!: string;
+}
+
+@ObjectType('WalletTxnCorrectionFee')
+export class WalletTxnCorrectionFeeModel {
+  @Field() feeKey!: string;
+  @Field() label!: string;
+  @Field() amount!: string;
+}
+
+/** Every editable number of one transaction, in the order's currency. */
+@ObjectType('WalletTxnCorrectionDraft')
+export class WalletTxnCorrectionDraftModel {
+  /** `order` (full breakdown) or `amount` (refund / commission: one figure). */
+  @Field() mode!: string;
+  @Field(() => String, { nullable: true }) amountSrc!: string | null;
+  @Field(() => String, { nullable: true }) primaryTotal!: string | null;
+  @Field(() => String, { nullable: true }) primaryCostTotal!: string | null;
+  @Field(() => String, { nullable: true }) deliveryLegFee!: string | null;
+  @Field(() => String, { nullable: true }) callcenterFee!: string | null;
+  @Field(() => String, { nullable: true }) rtoFee!: string | null;
+  @Field(() => String, { nullable: true }) primaryOther!: string | null;
+  @Field(() => String, { nullable: true }) liftTotal!: string | null;
+  @Field(() => String, { nullable: true }) liftCostTotal!: string | null;
+  @Field(() => String, { nullable: true }) freeGiftCost!: string | null;
+  @Field(() => String, { nullable: true }) liftOther!: string | null;
+  @Field(() => [WalletTxnCorrectionCostLineModel])
+  costLines!: WalletTxnCorrectionCostLineModel[];
+  @Field(() => [WalletTxnCorrectionFeeModel])
+  fees!: WalletTxnCorrectionFeeModel[];
+}
+
+@ObjectType('WalletTxnCorrectionPreview')
+export class WalletTxnCorrectionPreviewModel {
+  @Field(() => WalletTxnBreakdownModel, { nullable: true })
+  breakdown!: WalletTxnBreakdownModel | null;
+  @Field(() => [WalletTxnCostLineModel]) costLines!: WalletTxnCostLineModel[];
+  @Field(() => [WalletTxnFeeLineModel]) fees!: WalletTxnFeeLineModel[];
+  @Field(() => String, { nullable: true }) currencyCode!: string | null;
+  @Field(() => String, { nullable: true }) grossSrc!: string | null;
+  @Field() grossBase!: string;
+  /** New minus old: what the correction adds (+) to / takes (-) from the card. */
+  @Field(() => String, { nullable: true }) deltaSrc!: string | null;
+  @Field() deltaBase!: string;
+  /** `withdrawn` (available balance) or `pending`. */
+  @Field() affects!: string;
+  @Field() balanceBeforeBase!: string;
+  @Field() balanceAfterBase!: string;
+}
+
+const MONEY = /^-?\d{1,10}(\.\d{1,2})?$/;
+
+@InputType()
+export class WalletCorrectionFeeInput {
+  @Field() @IsString() @MaxLength(40) feeKey!: string;
+  @Field() @IsString() @MaxLength(120) label!: string;
+  @Field() @Matches(MONEY) amount!: string;
+}
+
+@InputType()
+export class WalletCorrectionCostLineInput {
+  @Field(() => Int) @IsInt() @Min(0) productId!: number;
+  @Field() @IsString() @MaxLength(20) kind!: string;
+  @Field(() => Int) @IsInt() @Min(0) @Max(100000) qty!: number;
+  @Field() @Matches(MONEY) unitCost!: string;
+}
+
+@InputType()
+export class WalletTxnCorrectionInput {
+  @Field(() => ID) @IsString() @MaxLength(20) txnId!: string;
+  /** Why the old transaction is rejected. Required by the confirm mutation. */
+  @Field(() => String, { nullable: true }) @IsOptional() @IsString() @MaxLength(500)
+  note?: string;
+
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) primaryTotal?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) primaryCostTotal?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) deliveryLegFee?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) callcenterFee?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) rtoFee?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) primaryOther?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) liftTotal?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) liftCostTotal?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) freeGiftCost?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) liftOther?: string;
+  @Field(() => String, { nullable: true }) @IsOptional() @Matches(MONEY) amountSrc?: string;
+
+  @Field(() => [WalletCorrectionCostLineInput], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => WalletCorrectionCostLineInput)
+  costLines?: WalletCorrectionCostLineInput[];
+
+  @Field(() => [WalletCorrectionFeeInput], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(40)
+  @ValidateNested({ each: true })
+  @Type(() => WalletCorrectionFeeInput)
+  fees?: WalletCorrectionFeeInput[];
 }
 
 // ── Inputs ──────────────────────────────────────────────────────────────────

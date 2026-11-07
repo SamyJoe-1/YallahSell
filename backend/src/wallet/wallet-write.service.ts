@@ -588,7 +588,21 @@ export class WalletWriteService {
     actorId: bigint,
     note: string | null,
   ): Promise<{ userId: bigint }> {
+    // The owner never changes, so read it OUTSIDE the transaction: a read inside
+    // would open the REPEATABLE READ snapshot before the locks below and make
+    // the locked re-read stale.
+    const pre = await this.db.walletTxn.findUnique({
+      where: { id: txnId },
+      select: { userId: true },
+    });
+    if (!pre) throw AppException.notFound('That transaction no longer exists.');
     const userId = await this.db.$transaction(async (tx) => {
+      // Lock order = rollup THEN txn, the same as the wallet reset
+      // (invoices-write) and every settlement path - the opposite order would
+      // deadlock against them. The txn lock stops a concurrent correction or a
+      // second status move acting on a status this call has not seen.
+      await tx.$queryRaw`SELECT user_id FROM wallet_rollup WHERE user_id = ${pre.userId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM wallet_txn WHERE id = ${txnId} FOR UPDATE`;
       const row = await tx.walletTxn.findUnique({ where: { id: txnId } });
       if (!row)
         throw AppException.notFound('That transaction no longer exists.');
@@ -733,7 +747,7 @@ export class WalletWriteService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /** Which card a status feeds, as a signed delta. */
-  private bucketDelta(
+  bucketDelta(
     status: string,
     amount: Prisma.Decimal,
   ): { pending?: Prisma.Decimal; withdrawn?: Prisma.Decimal } {
@@ -747,7 +761,7 @@ export class WalletWriteService {
    * stale wallet document is detectable, and the increments are done by the DB
    * so two concurrent settlements for the same user cannot lose one.
    */
-  private async applyRollupDelta(
+  async applyRollupDelta(
     tx: Tx,
     userId: bigint,
     d: { pending?: Prisma.Decimal; withdrawn?: Prisma.Decimal },

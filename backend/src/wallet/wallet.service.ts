@@ -30,7 +30,9 @@ import {
   type WalletTxnListArgs,
   type WalletTxnPaymentModel,
   type WalletTxnBalanceModel,
+  type WalletTxnCorrectionDraftModel,
 } from './wallet.models';
+import { buildOrderDraft } from './wallet-correction.calc';
 
 /** The slice of a withdrawal / invoice payment the GRID needs per row. */
 interface RowPayment {
@@ -597,8 +599,21 @@ export class WalletService {
       breakdown: null as WalletTxnBreakdownModel | null,
       payment: null as WalletTxnPaymentModel | null,
       balance: null as unknown as WalletTxnBalanceModel,
+      // 109 - admin correction trail.
+      revision: row.revision,
+      replacesTxnId: row.replacesTxnId?.toString() ?? null,
+      replacedByTxnId: null as string | null,
+      correctionDraft: null as WalletTxnCorrectionDraftModel | null,
     };
     base.balance = await this.balanceAround(row);
+    if (row.status === 'rejected') {
+      // Unique index on replaces_txn_id: a point lookup.
+      const next = await this.db.walletTxn.findUnique({
+        where: { replacesTxnId: row.id },
+        select: { id: true },
+      });
+      base.replacedByTxnId = next?.id.toString() ?? null;
+    }
 
     if (row.kind === 'payout') {
       base.payment = await this.paymentDetail(viewer, row.id);
@@ -606,6 +621,28 @@ export class WalletService {
 
     if (row.kind !== 'order' || row.orderId == null || row.epoch == null) {
       if (row.kind === 'refund') base.orderStatus = 'refunded';
+      if (
+        viewer.canViewAll &&
+        row.status !== 'rejected' &&
+        (row.kind === 'refund' || row.kind === 'commission')
+      ) {
+        base.correctionDraft = {
+          mode: 'amount',
+          amountSrc: (row.grossSrc ?? row.grossBase).toFixed(2),
+          primaryTotal: null,
+          primaryCostTotal: null,
+          deliveryLegFee: null,
+          callcenterFee: null,
+          rtoFee: null,
+          primaryOther: null,
+          liftTotal: null,
+          liftCostTotal: null,
+          freeGiftCost: null,
+          liftOther: null,
+          costLines: [],
+          fees: [],
+        };
+      }
       return base;
     }
 
@@ -771,6 +808,29 @@ export class WalletService {
         payout: primaryNet.add(liftNet).sub(feesTotal).toFixed(2),
         exchangeRate: order.exchangeRate.toFixed(6),
       };
+    }
+
+    // 109 - a CORRECTED row renders the admin's numbers, not a re-derivation
+    // from the order (which was deliberately left untouched).
+    const snap = row.correction as {
+      mode?: string;
+      breakdown?: WalletTxnBreakdownModel;
+      costLines?: typeof base.costLines;
+      fees?: typeof base.fees;
+    } | null;
+    if (snap?.mode === 'order' && snap.breakdown) {
+      base.breakdown = snap.breakdown;
+      base.costLines = snap.costLines ?? [];
+      base.fees = snap.fees ?? [];
+    }
+
+    if (viewer.canViewAll && row.status !== 'rejected' && base.breakdown) {
+      const d = buildOrderDraft({
+        breakdown: base.breakdown,
+        costLines: base.costLines,
+        fees: base.fees,
+      });
+      base.correctionDraft = { mode: 'order', amountSrc: null, ...d };
     }
 
     return base;
