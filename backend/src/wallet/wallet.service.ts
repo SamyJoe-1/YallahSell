@@ -829,6 +829,7 @@ export class WalletService {
         breakdown: base.breakdown,
         costLines: base.costLines,
         fees: base.fees,
+        targetPayout: row.grossSrc?.toFixed(2) ?? null,
       });
       base.correctionDraft = { mode: 'order', amountSrc: null, ...d };
     }

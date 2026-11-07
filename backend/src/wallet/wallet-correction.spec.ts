@@ -58,6 +58,17 @@ describe('computeOrderCorrection / buildOrderDraft', () => {
     expect(computeOrderCorrection(draft, b.exchangeRate).breakdown.payout).toBe('130.00');
   });
 
+  it('targetPayout (the real row amount) wins over a disagreeing breakdown', () => {
+    // The displayed breakdown says 137.00 but the wallet row really holds -0.70.
+    const draft = buildOrderDraft({
+      breakdown: original,
+      costLines: [],
+      fees,
+      targetPayout: '-0.70',
+    });
+    expect(computeOrderCorrection(draft, original.exchangeRate).breakdown.payout).toBe('-0.70');
+  });
+
   it('forgotten fee: adding a row lowers the payout by exactly that amount', () => {
     const draft = buildOrderDraft({ breakdown: original, costLines: [], fees });
     draft.fees.push({ feeKey: 'manual', label: 'Forgotten fee', amount: '5.50' });

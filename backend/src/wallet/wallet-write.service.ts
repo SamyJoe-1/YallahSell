@@ -280,6 +280,10 @@ export class WalletWriteService {
         kind: 'order',
         userId: order.merchantId,
       },
+      // 109: after an admin correction the epoch holds several revisions (the
+      // rejected originals + the live one). The LATEST revision is the live
+      // payout - judging the first (rejected) one would block every refund.
+      orderBy: { revision: 'desc' },
       select: { status: true },
     });
     if (settlement && settlement.status !== 'approved') {

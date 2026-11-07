@@ -193,6 +193,13 @@ export function buildOrderDraft(src: {
     unitCost: string;
   }[];
   fees: CorrectionFee[];
+  /**
+   * What the wallet row ACTUALLY holds (`wallet_txn.gross_src`). The displayed
+   * breakdown is derived from the order and can disagree with it (a returned
+   * order, a Reset-then-settled epoch); the real money is the target, so an
+   * unedited draft always reproduces the row.
+   */
+  targetPayout?: string | null;
 }): OrderCorrectionDraft {
   const b = src.breakdown;
   const base: OrderCorrectionDraft = {
@@ -218,7 +225,7 @@ export function buildOrderDraft(src: {
   base.primaryOther = m(new D(b.primaryNet).sub(once.primaryNet));
   base.liftOther = m(new D(b.marketerLiftNet).sub(once.marketerLiftNet));
   const twice = computeOrderCorrection(base, b.exchangeRate);
-  const residual = new D(b.payout).sub(twice.payout);
+  const residual = new D(src.targetPayout ?? b.payout).sub(twice.payout);
   if (!residual.isZero()) {
     base.fees.push({
       feeKey: 'adjustment',

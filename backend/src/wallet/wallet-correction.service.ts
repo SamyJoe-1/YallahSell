@@ -308,7 +308,9 @@ export class WalletCorrectionService {
     db: Pick<CatalogPrismaService, 'order'> | Prisma.TransactionClient,
     row: TxnRow,
   ): Promise<string> {
-    if (row.orderId == null || row.currencyCode == null) return '1';
+    // A USD row has no conversion, whatever the order's own rate says.
+    if (row.orderId == null || row.currencyCode == null || row.currencyCode === 'USD')
+      return '1';
     const o = await db.order.findUnique({
       where: { id: row.orderId },
       select: { exchangeRate: true },
