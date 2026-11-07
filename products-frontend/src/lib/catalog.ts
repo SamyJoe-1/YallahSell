@@ -411,6 +411,7 @@ const CARD_FIELDS = `
 
 const HOME_QUERY = `
   query CatalogHome($locale: Locale!) {
+    # bf-2026: new body = new fetch-cache key (old 4-slide copy is orphaned)
     catalogHome(locale: $locale) {
       banners { id alt image imageMobile href isExternal }
       rails { key badge title totalCount items { ${CARD_FIELDS} } }

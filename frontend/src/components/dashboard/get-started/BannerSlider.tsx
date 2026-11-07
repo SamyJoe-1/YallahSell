@@ -229,15 +229,18 @@ export function BannerSlider({ banners }: { banners: DashboardBanner[] }) {
                       that on globally to serve three placeholder banners would
                       let any future SVG upload execute script through the image
                       pipeline — not a trade worth making for a 2 KB vector. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={b.image}
-                    alt={isClone ? "" : b.alt}
-                    className="h-full w-full select-none object-cover"
-                    draggable={false}
-                    loading={isFirstReal ? "eager" : "lazy"}
-                    fetchPriority={isFirstReal ? "high" : "low"}
-                  />
+                  <picture>
+                    {b.imageMobile && <source media="(max-width: 639px)" srcSet={b.imageMobile} />}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={b.image}
+                      alt={isClone ? "" : b.alt}
+                      className="h-full w-full select-none object-cover"
+                      draggable={false}
+                      loading={isFirstReal ? "eager" : "lazy"}
+                      fetchPriority={isFirstReal ? "high" : "low"}
+                    />
+                  </picture>
                 </Link>
               </div>
             );

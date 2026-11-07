@@ -162,6 +162,8 @@ export interface DashboardBanner {
   id: string;
   alt: string;
   image: string;
+  /** Phone crop; falls back to `image`. */
+  imageMobile?: string;
   href: string;
 }
 
@@ -175,6 +177,19 @@ export function banners(locale: Locale): DashboardBanner[] {
   const m = MARKETING[locale];
   const card = (slug: ServiceSlug) => m.services.cards.find((c) => c.slug === slug)!;
   return [
+    {
+      id: "black-friday-1",
+      alt: "Black Friday. More products. More profits.",
+      image: "/banners/black-friday-1-desktop.jpg",
+      imageMobile: "/banners/black-friday-1-mobile.jpg",
+      href: serviceHref("dropshipping"),
+    },
+    {
+      id: "black-friday-2",
+      alt: "Black Friday. More products. More savings.",
+      image: "/banners/black-friday-2-desktop.jpg",
+      href: serviceHref("dropshipping"),
+    },
     {
       id: "dropshipping",
       alt: card("dropshipping").name,

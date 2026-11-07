@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { useI18n } from "@/lib/i18n";
-import { banners, markets } from "@/lib/dashboard/get-started";
+import { banners, markets, serviceHref } from "@/lib/dashboard/get-started";
 import { GreetingHeader } from "@/components/dashboard/get-started/GreetingHeader";
+import Link from "next/link";
 import { BannerSlider } from "@/components/dashboard/get-started/BannerSlider";
 import { MarketPicker, useStoredMarket } from "@/components/dashboard/get-started/MarketPicker";
 import { ServicesSection } from "@/components/dashboard/get-started/ServicesSection";
@@ -44,7 +45,9 @@ export default function GetStartedPage() {
   const chosen = marketList.find((m) => m.code === market) ?? null;
 
   return (
-    <div className="mx-auto w-full max-w-[var(--gs-w,1360px)] space-y-8 pb-4">
+    <div className="mx-auto flex w-full justify-center gap-4">
+      <SideRail side="left" />
+    <div className="mx-auto w-full min-w-0 max-w-[var(--gs-w,1360px)] space-y-8 pb-4">
       <GreetingHeader />
 
       {/* Full-bleed band — see the width note in the file header. */}
@@ -80,5 +83,35 @@ export default function GetStartedPage() {
 
       <AdvantagesSection />
     </div>
+      <SideRail side="right" />
+    </div>
+  );
+}
+
+/**
+ * Side banner (533×1998 artwork, shown 160×600). Sits beside
+ * the content column, which shrinks to make room (>=1500px
+ * viewport); below that it is hidden and the page is unchanged.
+ */
+function SideRail({ side }: { side: "left" | "right" }) {
+  return (
+    <aside
+      aria-label="Promotion"
+      className="sticky top-20 hidden h-fit w-[160px] shrink-0 min-[1500px]:block"
+      data-side={side}
+    >
+      <Link href={serviceHref("dropshipping")} draggable={false}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/banners/black-friday-side.jpg"
+          alt="Black Friday. More products. More savings."
+          width={160}
+          height={600}
+          loading="lazy"
+          className="h-auto w-[160px] rounded-xl"
+          draggable={false}
+        />
+      </Link>
+    </aside>
   );
 }

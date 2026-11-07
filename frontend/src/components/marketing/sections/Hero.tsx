@@ -1,5 +1,6 @@
 "use client";
 
+import { HeroStrip } from "@/components/marketing/SideBanners";
 import * as React from "react";
 import Image from "next/image";
 import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
@@ -33,6 +34,7 @@ export function Hero() {
 
   return (
     <section aria-labelledby="hero-title" className="cs-spotlight">
+      <HeroStrip />
       <div className="mk-container grid items-center gap-10 py-10 lg:grid-cols-[1.1fr_1fr] lg:py-14">
         {/* Copy — min-w-0 so a wide child can never stretch the grid track */}
         <div className="flex min-w-0 flex-col items-start gap-5">
