@@ -39,6 +39,7 @@ import {
 } from "./OfferEditor";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { StatusPanel } from "./StatusPanel";
+import { fetchProductDuplicates, type ProductDuplicate } from "@/lib/api/admin-mutations";
 import { DevicePreview } from "./DevicePreview";
 import {
   fetchProductForm,
@@ -294,6 +295,9 @@ export function ProductForm({ productId }: { productId?: number }) {
   /** Which write action the confirmation dialog is currently asking about. */
   const [confirming, setConfirming] = React.useState<"review" | "publish" | null>(null);
   const [draftRestored, setDraftRestored] = React.useState(false);
+  /** Similar-titled products found by the pre-submit check (warning only). */
+  const [duplicates, setDuplicates] = React.useState<ProductDuplicate[]>([]);
+  const [checkingDup, setCheckingDup] = React.useState(false);
 
   // ── Fields ──
   const [title, setTitle] = React.useState({ ar: "", en: "", ru: "" });
@@ -999,6 +1003,22 @@ export function ProductForm({ productId }: { productId?: number }) {
     });
   };
 
+  /**
+   * Fuzzy duplicate check before the confirm dialog. WARNING ONLY: a lookup
+   * failure or a match never blocks — the user decides in the dialog.
+   */
+  const askConfirm = async (kind: "review" | "publish"): Promise<void> => {
+    setCheckingDup(true);
+    try {
+      setDuplicates(await fetchProductDuplicates(title.en.trim() || title.ar.trim(), productId));
+    } catch {
+      setDuplicates([]);
+    } finally {
+      setCheckingDup(false);
+      setConfirming(kind);
+    }
+  };
+
   const submit = async (): Promise<void> => {
     setConfirming(null);
     const found = validate();
@@ -1435,16 +1455,16 @@ export function ProductForm({ productId }: { productId?: number }) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busy}
-                onClick={() => setConfirming("review")}
+                disabled={busy || checkingDup}
+                onClick={() => void askConfirm("review")}
               >
-                {busy && <Spinner />}
+                {(busy || checkingDup) && <Spinner />}
                 {merchantMode ? "Submit product" : "Send to Review"}
               </Button>
             )}
             {step === LAST_STEP && canPublish && canManage && (
-              <Button size="sm" disabled={busy} onClick={() => setConfirming("publish")}>
-                {busy && <Spinner />}
+              <Button size="sm" disabled={busy || checkingDup} onClick={() => void askConfirm("publish")}>
+                {(busy || checkingDup) && <Spinner />}
                 Publish
               </Button>
             )}
@@ -1462,6 +1482,7 @@ export function ProductForm({ productId }: { productId?: number }) {
           onClose={() => setConfirming(null)}
           busy={busy}
           size="sm"
+          tone={duplicates.length > 0 ? "danger" : "default"}
           title={
             confirming === "publish"
               ? "Publish this product?"
@@ -1495,19 +1516,56 @@ export function ProductForm({ productId }: { productId?: number }) {
               >
                 {busy && <Spinner />}
                 {confirming === "publish"
-                  ? "Publish"
+                  ? duplicates.length > 0 ? "Publish anyway" : "Publish"
                   : merchantMode
-                    ? "Submit"
-                    : "Send to Review"}
+                    ? duplicates.length > 0 ? "Submit anyway" : "Submit"
+                    : duplicates.length > 0 ? "Send anyway" : "Send to Review"}
               </Button>
             </>
           }
         >
-          <p className="text-sm text-[var(--text-body)]">
-            {confirming === "publish"
-              ? "Everything on every step is written to the database and the product goes live."
-              : "Everything on every step is written to the database. Visibility does not change until a reviewer accepts it."}
-          </p>
+          {duplicates.length > 0 && (
+            // Impossible to miss on purpose: full-width, amber, icon, bold
+            // headline, thumbnails — and it sits ABOVE everything else.
+            <div
+              role="alert"
+              className="mb-3 rounded-[var(--radius-md)] border-2 border-warning bg-warning/15 p-3 shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-warning)_20%,transparent)]"
+            >
+              <p className="flex items-center gap-2 text-base font-bold text-[var(--text-strong)]">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="shrink-0 text-warning" aria-hidden="true">
+                  <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" strokeLinejoin="round" />
+                  <path d="M12 9v4M12 17h.01" strokeLinecap="round" />
+                </svg>
+                Similar products already exist.
+              </p>
+              <ul className="mt-3 flex max-h-56 flex-col gap-2 overflow-y-auto">
+                {duplicates.map((d) => (
+                  <li
+                    key={d.id}
+                    className="flex items-center gap-3 rounded-[var(--radius-sm)] bg-[var(--surface)] p-2 text-sm"
+                  >
+                    {d.thumbnail ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={d.thumbnail} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
+                    ) : (
+                      <span className="h-10 w-10 shrink-0 rounded bg-[var(--surface-muted)]" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate font-medium" title={d.title}>
+                      #{d.id} · {d.title}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-xs font-semibold">
+                      {d.status === "accepted_admin" ? "Live" : "Pending"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {confirming === "publish" && (
+            <p className="text-sm text-[var(--text-body)]">
+              Everything on every step is written to the database and the product goes live.
+            </p>
+          )}
         </Modal>
 
         {/*

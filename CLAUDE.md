@@ -348,6 +348,27 @@ The framework matters less than these decisions. Apply all of them.
 
 ---
 
+## 9.1 Ponytail (token-saving skill) — how it coexists with this file
+
+The `ponytail` skill (`.claude/skills/ponytail*`) is ACTIVE by default at `full`
+level. It cuts waste: reuse existing code, no unrequested features/options/
+abstractions, short replies, no re-explaining. It must NEVER reduce the work
+this file requires. **This file wins on any conflict.** Ponytail's "smallest
+change" applies to *extra* code only, never to the following, which are always
+mandatory and are NOT "extras":
+- §5 / §5.1: transactions, row locks, atomic conditional updates, cache policy
+  (key/TTL/invalidation), `StorefrontPublisherService.publish`, indexes.
+- §6: idempotency, uniform error envelope, pagination, authz.
+- §7: validation matching the DB schema exactly, safe errors, logging.
+- §4: DB-impact study before touching existing tables; consult before conflicts.
+- §9: tests for new backend logic.
+- Reading all affected callers/files before editing; finishing every part of
+  the requested feature (UI + API + DB), not a reduced version.
+Token savings must come from fewer words, less redundant reading and no
+unrequested code — never from skipping the above.
+
+---
+
 ## 10. Reference shortcuts
 
 - Knowledge graph: `graphify-out/graph.json` (see §1.2 for when to query it

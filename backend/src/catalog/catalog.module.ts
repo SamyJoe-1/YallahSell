@@ -29,7 +29,7 @@ import { StorefrontModule } from '../cache-admin/storefront.module';
     CatalogResolver,
     ProductStatusService,
   ],
-  exports: [ProductStatusService, CatalogService],
+  exports: [ProductStatusService, CatalogService, CatalogSearchService],
 })
 export class CatalogModule implements OnModuleInit {
   constructor(private readonly sections: CatalogSectionsService) {}

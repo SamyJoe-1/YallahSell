@@ -298,6 +298,13 @@ export class AdminUsersArgs extends AdminListArgs {
 
 @ArgsType()
 export class AdminProductsArgs extends AdminListArgs {
+  /**
+   * SERVER-SET ONLY (merchant My Products): also include the Dropshipping
+   * products this merchant picked. The resolver overwrites it for every caller
+   * — a client-supplied value is never trusted.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() savedByMerchantId?: string;
+
   @Field(() => Int, { nullable: true })
   @IsOptional()
   @IsInt()

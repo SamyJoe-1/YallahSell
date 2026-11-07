@@ -23,6 +23,8 @@ import { WalletModule } from '../wallet/wallet.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { GeoModule } from '../geo/geo.module';
 import { PricingModule } from '../pricing/pricing.module';
+import { ProductBulkResolver } from './admin.product-bulk.resolver';
+import { MerchantProductsResolver } from './admin.merchant-products.resolver';
 import { SkuListResolver } from '../sku-list/sku-list.resolver';
 
 /**
@@ -75,6 +77,10 @@ import { SkuListResolver } from '../sku-list/sku-list.resolver';
     AdminActivityService,
     // 073 — physical SKUs (sku_list): read, edit total, allocate.
     SkuListResolver,
+    // Products list bulk delete / bulk move / duplicate-title check.
+    ProductBulkResolver,
+    // Merchant My Products: pick Dropshipping products, delete own.
+    MerchantProductsResolver,
   ],
   // QsStockSyncService writes stock through adjustStock.
   exports: [AdminProductService],

@@ -72,7 +72,7 @@ const PUBLIC_PRODUCT = {
   deletedAt: null,
 } satisfies Prisma.ProductWhereInput;
 
-const CARD_SELECT = {
+export const CARD_SELECT = {
   id: true,
   slug: true,
   // Not rendered on the card — selected because the keyset cursor must encode

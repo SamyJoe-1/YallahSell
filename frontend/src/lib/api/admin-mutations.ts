@@ -681,3 +681,154 @@ export async function purgeBatches(
   );
   return res.adminPurgeMany;
 }
+
+// ── Products list: bulk actions + duplicate-title check ──────────────────────
+
+export interface BulkProductsResult {
+  done: number;
+  skipped: Array<{ id: number; title: string; reason: string }>;
+}
+
+/** Bulk delete (archive). Approved/live/hidden products come back in `skipped`. */
+export async function bulkDeleteProducts(ids: number[]): Promise<BulkProductsResult> {
+  const res = await gql<{ adminBulkDeleteProducts: BulkProductsResult }>(
+    `mutation BulkDeleteProducts($input: ProductIdsInput!) {
+       adminBulkDeleteProducts(input: $input) { done skipped { id title reason } }
+     }`,
+    { input: { ids } },
+    { auth: true },
+  );
+  return res.adminBulkDeleteProducts;
+}
+
+/** Bulk move to Moderator Approval or Accepted (Live), per the caller's gates. */
+export async function bulkMoveProducts(
+  ids: number[],
+  to: "moderator_approval" | "accepted_admin",
+): Promise<BulkProductsResult> {
+  const res = await gql<{ adminBulkMoveProducts: BulkProductsResult }>(
+    `mutation BulkMoveProducts($input: BulkMoveProductsInput!) {
+       adminBulkMoveProducts(input: $input) { done skipped { id title reason } }
+     }`,
+    { input: { ids, to } },
+    { auth: true },
+  );
+  return res.adminBulkMoveProducts;
+}
+
+export interface ProductDuplicate {
+  id: number;
+  title: string;
+  status: string;
+  thumbnail?: string | null;
+}
+
+/** Fuzzy "already in the catalog?" lookup used before submit / publish. */
+export async function fetchProductDuplicates(
+  title: string,
+  excludeId?: number,
+): Promise<ProductDuplicate[]> {
+  const res = await gql<{ adminProductDuplicates: ProductDuplicate[] }>(
+    `query ProductDuplicates($input: ProductDuplicatesInput!) {
+       adminProductDuplicates(input: $input) { id title status thumbnail }
+     }`,
+    { input: { title, excludeId } },
+    { auth: true },
+  );
+  return res.adminProductDuplicates;
+}
+
+// ── Merchant "My Products" ───────────────────────────────────────────────────
+
+export interface MarketplacePick {
+  /** The exact card data the public catalog renders. */
+  card: {
+    id: string;
+    slug: string;
+    title: string;
+    thumbnail?: string | null;
+    badge?: string | null;
+    price?: { amount: string; currencyCode: string; currencySymbol?: string | null } | null;
+  };
+  /** Already in this merchant's My Products. */
+  saved: boolean;
+}
+
+export interface MarketplacePickFilters {
+  categories: Array<{ slug: string; name: string }>;
+  countries: Array<{ code: string; name: string; flagSvg?: string | null }>;
+}
+
+/** Category / country options for the picker's two selects. */
+export async function fetchPickerFilters(locale: string): Promise<MarketplacePickFilters> {
+  const res = await gql<{ merchantPickerFilters: MarketplacePickFilters }>(
+    `query PickerFilters($locale: Locale!) {
+       merchantPickerFilters(locale: $locale) {
+         categories { slug name } countries { code name flagSvg }
+       }
+     }`,
+    { locale },
+    { auth: true },
+  );
+  return res.merchantPickerFilters;
+}
+
+/**
+ * Dropshipping products a merchant may pick (live + shown), paged. `search`
+ * matches name, SKU code or product ID.
+ */
+export async function fetchMarketplacePicks(opts: {
+  search: string;
+  category: string;
+  country: string;
+  locale: string;
+  page: number;
+  perPage?: number;
+}): Promise<{ rows: MarketplacePick[]; total: number }> {
+  const res = await gql<{
+    merchantMarketplaceProducts: { rows: MarketplacePick[]; total: number };
+  }>(
+    `query MarketplacePicks($input: MarketplacePickArgs!) {
+       merchantMarketplaceProducts(input: $input) {
+         total
+         rows { saved card { id slug title thumbnail badge
+                             price { amount currencyCode currencySymbol } } }
+       }
+     }`,
+    {
+      input: {
+        search: opts.search || undefined,
+        category: opts.category || undefined,
+        country: opts.country || undefined,
+        locale: opts.locale,
+        page: opts.page,
+        perPage: opts.perPage ?? 24,
+      },
+    },
+    { auth: true },
+  );
+  return res.merchantMarketplaceProducts;
+}
+
+/** Add the picked Dropshipping products to My Products. Returns how many were added. */
+export async function saveMyProducts(ids: number[]): Promise<number> {
+  const res = await gql<{ merchantSaveProducts: number }>(
+    `mutation SaveMyProducts($input: SaveMyProductsInput!) {
+       merchantSaveProducts(input: $input)
+     }`,
+    { input: { ids } },
+    { auth: true },
+  );
+  return res.merchantSaveProducts;
+}
+
+/** Remove a picked product from My Products, or delete a service product he created. */
+export async function deleteMyProduct(productId: number): Promise<void> {
+  await gql<{ merchantDeleteMyProduct: boolean }>(
+    `mutation DeleteMyProduct($productId: Int!) {
+       merchantDeleteMyProduct(productId: $productId)
+     }`,
+    { productId },
+    { auth: true },
+  );
+}

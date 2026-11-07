@@ -3171,3 +3171,16 @@ html[lang="ar"] .mk-title {
     transition: none;
   }
 }
+
+/* Fade-in once an image has fully loaded (the catalog card's thumbnail).
+   Mirrors .cs-media-in in products-frontend/globals.css. */
+.cs-media-in {
+  animation: cs-media-in 420ms ease-out both;
+}
+@keyframes cs-media-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-media-in { animation: none; }
+}

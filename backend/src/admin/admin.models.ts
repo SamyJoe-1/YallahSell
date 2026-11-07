@@ -206,6 +206,12 @@ export class AdminProductRowModel {
   @Field({ nullable: true }) createdById?: string;
   /** `#<id> <username>` for a `users.viewPii` holder, `#<id>` otherwise — filled per request in the resolver, never cached. */
   @Field({ nullable: true }) createdByLabel?: string;
+  /**
+   * Merchant "My Products" only: where the row came from — 'marketplace'
+   * (picked from Dropshipping, read-only) or 'services' (his own). Null for
+   * staff lists. Nullable: older cached pages lack it.
+   */
+  @Field({ nullable: true }) source?: string;
 }
 
 @ObjectType('AdminProductPage')

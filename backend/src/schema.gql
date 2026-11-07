@@ -415,6 +415,7 @@ type AdminProductRow {
   servicesUnits: Int
   skuCount: Int!
   slug: String!
+  source: String
   status: String!
   thumbnail: String
   title: String!
@@ -1353,8 +1354,24 @@ type BulkArchiveOpSummaryModel {
   totalRows: Int!
 }
 
+input BulkMoveProductsInput {
+  ids: [Int!]!
+  to: String!
+}
+
 input BulkOrderIdsInput {
   orderIds: [ID!]!
+}
+
+type BulkProductsResultModel {
+  done: Int!
+  skipped: [BulkSkippedProductModel!]!
+}
+
+type BulkSkippedProductModel {
+  id: Int!
+  reason: String!
+  title: String!
 }
 
 input BulkTransitionOrdersInput {
@@ -2903,6 +2920,30 @@ type MarginProfile {
   updatedAt: String!
 }
 
+input MarketplacePickArgs {
+  category: String
+  country: String
+  locale: Locale! = en
+  page: Int!
+  perPage: Int!
+  search: String
+}
+
+type MarketplacePickFiltersModel {
+  categories: [PickerCategoryModel!]!
+  countries: [PickerCountryModel!]!
+}
+
+type MarketplacePickPageModel {
+  rows: [MarketplacePickRowModel!]!
+  total: Int!
+}
+
+type MarketplacePickRowModel {
+  card: ProductCard!
+  saved: Boolean!
+}
+
 type MerchantInvoiceModel {
   amountBase: String!
   amountSrc: String!
@@ -2933,6 +2974,8 @@ type Mutation {
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
   adminAssignAccountManager(input: AssignAccountManagerInput!): Int!
+  adminBulkDeleteProducts(input: ProductIdsInput!): BulkProductsResultModel!
+  adminBulkMoveProducts(input: BulkMoveProductsInput!): BulkProductsResultModel!
   adminCreateArea(input: AreaInput!): ID!
   adminCreateCity(input: CityInput!): ID!
   adminCreateCountry(input: CountryInput!): Int!
@@ -3132,6 +3175,8 @@ type Mutation {
   Bulk mark-read — the full-page table’s row-selection action. At most 200 ids; non-numeric ids are ignored.
   """
   markNotificationsRead(ids: [ID!]!): Boolean!
+  merchantDeleteMyProduct(productId: Int!): Boolean!
+  merchantSaveProducts(input: SaveMyProductsInput!): Int!
 
   """
   Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
@@ -4344,6 +4389,17 @@ input PermissionInput {
   key: String!
 }
 
+type PickerCategoryModel {
+  name: String!
+  slug: String!
+}
+
+type PickerCountryModel {
+  code: String!
+  flagSvg: String
+  name: String!
+}
+
 enum PixelPlatform {
   ga4
   google_ads
@@ -4455,6 +4511,22 @@ type ProductDetail {
   title: String!
   varieties: [VarietyGroup!]!
   video: String
+}
+
+type ProductDuplicateModel {
+  id: Int!
+  status: String!
+  thumbnail: String
+  title: String!
+}
+
+input ProductDuplicatesInput {
+  excludeId: Int
+  title: String!
+}
+
+input ProductIdsInput {
+  ids: [Int!]!
 }
 
 input ProductInput {
@@ -4927,6 +4999,7 @@ type Query {
   adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
   adminPermissionGroups: [String!]!
   adminPermissions(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, group: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
+  adminProductDuplicates(input: ProductDuplicatesInput!): [ProductDuplicateModel!]!
   adminProductForm(productId: Int): AdminProductFormData!
   adminProductHeader(productId: Int!): AdminProductHeader!
   adminProductMerchants(limit: Int, search: String): [AdminMerchantOption!]!
@@ -4934,7 +5007,7 @@ type Query {
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
   adminProductStockMovements(limit: Int, productId: Int!): AdminProductStockMovements!
-  adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, search: String, sort: String, status: String, traderIds: [Int!]): AdminProductPage!
+  adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, savedByMerchantId: String, search: String, sort: String, status: String, traderIds: [Int!]): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRole(id: ID!): AdminRoleRow!
   adminRoleOptions: [AdminRoleOption!]!
@@ -5094,6 +5167,8 @@ type Query {
   Merchants whose Withdrawn Balance is below zero — they owe the platform. Admin only.
   """
   merchantInvoices(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): MerchantInvoicePageModel!
+  merchantMarketplaceProducts(input: MarketplacePickArgs!): MarketplacePickPageModel!
+  merchantPickerFilters(locale: Locale! = en): MarketplacePickFiltersModel!
 
   """The caller's own outstanding invoice, or null when nothing is owed."""
   myInvoice: MyInvoiceModel
@@ -5784,6 +5859,10 @@ input SaveMarginProfileInput {
   merchantProfit: String
   primaryMargin: String
   systemFee: String
+}
+
+input SaveMyProductsInput {
+  ids: [Int!]!
 }
 
 input SaveProductPricingInput {

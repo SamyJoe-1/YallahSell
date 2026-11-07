@@ -246,6 +246,8 @@ export interface AdminProductRow {
   /** `#id username` (users.viewPii) or `#id`; null when the creator is unknown. */
   createdByLabel?: string | null;
   createdById?: string | null;
+  /** Merchant My Products only: 'marketplace' (picked, read-only) or 'services' (his own). */
+  source?: string | null;
 }
 
 export async function fetchProducts(
@@ -263,7 +265,7 @@ export async function fetchProducts(
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 status countryCodes markets { code name flagSvg } traders { id name code }
                 skuCount availableUnits fromPrice currencyCode currencySymbol
-                servicesUnits servicesPrice servicesCurrencySymbol createdAt createdByLabel createdById }
+                servicesUnits servicesPrice servicesCurrencySymbol createdAt createdByLabel createdById source }
          ${PAGE_INFO}
        }
      }`,

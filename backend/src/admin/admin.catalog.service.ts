@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import {
@@ -60,6 +60,8 @@ const MAX_PHRASE_WORDS = 6;
 
 @Injectable()
 export class AdminCatalogService {
+  private readonly logger = new Logger(AdminCatalogService.name);
+
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly counts: AdminCountService,
@@ -152,6 +154,24 @@ export class AdminCatalogService {
       [],
       () => this.loadProducts(args),
     );
+  }
+
+  /** Ids of the Dropshipping products a merchant picked. Cap guards the IN list. */
+  private async savedProductIds(merchantId: bigint): Promise<Set<number>> {
+    try {
+      const rows = await this.db.$queryRawUnsafe<Array<{ product_id: number }>>(
+        'SELECT product_id FROM merchant_saved_products WHERE merchant_id = ? LIMIT 5000',
+        merchantId,
+      );
+      return new Set(rows.map((r) => Number(r.product_id)));
+    } catch (e) {
+      // Migration 108 not applied yet: fall back to the pre-108 behaviour (the
+      // merchant's own-SKU products only) instead of failing the whole list.
+      this.logger.error(
+        `merchant_saved_products unreadable — run catalog:migrate (108): ${(e as Error).message}`,
+      );
+      return new Set();
+    }
   }
 
   private async loadProducts(
@@ -279,14 +299,30 @@ export class AdminCatalogService {
     // `some` compiles to an EXISTS over idx_sku_merchant (merchant_id, active,
     // product_id): index-only, and it stops at the first matching row rather
     // than counting his whole catalog to answer a yes/no question.
+    // Merchant "My Products": ALSO include the Dropshipping products he picked
+    // (`merchant_saved_products`). The picked set is read first (PK prefix
+    // scan, capped) and OR-ed with his own-SKU rule via an AND-wrapped group so
+    // it can never collide with the search arm's `where.OR` above.
+    let savedIds: Set<number> | null = null;
+    if (args.merchantId && args.savedByMerchantId) {
+      savedIds = await this.savedProductIds(BigInt(args.savedByMerchantId));
+    }
     if (args.merchantId) {
-      where.product_skus = {
-        some: {
-          merchantId: BigInt(args.merchantId),
-          active: true,
-          deletedAt: null,
+      const own: Prisma.ProductWhereInput = {
+        product_skus: {
+          some: {
+            merchantId: BigInt(args.merchantId),
+            active: true,
+            deletedAt: null,
+          },
         },
       };
+      if (savedIds && savedIds.size > 0) {
+        const and = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
+        where.AND = [...and, { OR: [own, { id: { in: [...savedIds] } }] }];
+      } else {
+        where.product_skus = own.product_skus;
+      }
     }
     if (args.saleType) {
       // A deliberate OR-free pair of equalities: "wholesale" means "has the
@@ -410,6 +446,11 @@ export class AdminCatalogService {
         updatedAt: p.updatedAt.toISOString(),
         createdById: p.createdBy === null ? undefined : String(p.createdBy),
         createdByLabel: undefined as string | undefined,
+        source: savedIds
+          ? savedIds.has(p.id)
+            ? 'marketplace'
+            : 'services'
+          : (undefined as string | undefined),
       };
     });
 

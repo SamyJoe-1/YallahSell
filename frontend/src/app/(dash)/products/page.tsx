@@ -33,8 +33,10 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { ImageZoom } from "@/components/ui/ImageZoom";
 import { CopyUrlButton } from "@/components/product/CopyUrlButton";
-import { useBulkArchive } from "@/components/table/useBulkArchive";
+import { ProductBulkDialog, type ProductBulkKind } from "./ProductBulkDialog";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { deleteMyProduct } from "@/lib/api/admin-mutations";
 import { PricingDialog } from "./PricingDialog";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 
@@ -122,11 +124,77 @@ function FlagIcon() {
   );
 }
 
+/**
+ * Merchant My Products: Source + Markets + Category in ONE "Market" column.
+ *   line 1: Source pill (Marketplace / Services) + category name
+ *   line 2: each market as flag + country name
+ * Staff keep the three separate columns.
+ */
+const MERCHANT_MARKET_COLUMN: Column<AdminProductRow> = {
+  key: "market",
+  label: "Market",
+  render: (p) => (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-2">
+        {p.source === "marketplace" ? (
+          <Pill tone="info">Marketplace</Pill>
+        ) : (
+          <Pill tone="success">Services</Pill>
+        )}
+        {p.categoryName && (
+          <span className="truncate text-xs text-[var(--text-muted)]" title={p.categoryName}>
+            {p.categoryName}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {p.markets.map((m) => (
+          <span
+            key={m.code}
+            title={m.name}
+            className="inline-flex items-center gap-1 text-xs font-medium"
+          >
+            {m.flagSvg ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={m.flagSvg}
+                alt=""
+                width={20}
+                height={15}
+                className="h-[15px] w-5 rounded-[3px] object-cover ring-1 ring-black/10 dark:ring-white/15"
+              />
+            ) : (
+              <span className="font-semibold">{m.code}</span>
+            )}
+            {m.name}
+          </span>
+        ))}
+      </div>
+    </div>
+  ),
+};
+
+/**
+ * Merchant My Products: one simple Status. `accepted_admin` → Active, anything
+ * else (in review or rejected) → Pending. Placed after Price.
+ */
+const MERCHANT_STATUS_COLUMN: Column<AdminProductRow> = {
+  key: "merchantStatus",
+  label: "Status",
+  render: (p) =>
+    p.status === "accepted_admin" ? (
+      <Pill tone="success">Active</Pill>
+    ) : (
+      <Pill tone="warning">Pending</Pill>
+    ),
+};
+
 export default function ProductsPage() {
   const { t } = useI18n();
   const router = useAppRouter();
   const remove = useRowDialog<AdminProductRow>();
   const pricing = useRowDialog<AdminProductRow>();
+  const myDelete = useRowDialog<AdminProductRow>();
   const me = useDashboardUser();
   // A MERCHANT sees a deliberately reduced Products screen: only his own
   // products (forced server-side in `adminProducts`), a four-field filter bar,
@@ -142,11 +210,36 @@ export default function ProductsPage() {
   const canViewProfiles = (me?.permissions ?? []).includes("users.view");
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
-  const bulkArchive = useBulkArchive<AdminProductRow>({
-    entity: "product",
-    permission: "products.delete",
-    onDone: refresh,
-  });
+  // Bulk actions (staff only): delete skips Live/Hidden products server-side;
+  // the two moves run each product through the normal approval-gate check.
+  const [bulk, setBulk] = React.useState<{ kind: ProductBulkKind; ids: number[] } | null>(null);
+  const bulkActions = React.useMemo(
+    () => [
+      {
+        key: "bulk-delete",
+        label: "Delete",
+        tone: "danger" as const,
+        permission: "products.delete",
+        onSelect: (rows: AdminProductRow[]) =>
+          setBulk({ kind: "delete", ids: rows.map((r) => Number(r.id)) }),
+      },
+      {
+        key: "bulk-pending",
+        label: "Move to pending",
+        permission: "products.view",
+        onSelect: (rows: AdminProductRow[]) =>
+          setBulk({ kind: "pending", ids: rows.map((r) => Number(r.id)) }),
+      },
+      {
+        key: "bulk-live",
+        label: "Move to live",
+        permission: "products.view",
+        onSelect: (rows: AdminProductRow[]) =>
+          setBulk({ kind: "live", ids: rows.map((r) => Number(r.id)) }),
+      },
+    ],
+    [],
+  );
 
   // The merchant filter's options. Loaded once from the product form's lookup
   // bundle, which already serves this exact list (and is cached server-side) —
@@ -411,7 +504,7 @@ export default function ProductsPage() {
       key: "search",
       label: t("table.filters"),
       kind: "search",
-      placeholder: "Searching...",
+      placeholder: "Search by name, SKU or product ID",
     };
     const country: FilterDef = {
       key: "countryCode",
@@ -500,7 +593,8 @@ export default function ProductsPage() {
         {
           key: "add",
           label: t("act.addProduct"),
-          href: "/products/create",
+          // Merchant-only clone of the add flow (Dropshipping picker / Services).
+          href: "/products/add",
           permission: "products.request",
         },
       ]
@@ -541,6 +635,8 @@ export default function ProductsPage() {
           tone: "success" as const,
           menu: true,
           permission: "products.request",
+          // Marketplace rows are read-only: the action is not offered at all.
+          hidden: (p: AdminProductRow) => p.source === "marketplace",
           onSelect: pricing.show,
         },
         {
@@ -550,6 +646,8 @@ export default function ProductsPage() {
           tone: "primary" as const,
           menu: true,
           permission: "products.request",
+          // Marketplace rows are read-only: the action is not offered at all.
+          hidden: (p: AdminProductRow) => p.source === "marketplace",
           onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/edit`),
         },
         {
@@ -560,7 +658,21 @@ export default function ProductsPage() {
           // Merchant row reads View · Options · Stock — Options in the centre.
           afterMenu: true,
           permission: "products.request",
+          // Marketplace rows are read-only: the action is not offered at all.
+          hidden: (p: AdminProductRow) => p.source === "marketplace",
           onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/stock`),
+        },
+        {
+          // Marketplace row: removes it from My Products only. Services row:
+          // deletes his own product.
+          key: "delete",
+          label: t("act.delete"),
+          icon: <TrashIcon />,
+          tone: "danger" as const,
+          // In the shared "Options" overflow, like Edit and Pricing.
+          menu: true,
+          permission: "products.request",
+          onSelect: myDelete.show,
         },
       ]
     : [
@@ -648,12 +760,26 @@ export default function ProductsPage() {
       // Merchant-submitted products in the last 48h. A merchant looking at this
       // same page gets nothing: the counter is scoped by `products.manage`.
       signalSection="product"
-      columns={columns}
+      // Merchant My Products: no Status / Created, and Source + Markets + Category
+      // merged into one Market column (staff keep the separate columns).
+      columns={
+        isMerchant
+          ? columns
+              .filter((c) => !["listed", "createdAt", "category", "markets"].includes(c.key))
+              .flatMap((c) =>
+                c.key === "title"
+                  ? [c, MERCHANT_MARKET_COLUMN]
+                  : c.key === "price"
+                    ? [c, MERCHANT_STATUS_COLUMN]
+                    : [c],
+              )
+          : columns
+      }
       filters={filters}
       rowKey={(p) => p.id}
       load={fetchProducts}
       refreshKey={refreshKey}
-      bulkActions={isMerchant ? [] : [bulkArchive.action]}
+      bulkActions={isMerchant ? [] : bulkActions}
       headerActions={headerActions}
       rowActions={rowActions}
       />
@@ -674,7 +800,30 @@ export default function ProductsPage() {
         name={remove.row?.title}
         onDone={refresh}
       />
-      {bulkArchive.dialog}
+      <ConfirmDialog
+        open={myDelete.open}
+        onClose={myDelete.close}
+        t={t}
+        title={myDelete.row?.source === "marketplace" ? "Remove from My Products?" : "Delete this product?"}
+        body={
+          myDelete.row?.source === "marketplace"
+            ? "It only leaves your list. The marketplace product itself is not changed."
+            : "Your product is deleted. Our team can restore it from the archive if needed."
+        }
+        confirmLabel={myDelete.row?.source === "marketplace" ? "Remove" : t("act.delete")}
+        onConfirm={async () => {
+          if (!myDelete.row) return;
+          await deleteMyProduct(Number(myDelete.row.id));
+          notify.success("Done");
+          refresh();
+        }}
+      />
+      <ProductBulkDialog
+        kind={bulk?.kind ?? null}
+        ids={bulk?.ids ?? []}
+        onClose={() => setBulk(null)}
+        onDone={refresh}
+      />
     </>
   );
 }

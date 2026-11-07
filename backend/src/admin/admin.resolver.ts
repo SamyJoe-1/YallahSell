@@ -295,6 +295,10 @@ export class AdminResolver {
     // callers are unaffected: `merchantId` stays whatever the filter panel set.
     if (await this.isMerchantCaller(me.id)) {
       args.merchantId = me.id.toString();
+      // My Products also lists the Dropshipping products he picked.
+      args.savedByMerchantId = me.id.toString();
+    } else {
+      args.savedByMerchantId = undefined;
     }
     const page = await this.catalog.products(args);
     // The cached page carries only the creator's id; the label depends on the
