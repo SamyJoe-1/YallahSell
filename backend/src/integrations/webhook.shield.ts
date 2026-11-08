@@ -4,6 +4,9 @@ import type { NextFunction, Request, Response } from 'express';
 import { CacheService } from '../cache/cache.service';
 import { clientIp } from '../common/net/client-ip';
 
+/** Redis key marking a webhook token as dead (shared with soft-delete so archiving closes the door). */
+export const deadKey = (secretHash: string): string => `int:dead:${secretHash}`;
+
 /**
  * The FIRST thing a webhook request meets — mounted before the body parser, so
  * junk is dropped before a single body byte is read, before MySQL, before any
@@ -73,7 +76,7 @@ export class WebhookShield {
           return;
         }
         const hash = WebhookShield.tokenHash(t);
-        const dead = await this.cache.get<string>(`int:dead:${hash}`);
+        const dead = await this.cache.get<string>(deadKey(hash));
         if (dead === 'blocked') {
           // DISABLED integration: the connection is simply dropped. No reply, no body read,
           // no DB, no log line, no strike — as if nothing is listening.
@@ -118,7 +121,7 @@ export class WebhookShield {
   /** `outcome`: 'rejected' (unknown / deleted / rotated away) or 'ignored' (paused). */
   async markDead(secretHash: string, outcome: 'rejected' | 'ignored' | 'blocked', ttlSec: number): Promise<void> {
     try {
-      await this.cache.set(`int:dead:${secretHash}`, outcome, ttlSec);
+      await this.cache.set(deadKey(secretHash), outcome, ttlSec);
     } catch {
       /* best effort — the DB path still decides correctly */
     }
@@ -127,7 +130,7 @@ export class WebhookShield {
   async clearDead(secretHash: string | null | undefined): Promise<void> {
     if (!secretHash) return;
     try {
-      await this.cache.del(`int:dead:${secretHash}`);
+      await this.cache.del(deadKey(secretHash));
     } catch {
       /* best effort */
     }

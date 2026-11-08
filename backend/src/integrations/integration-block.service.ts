@@ -42,12 +42,12 @@ export class IntegrationBlockService implements OnApplicationBootstrap {
     this.shield.onFlood = (hash) => this.disableByHash(hash, 'flood');
     try {
       const rows = await this.db.integration.findMany({
-        where: { blockedAt: { not: null }, deletedAt: null, secretHash: { not: null } },
+        where: { OR: [{ blockedAt: { not: null } }, { deletedAt: { not: null } }], secretHash: { not: null } },
         select: { secretHash: true },
       });
       for (const r of rows)
         if (r.secretHash) await this.shield.markDead(r.secretHash, 'blocked', IntegrationBlockService.BLOCK_TTL_SEC);
-      if (rows.length) IntegrationBlockService.logger.log(`re-seeded ${rows.length} blocked webhook token(s)`);
+      if (rows.length) IntegrationBlockService.logger.log(`re-seeded ${rows.length} blocked/archived webhook token(s)`);
     } catch (e) {
       IntegrationBlockService.logger.error(`could not re-seed blocked tokens: ${(e as Error).message}`);
     }

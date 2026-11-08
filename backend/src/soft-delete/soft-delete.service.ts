@@ -1,4 +1,5 @@
 import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { deadKey } from '../integrations/webhook.shield';
 import { OrderMoneyRollupService } from '../orders/order-money-rollup.service';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1139,6 +1140,21 @@ export class SoftDeleteService {
    * namespace in one write — no wildcard key scan, which at this cardinality
    * would be a production incident of its own.
    */
+  private async syncIntegrationDoor(id: string): Promise<void> {
+    try {
+      const rows = await this.catalog.$queryRawUnsafe<Array<{ secret_hash: string | null; deleted_at: Date | null }>>(
+        'SELECT secret_hash, deleted_at FROM integrations WHERE id = ? LIMIT 1',
+        id,
+      );
+      const hash = rows[0]?.secret_hash;
+      if (!hash) return; // pull-type integration (google sheet) has no inbound token
+      if (!rows[0] || rows[0].deleted_at) await this.cache.set(deadKey(hash), 'blocked', 90 * 86_400);
+      else await this.cache.del(deadKey(hash));
+    } catch {
+      /* best effort — the controller still rejects a deleted integration, just not as cheaply */
+    }
+  }
+
   private async invalidate(rootType?: EntityKey | string, rootId?: string): Promise<void> {
     // Archive / restore / purge of an order adds or removes its contribution to
     // the /orders money cards. `sync` reads the row's CURRENT state, so it is
@@ -1199,6 +1215,12 @@ export class SoftDeleteService {
     // user write. Scoped to `user`: no other entity feeds either picker.
     if (rootType === 'user') {
       await this.cache.del('ord:agents:all', 'adm:acctmgr:all');
+    }
+    // An archived / purged INTEGRATION must stop being reachable at the webhook door at once (not
+    // after its first junk hit): its token is marked blocked in Redis, so WebhookShield drops the
+    // connection with no body read, no DB query, no log. A RESTORE re-opens the door.
+    if (rootType === 'integration' && rootId) {
+      await this.syncIntegrationDoor(rootId);
     }
     if (rootId && (rootType === 'city' || rootType === 'area' || rootType === 'country')) {
       await this.invalidateGeo(rootType, rootId);
