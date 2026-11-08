@@ -33,7 +33,7 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-dvh flex-col bg-[var(--surface-page)]">
         <TopBar />
         <MarketingNavbar />
-        <main id="main" className="flex-1">
+        <main id="main" className="relative flex-1">
           {children}
         </main>
         <Footer />

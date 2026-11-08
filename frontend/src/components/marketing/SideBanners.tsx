@@ -7,19 +7,23 @@ import Link from "next/link";
  * replaced by the wide mobile strip (1419×373) in the page flow. Decorative
  * links, hence `loading="lazy"` and no preload.
  */
+const CATALOG = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
+const catalogHref = (locale: "en" | "ar") =>
+  `${CATALOG}${locale === "ar" ? "/ar" : ""}/all-products`;
+
 const GUTTER = "calc(50% - 38rem - 10rem)"; // half container + rail width (10rem) + gap (1rem)
 
-export function SideBanners() {
+export function SideBanners({ locale = "en" }: { locale?: "en" | "ar" }) {
   return (
     <>
       {(["left", "right"] as const).map((side) => (
-        <aside
+        <div
           key={side}
-          aria-label="Promotion"
-          className="fixed top-28 z-10 hidden w-40 min-[1600px]:block"
+          className="pointer-events-none absolute inset-y-0 z-10 hidden w-40 min-[1600px]:block"
           style={side === "left" ? { left: GUTTER } : { right: GUTTER }}
         >
-          <Link href="/services/dropshipping" draggable={false}>
+        <aside aria-label="Promotion" className="pointer-events-auto sticky top-28">
+          <Link href={catalogHref(locale)} draggable={false}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/banners/black-friday-side.jpg"
@@ -32,6 +36,7 @@ export function SideBanners() {
             />
           </Link>
         </aside>
+        </div>
       ))}
     </>
   );
@@ -43,10 +48,10 @@ export function SideBanners() {
  * square-edged, flush with the header — so it reads as part of the hero rather
  * than a card floating above it.
  */
-export function HeroStrip() {
+export function HeroStrip({ locale = "en" }: { locale?: "en" | "ar" }) {
   return (
     <div className="mk-container pt-4 min-[1600px]:hidden">
-      <Link href="/services/dropshipping" draggable={false} className="block">
+      <Link href={catalogHref(locale)} draggable={false} className="block">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/banners/black-friday-side-mobile.jpg"

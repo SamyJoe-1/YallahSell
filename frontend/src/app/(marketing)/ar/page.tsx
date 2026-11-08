@@ -27,7 +27,7 @@ export default function ArabicHomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: homeJsonLd("ar") }}
       />
-      <SideBanners />
+      <SideBanners locale="ar" />
       <Hero />
       <ServicesGrid />
       <WhyUs />
