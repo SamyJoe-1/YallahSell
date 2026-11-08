@@ -2153,6 +2153,7 @@ type Integration {
   label: String
   lastReceivedAt: String
   market: IntegrationMarket!
+  ordersCreated48h: Int!
   ordersReceived: Int!
   productCount: Int!
   secretRotatedAt: String

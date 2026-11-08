@@ -331,14 +331,16 @@ export default function IntegrationsPage() {
         key: "received",
         label: t("col.received"),
         align: "end",
-        render: (r) =>
-          r.ordersReceived === 0 && r.state === "live" ? (
-            // Live and silent: the URL is probably not pasted into the store
-            // yet. Worth spotting, and invisible if rendered as "0".
+        // Orders ACTUALLY CREATED in the last 48h (never webhooks that failed). Live and silent for
+        // 48h is worth spotting, and invisible if rendered as a plain "0".
+        render: (r) => {
+          const n = r.ordersCreated48h ?? r.ordersReceived;
+          return n === 0 && r.state === "live" ? (
             <Pill tone="warning">0</Pill>
           ) : (
-            <Num>{r.ordersReceived}</Num>
-          ),
+            <Num>{n}</Num>
+          );
+        },
       },
       {
         key: "updatedAt",

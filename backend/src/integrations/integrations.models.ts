@@ -249,6 +249,9 @@ export class IntegrationModel {
   @Field(() => Int) productCount!: number;
   /** Intake jobs that failed (dead/retrying) in the last 48h. Overlaid per request, never cached. */
   @Field(() => Int) failedCount!: number;
+  /** Orders ACTUALLY created from this connection in the last 48h (finished intake jobs that produced an order). Overlaid per request, never cached. */
+  @Field(() => Int) ordersCreated48h!: number;
+  /** Lifetime webhook receipts (includes ones that failed) — NOT the orders count. */
   @Field(() => Int) ordersReceived!: number;
   @Field({ nullable: true }) lastReceivedAt?: string;
   @Field({ nullable: true }) verifiedAt?: string;

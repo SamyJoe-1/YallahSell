@@ -227,26 +227,39 @@ export class IntegrationsService {
   ): Promise<IntegrationPageModel> {
     if (page.rows.length === 0) return page;
     let counts = new Map<string, number>();
+    let created = new Map<string, number>();
     try {
-      const groups = await this.db.integrationIntakeJob.groupBy({
-        by: ['integrationId'],
-        where: {
-          integrationId: { in: page.rows.map((r) => r.id) },
-          status: { in: ['dead', 'retrying'] as never },
-          createdAt: { gte: new Date(Date.now() - 48 * 3_600_000) },
-        },
-        _count: { _all: true },
-      });
-      counts = new Map(groups.map((g) => [g.integrationId, g._count._all]));
+      const since = new Date(Date.now() - 48 * 3_600_000);
+      const ids = page.rows.map((r) => r.id);
+      const [failed, done] = await Promise.all([
+        this.db.integrationIntakeJob.groupBy({
+          by: ['integrationId'],
+          where: { integrationId: { in: ids }, status: { in: ['dead', 'retrying'] as never }, createdAt: { gte: since } },
+          _count: { _all: true },
+        }),
+        // ORDERS ACTUALLY CREATED: a job that finished (`done`) AND points at its order. A webhook
+        // that was received but failed, is retrying, or was dropped never counts.
+        this.db.integrationIntakeJob.groupBy({
+          by: ['integrationId'],
+          where: { integrationId: { in: ids }, status: 'done' as never, orderId: { not: null }, createdAt: { gte: since } },
+          _count: { _all: true },
+        }),
+      ]);
+      counts = new Map(failed.map((g) => [g.integrationId, g._count._all]));
+      created = new Map(done.map((g) => [g.integrationId, g._count._all]));
     } catch (e) {
       // A broken counter must never take the list down.
       IntegrationsService.logger.error(
-        `failed-delivery count unavailable: ${(e as Error)?.message}`,
+        `delivery counts unavailable: ${(e as Error)?.message}`,
       );
     }
     return {
       ...page,
-      rows: page.rows.map((r) => ({ ...r, failedCount: counts.get(r.id) ?? 0 })),
+      rows: page.rows.map((r) => ({
+        ...r,
+        failedCount: counts.get(r.id) ?? 0,
+        ordersCreated48h: created.get(r.id) ?? 0,
+      })),
     };
   }
 
@@ -537,6 +550,7 @@ export class IntegrationsService {
       secretRotatedAt: r.secretRotatedAt?.toISOString() ?? undefined,
       productCount: r._count?.products ?? 0,
       failedCount: 0, // overlaid per request by withFailedCounts
+      ordersCreated48h: 0, // overlaid per request by withFailedCounts
       ordersReceived: r.ordersReceived as number,
       lastReceivedAt: r.lastReceivedAt?.toISOString() ?? undefined,
       verifiedAt: r.verifiedAt?.toISOString() ?? undefined,

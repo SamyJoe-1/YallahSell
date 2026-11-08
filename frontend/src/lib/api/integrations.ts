@@ -66,6 +66,8 @@ export interface IntegrationRow {
   productCount: number;
   /** Failed deliveries (dead/retrying intake jobs) in the last 48h. */
   failedCount: number;
+  /** Orders actually created from this connection in the last 48h. Absent on an older backend. */
+  ordersCreated48h?: number;
   ordersReceived: number;
   lastReceivedAt?: string | null;
   verifiedAt?: string | null;
@@ -134,7 +136,7 @@ const ROW_FIELDS = `
 export async function fetchIntegrations(
   q: URLSearchParams,
 ): Promise<TablePage<IntegrationRow>> {
-  const res = await gql<{
+  const run = (extra: string) => gql<{
     integrations: { rows: IntegrationRow[]; pageInfo: TablePage<IntegrationRow>["pageInfo"] };
   }>(
     `query Integrations(
@@ -147,7 +149,7 @@ export async function fetchIntegrations(
          type: $type, market: $market, state: $state,
          countryId: $countryId, userId: $userId, sort: $sort, dir: $dir
        ) {
-         rows { ${ROW_FIELDS} }
+         rows { ${ROW_FIELDS} ${extra} }
          pageInfo { page perPage total totalPages from to clamped }
        }
      }`,
@@ -165,7 +167,12 @@ export async function fetchIntegrations(
     },
     { auth: true },
   );
-  return res.integrations;
+  try {
+    return (await run("ordersCreated48h")).integrations;
+  } catch {
+    // Older backend (field unknown, error masked by the server): retry without it, never break the list.
+    return (await run("")).integrations;
+  }
 }
 
 export async function fetchIntegration(id: string): Promise<IntegrationDetail> {
