@@ -2140,6 +2140,8 @@ enum IntakeJobStatus {
 }
 
 type Integration {
+  blockedAt: String
+  blockedReason: String
   countryCode: String!
   countryId: Int!
   countryName: String!
@@ -2234,6 +2236,7 @@ type IntegrationSku {
 }
 
 enum IntegrationState {
+  disabled
   live
   paused
   pending
@@ -2242,7 +2245,9 @@ enum IntegrationState {
 type IntegrationTarget {
   googleAccountEmail: String
   googleAccountId: ID
+  hasAppSecret: Boolean!
   hasRefreshToken: Boolean!
+  hasSigningSecret: Boolean!
   hasWebhookSecret: Boolean!
   lastRowImported: Int!
   lastSyncedAt: String
@@ -3120,6 +3125,7 @@ type Mutation {
   Hard-delete one transaction off the admin Transactions feed. Prunes the row; does NOT move any balance (wallet_rollup is the durable ledger). Same semantics as the 30-day sweep. Gated by `wallet.viewAll` — it moves no money, so seeing every wallet is enough.
   """
   deleteWalletTxn(id: ID!): Boolean!
+  disableIntegration(id: ID!): Boolean!
   disconnectGoogleAccount(id: ID!): Boolean!
 
   """
@@ -3143,6 +3149,7 @@ type Mutation {
   """
   dismissSectionBadge(section: SignalSection!): Boolean!
   duplicateLandingPage(id: ID!): LandingRow!
+  enableIntegration(id: ID!): Boolean!
   fetchIntegrationSheet(id: ID!): SheetFetchResult!
 
   """
@@ -5109,12 +5116,12 @@ type Query {
   countries: [Country!]!
   crossSellBoard(merchantKey: ID!, onlySelected: Boolean, search: String, sourceSkuId: ID!): CrossSellBoardModel!
   customPlatform(platformId: Int!): CustomPlatform!
-  customPlatformSigningSecret(platformId: Int!): String!
   customPlatformHook(platformId: Int!): CustomPlatformHook!
   customPlatformHookDeliveries(limit: Int, platformId: Int!): [CustomPlatformDelivery!]!
   customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!
   customPlatformProductsPreview(platformId: Int!): CustomPlatformPreview!
   customPlatformProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
+  customPlatformSigningSecret(platformId: Int!): String!
   customPlatforms: [CustomPlatform!]!
   detectCountry: DetectedCountry!
 
@@ -5148,7 +5155,7 @@ type Query {
   integrationIntakeLog(integrationId: ID!, limit: Int = 25): [IntakeJob!]!
   integrationSheetHeaders(googleAccountId: ID!, sheetName: String, spreadsheetId: String!): SheetHeaders!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
-  integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
+  integrations(countryId: Int, dir: String, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
 
   """
   Invoice payment history. Staff see everyone; a merchant sees only his own.
@@ -5821,6 +5828,7 @@ input SaveIntegrationInput {
   sallaMerchantId: String
   sallaWebhookSecret: String
   sheetName: String
+  shopifyAppSecret: String
   skuIds: [ID!]
   spreadsheetId: String
   storeName: String

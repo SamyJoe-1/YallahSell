@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import type { MappingLine } from "@/lib/api/integrations";
+import { notify } from "@/lib/notify";
+import { buildCurl, prettyBody } from "./sampleRequest";
 
 /**
  * The field mapping editor — OUR key on the left, THEIR field name on the right.
@@ -47,6 +49,9 @@ export function MappingEditor({
   typeLabel,
   detectedHeaders,
   isGoogleSheet,
+  endpoint,
+  signed,
+  sampleSku,
 }: {
   value: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] } | null;
   onChange: (
@@ -58,6 +63,12 @@ export function MappingEditor({
   detectedHeaders?: string[] | null;
   /** Whether this is a Google Sheet integration (for showing template download). */
   isGoogleSheet?: boolean;
+  /** Token-less webhook endpoint, when known (Custom). */
+  endpoint?: string | null;
+  /** A signing secret exists — the cURL then includes X-Timestamp / X-Signature. */
+  signed?: boolean;
+  /** A real SKU code attached to this integration, for the sample line. */
+  sampleSku?: string | null;
 }) {
   const { t } = useI18n();
 
@@ -198,6 +209,15 @@ export function MappingEditor({
       ? buildAutofill(value, detectedHeaders)
       : null;
 
+  const copyText = async (text: string, ok: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify.success(ok);
+    } catch {
+      notify.error("Could not copy — your browser blocked clipboard access.");
+    }
+  };
+
   const setLine = (
     group: "fields" | "products" | "extras",
     index: number,
@@ -234,7 +254,31 @@ export function MappingEditor({
                 </Button>
               ) : null}
             </div>
-          ) : null}
+          ) : (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void copyText(
+                    buildCurl(value, { endpoint: endpoint ?? null, signed: Boolean(signed), sampleSku }),
+                    "cURL copied — replace YOUR_TOKEN" + (signed ? " and YOUR_SIGNING_SECRET" : "") + " and run it.",
+                  )
+                }
+              >
+                Copy cURL
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void copyText(prettyBody(value, sampleSku), "JSON body copied.")}
+              >
+                Copy JSON body
+              </Button>
+            </div>
+          )}
         </div>
         <p className="text-xs text-[var(--text-body)]">
           Tell us what {typeLabel} calls each field. The left column is ours and

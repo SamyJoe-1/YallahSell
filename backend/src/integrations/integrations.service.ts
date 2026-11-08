@@ -264,7 +264,7 @@ export class IntegrationsService {
       async () => {
         const rows = await this.db.integration.findMany({
           where: { userId, deletedAt: null },
-          orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+          orderBy: [{ status: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }],
           include: this.rowInclude(),
         });
         return this.mapRows(rows, canViewPii);
@@ -385,7 +385,8 @@ export class IntegrationsService {
       case 'createdAt':
         return [{ createdAt: dir }, { id: 'asc' }];
       default:
-        return [{ status: 'desc' }, { createdAt: 'desc' }];
+        // Live first, then the most recently MODIFIED.
+        return [{ status: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }];
     }
   }
 
@@ -494,6 +495,7 @@ export class IntegrationsService {
       sallaMerchantId: r.salla?.merchantId?.toString() ?? undefined,
       hasWebhookSecret: !!r.salla?.webhookSecretEnc,
       hasAppSecret: !!r.shopify?.apiSecretEnc,
+      hasSigningSecret: !!r.signingSecretEnc,
       // 048: the linked reusable Google account. `googleAccountEmail` prefers
       // the account's own email over the legacy per-sheet column.
       googleAccountId: r.googleSheet?.oauthAccount?.id?.toString() ?? undefined,

@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarPlus } from "lucide-react";
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
 import { PlatformChip } from "@/components/integrations/PlatformChip";
@@ -344,7 +345,18 @@ export default function IntegrationsPage() {
         label: t("col.modified"),
         secondary: true,
         sortable: true,
-        render: (r) => (r.updatedAt ? <DateCell iso={r.updatedAt} /> : "—"),
+        render: (r) => (
+          <span className="flex flex-col gap-0.5">
+            {r.updatedAt ? <DateCell iso={r.updatedAt} /> : "—"}
+            <span
+              className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
+              title={`Created ${new Date(r.createdAt).toLocaleString()}`}
+            >
+              <CalendarPlus className="h-3 w-3" aria-label="Created" />
+              {new Date(r.createdAt).toLocaleDateString()}
+            </span>
+          </span>
+        ),
       },
     ],
     [t, isMerchant],

@@ -32,6 +32,8 @@ export interface IntegrationTarget {
   hasRefreshToken: boolean;
   /** Shopify: the store's app secret is stored — requests must be HMAC-signed by that store. */
   hasAppSecret?: boolean;
+  /** Custom: a signing secret exists, so signed requests are mandatory. */
+  hasSigningSecret?: boolean;
   lastRowImported: number;
   lastSyncedAt?: string | null;
 }
@@ -167,22 +169,32 @@ export async function fetchIntegrations(
 }
 
 export async function fetchIntegration(id: string): Promise<IntegrationDetail> {
-  const res = await gql<{ integration: IntegrationDetail }>(
-    `query Integration($id: ID!) {
-       integration(id: $id) {
-         integration { ${ROW_FIELDS} }
-         mapping {
-           fields { key labelKey requirement hint parameter }
-           products { key labelKey requirement hint parameter }
-           extras { key labelKey requirement hint parameter }
+  // `hasSigningSecret` is requested ONLY here (never in the list query) and falls back when the
+  // backend is older than this frontend, so a rolling deploy can never take a page down.
+  const run = (extra: string): Promise<{ integration: IntegrationDetail }> =>
+    gql<{ integration: IntegrationDetail }>(
+      `query Integration($id: ID!) {
+         integration(id: $id) {
+           integration { ${ROW_FIELDS} ${extra} }
+           mapping {
+             fields { key labelKey requirement hint parameter }
+             products { key labelKey requirement hint parameter }
+             extras { key labelKey requirement hint parameter }
+           }
+           products { skuId code productId productTitle thumbnail varietyLabel stock traderPrice active }
          }
-         products { skuId code productId productTitle thumbnail varietyLabel stock traderPrice active }
-       }
-     }`,
-    { id },
-    { auth: true },
-  );
-  return res.integration;
+       }`,
+      { id },
+      { auth: true },
+    );
+  try {
+    return (await run("target { hasSigningSecret }")).integration;
+  } catch {
+    // The server masks schema-validation errors as a generic failure, so the message can't be
+    // inspected: ANY failure of the enriched query is retried once without the optional field.
+    // A genuine error (auth, not found, network) fails the retry too and surfaces from there.
+    return (await run("")).integration;
+  }
 }
 
 /**

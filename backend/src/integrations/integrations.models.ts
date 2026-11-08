@@ -125,6 +125,8 @@ export class IntegrationTargetModel {
    * HMAC from THAT store (exclusive); without it the URL token alone protects the webhook.
    */
   @Field({ defaultValue: false }) hasAppSecret!: boolean;
+  /** Custom: a request-signing secret exists (the value never leaves). */
+  @Field({ defaultValue: false }) hasSigningSecret!: boolean;
 
   // ── Google Sheet ───────────────────────────────────────────────────────────
   /** The reusable `GoogleOAuthAccount` this sheet reads through (048). */

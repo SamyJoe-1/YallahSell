@@ -123,6 +123,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   // unrecoverable by design (only its hash is stored) — Regenerate is the one
   // way to get a working URL back.
   const [webhookPath, setWebhookPath] = React.useState<string | null>(null);
+  const [hasSigning, setHasSigning] = React.useState(false);
   // Set once this session creates the row, so the inline field can call
   // rotate on further clicks instead of create again.
   const [createdId, setCreatedId] = React.useState<string | null>(null);
@@ -179,6 +180,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         setStoreName(r.target.storeName ?? "");
         setStorefrontUrl(r.target.storefrontUrl ?? "");
         setWebhookPath(r.webhookPath ?? null);
+        setHasSigning(Boolean(r.target.hasSigningSecret));
         setSpreadsheetId(r.target.spreadsheetId ?? "");
         setSheetName(r.target.sheetName ?? "");
         // A same-tab OAuth fallback landing on this exact mount already set
@@ -642,6 +644,8 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               webhookUrl={webhookUrl}
               webhookPath={webhookPath}
               signingId={integrationId ?? createdId ?? null}
+              hasSigning={hasSigning}
+              onSigningGenerated={() => setHasSigning(true)}
               generating={generating}
               onGenerate={() => void handleGenerate()}
               feeProfiles={visibleFeeProfiles}
@@ -662,6 +666,9 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
                 typeLabel={t(TYPE_LABEL[type])}
                 detectedHeaders={type === "google_sheet" ? sheetHeaders : null}
                 isGoogleSheet={type === "google_sheet"}
+                endpoint={webhookPath ?? (webhookUrl ? webhookUrl.split("?")[0] : null)}
+                signed={hasSigning}
+                sampleSku={initialSkus?.[0]?.code ?? null}
               />
             )}
           </section>
@@ -790,6 +797,8 @@ function SetupFields({
   webhookUrl,
   webhookPath,
   signingId,
+  hasSigning,
+  onSigningGenerated,
   generating,
   onGenerate,
   feeProfiles,
@@ -803,6 +812,8 @@ function SetupFields({
   t,
 }: {
   signingId: string | null;
+  hasSigning: boolean;
+  onSigningGenerated: () => void;
   type: IntegrationType;
   storeName: string;
   setStoreName: (v: string) => void;
@@ -909,7 +920,7 @@ function SetupFields({
           onGenerate={onGenerate}
         />
       )}
-      {type === "custom" && <SigningField id={signingId} />}
+      {type === "custom" && <SigningField id={signingId} exists={hasSigning} onGenerated={onSigningGenerated} />}
       {profilePicker}
       <TextField
         label="Store name"
@@ -985,7 +996,9 @@ function WebhookField({
   onGenerate?: () => void;
 }) {
   const [copied, setCopied] = React.useState(false);
-  const shown = url ?? path ?? "";
+  // ALL OR NOTHING: the full URL (token included) exists only right after it is generated.
+  // Any other time nothing is shown — the only action is Regenerate.
+  const shown = url ?? "";
 
   const copy = async (): Promise<void> => {
     if (!shown) return;
@@ -1006,9 +1019,9 @@ function WebhookField({
       <Input
         value={shown}
         readOnly
-        placeholder={onGenerate ? "Not generated yet — hit generate." : "Already issued."}
+        placeholder={onGenerate ? (path ? "Hidden — shown only once, when generated." : "Not generated yet — hit generate.") : "Already issued."}
         aria-label="Webhook URL"
-        className={onGenerate ? "pr-[8.75rem]" : "pr-11"}
+        className={onGenerate ? (shown ? "pr-[10.5rem]" : "pr-[8.75rem]") : "pr-11"}
         rightSlot={
           <div className="flex items-center gap-1.5">
             {onGenerate && (
@@ -1022,6 +1035,7 @@ function WebhookField({
                 {url || path ? "Regenerate" : "Generate"}
               </button>
             )}
+            {shown && (
             <button
               type="button"
               title="Copy"
@@ -1032,6 +1046,7 @@ function WebhookField({
             >
               {copied ? CheckIcon : ClipboardIcon}
             </button>
+            )}
           </div>
         }
       />
@@ -1041,9 +1056,8 @@ function WebhookField({
         </span>
       ) : path ? (
         <span className="text-xs text-[var(--text-body)]">
-          This is the endpoint without its secret token — it won&apos;t accept
-          calls on its own. The full URL can&apos;t be shown again; hit
-          Regenerate to issue a fresh one (the old URL stops working).
+          The URL (with its secret token) is shown only once, when it is generated. If you
+          lost it, Regenerate — the old URL stops working at once.
         </span>
       ) : !onGenerate ? (
         <span className="text-xs text-[var(--text-body)]">
@@ -1060,7 +1074,7 @@ function WebhookField({
  * `X-Signature`. Shown once; generating (or regenerating) makes signing
  * mandatory and invalidates the previous key.
  */
-function SigningField({ id }: { id: string | null }) {
+function SigningField({ id, exists, onGenerated }: { id: string | null; exists: boolean; onGenerated: () => void }) {
   const [secret, setSecret] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
@@ -1071,6 +1085,7 @@ function SigningField({ id }: { id: string | null }) {
     try {
       const res = await rotateIntegrationSigningSecret(id);
       setSecret(res.signingSecret);
+      onGenerated();
       notify.success("Signing secret generated — signed requests are now required.");
     } catch {
       notify.error("Could not generate the signing secret.");
@@ -1098,7 +1113,7 @@ function SigningField({ id }: { id: string | null }) {
       <Input
         value={secret ?? ""}
         readOnly
-        placeholder={id ? "Not generated — requests are accepted by URL only." : "Generate the webhook URL first."}
+        placeholder={id ? (exists ? "Generated — shown only once. Regenerate for a new one (the old stops working)." : "Not generated — requests are accepted by URL only.") : "Generate the webhook URL first."}
         aria-label="Signing secret"
         className="pr-[8.75rem]"
         rightSlot={
@@ -1110,7 +1125,7 @@ function SigningField({ id }: { id: string | null }) {
               className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-semibold text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busy && <Spinner />}
-              {secret ? "Regenerate" : "Generate"}
+              {secret || exists ? "Regenerate" : "Generate"}
             </button>
             <button
               type="button"
