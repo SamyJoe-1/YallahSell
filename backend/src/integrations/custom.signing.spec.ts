@@ -27,6 +27,7 @@ describe('WebhookController — custom signing', () => {
       { claimFromWebhook: jest.fn() } as never,
       queue as never,
       { kick: jest.fn() } as never,
+      { markDead: jest.fn(), strike: jest.fn() } as never,
     );
     return { ctl, queue };
   }

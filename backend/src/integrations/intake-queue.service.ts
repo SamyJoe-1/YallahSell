@@ -18,6 +18,7 @@
  * boring.
  */
 
+import { IntegrationBlockService } from './integration-block.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -76,6 +77,7 @@ export class IntakeQueueService {
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
     private readonly auth: PrismaService,
+    private readonly block: IntegrationBlockService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -235,6 +237,8 @@ export class IntakeQueueService {
         dead ? 'DEAD' : `retry ${attempts}/${current.maxAttempts}`
       }: ${opts.error}`,
     );
+    // 15+ failed intakes in 48h ⇒ the integration is disabled (hard block). Fire-and-forget.
+    void this.block.checkFailures(job.integrationId);
     return { dead, attempts, maxAttempts: current.maxAttempts };
   }
 

@@ -5,7 +5,8 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
-import { open, seal, secretBoxReady } from '../common/crypto/secret-box';
+import { deriveSecret, open, seal, secretBoxReady } from '../common/crypto/secret-box';
+import { SIGNATURE_HEADER, TIMESTAMP_HEADER, safeRequest, signBody } from '../common/net/outbound';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Locale } from '../catalog/catalog.models';
 import { CustomPlatformSource } from './custom-platform.source';
@@ -481,6 +482,16 @@ export class CustomPlatformService {
     return this.send(p, { url: feedUrl(p.base_url, path), method }, body, CustomPlatformService.TEST_TIMEOUT_MS, 1);
   }
 
+  /** Per-store HMAC secret, derived from SECRETS_KEY — never stored. Receivers verify with it. */
+  signingSecretFor(platformId: number | bigint): string {
+    return `whsec_${deriveSecret(`custom-platform-sign-v1:${platformId}`)}`;
+  }
+
+  async signingSecret(platformId: number): Promise<string> {
+    await this.platformRow(platformId); // 404s if missing
+    return this.signingSecretFor(platformId);
+  }
+
   private async send(
     p: PlatformRow,
     f: { url: string; method: HttpMethod },
@@ -493,21 +504,25 @@ export class CustomPlatformService {
       Accept: 'application/json',
     };
     for (const h of this.headersOf(p)) headers[h.key] = h.value;
+    // Set AFTER the merchant's own headers so they can never override the signature.
+    const ts = String(Math.floor(Date.now() / 1000));
+    headers[TIMESTAMP_HEADER] = ts;
+    headers[SIGNATURE_HEADER] = signBody(this.signingSecretFor(p.id), ts, body);
     const started = Date.now();
     let last: SendResult = { ok: false, status: null, attempts: 0, durationMs: 0, excerpt: null, error: null };
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), timeoutMs);
       try {
-        const res = await fetch(f.url, { method: f.method, headers, body, signal: ctl.signal, redirect: 'manual' });
-        const text = (await res.text()).slice(0, 2000);
+        const res = await safeRequest(f.url, { method: f.method, headers, body, signal: ctl.signal });
+        const text = res.text;
         last = {
           ok: res.status >= 200 && res.status < 300,
           status: res.status,
           attempts: attempt,
           durationMs: Date.now() - started,
           excerpt: text || null,
-          error: res.ok ? null : `HTTP ${res.status}`,
+          error: res.status >= 200 && res.status < 300 ? null : `HTTP ${res.status}`,
         };
         // 4xx (except 408/429) is their verdict on our body — retrying won't change it.
         const retryable = res.status >= 500 || res.status === 408 || res.status === 429;

@@ -106,6 +106,7 @@ describe('WebhookController — salla', () => {
       verify as never,
       queue as never,
       consumer as never,
+      { markDead: jest.fn(), strike: jest.fn() } as never,
     );
     return { ctl, queue, verify };
   }
@@ -245,6 +246,7 @@ describe('WebhookController — salla app-level route', () => {
       { claimFromWebhook: jest.fn() } as never,
       queue as never,
       { kick: jest.fn() } as never,
+      { markDead: jest.fn(), strike: jest.fn() } as never,
     );
     return { ctl, queue, db };
   }

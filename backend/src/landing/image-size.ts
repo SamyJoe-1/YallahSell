@@ -37,6 +37,7 @@
  * viewBox, and a vector in a product gallery is not a case worth guessing at.
  */
 
+import { safeRequest } from '../common/net/outbound';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -112,27 +113,17 @@ async function headFromUrl(url: string): Promise<Buffer | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
+    // Guarded egress: https only, never an internal address, redirects NOT
+    // followed (a redirect is how an "image URL" reaches 169.254.169.254).
+    const res = await safeRequest(url, {
+      method: 'GET',
       headers: { range: `bytes=0-${HEAD_BYTES - 1}` },
-      redirect: 'follow',
+      body: '',
+      signal: ctrl.signal,
+      maxBytes: HEAD_BYTES,
     });
-    if (!res.ok || !res.body) return null;
-
-    const chunks: Buffer[] = [];
-    let total = 0;
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(Buffer.from(value));
-      total += value.length;
-      if (total >= HEAD_BYTES) {
-        await reader.cancel();
-        break;
-      }
-    }
-    return total > 0 ? Buffer.concat(chunks, total) : null;
+    if (res.status < 200 || res.status >= 300 || res.buffer.length === 0) return null;
+    return res.buffer;
   } finally {
     clearTimeout(timer);
   }

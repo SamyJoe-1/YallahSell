@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 
 /**
  * Authenticated encryption for credentials we hold on someone else's behalf.
@@ -156,4 +156,13 @@ export function openOrNull(
   } catch {
     return null;
   }
+}
+
+/**
+ * A stable secret DERIVED from the master key + a label (HKDF-style via HMAC).
+ * Nothing is stored: the same label always yields the same value, so we can
+ * sign with it and show it to the owner, while the database never holds it.
+ */
+export function deriveSecret(label: string): string {
+  return createHmac('sha256', masterKey()).update(label).digest('hex');
 }

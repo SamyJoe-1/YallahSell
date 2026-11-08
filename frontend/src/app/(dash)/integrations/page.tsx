@@ -13,6 +13,8 @@ import {
   STATE_LABEL,
   STATE_TONE,
   TYPE_LABEL,
+  disableIntegration,
+  enableIntegration,
   type IntegrationRow,
   type TestResult,
 } from "@/lib/api/integrations";
@@ -156,6 +158,24 @@ export default function IntegrationsPage() {
     [check],
   );
 
+  /** Staff: hard-block / unblock the webhook at the server door. */
+  const runBlock = React.useCallback(async (r: IntegrationRow, block: boolean) => {
+    setPendingRow(r.id);
+    try {
+      await (block ? disableIntegration(r.id) : enableIntegration(r.id));
+      notify.success(
+        block
+          ? "Disabled — its webhook is now blocked at the server."
+          : "Enabled — back to unverified; it must send a fresh valid request.",
+      );
+      setRefreshKey((k) => k + 1);
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+    } finally {
+      setPendingRow(null);
+    }
+  }, []);
+
   const runFetch = React.useCallback(async (r: IntegrationRow) => {
     setPendingRow(r.id);
     try {
@@ -275,8 +295,21 @@ export default function IntegrationsPage() {
       {
         key: "state",
         label: t("col.state"),
+        sortable: true,
         render: (r) => (
-          <Pill tone={STATE_TONE[r.state]}>{t(STATE_LABEL[r.state])}</Pill>
+          <span
+            className="inline-flex flex-col items-start gap-0.5"
+            title={
+              r.state === "disabled"
+                ? `Blocked at the server (${r.blockedReason ?? "manual"}) — no request reaches us`
+                : undefined
+            }
+          >
+            <Pill tone={STATE_TONE[r.state]}>{t(STATE_LABEL[r.state])}</Pill>
+            {r.state === "disabled" && r.blockedReason && (
+              <span className="text-[10px] text-[var(--text-muted)]">{r.blockedReason}</span>
+            )}
+          </span>
         ),
       },
       {
@@ -307,9 +340,10 @@ export default function IntegrationsPage() {
           ),
       },
       {
-        key: "modified",
+        key: "updatedAt",
         label: t("col.modified"),
         secondary: true,
+        sortable: true,
         render: (r) => (r.updatedAt ? <DateCell iso={r.updatedAt} /> : "—"),
       },
     ],
@@ -367,7 +401,7 @@ export default function IntegrationsPage() {
         key: "state",
         label: t("col.state"),
         kind: "select",
-        options: (["live", "pending", "paused"] as const).map((v) => ({
+        options: (["live", "pending", "paused", "disabled"] as const).map((v) => ({
           value: v,
           label: t(STATE_LABEL[v]),
         })),
@@ -487,6 +521,28 @@ export default function IntegrationsPage() {
           menu: true,
           onSelect: log.show,
           permission: "integrations.view",
+        },
+        {
+          key: "disable",
+          label: "Disable",
+          icon: <PulseIcon />,
+          tone: "danger" as const,
+          menu: true,
+          hidden: (r: IntegrationRow) => r.state === "disabled" || r.type === "google_sheet",
+          disabled: (r: IntegrationRow) => pendingRow === r.id,
+          onSelect: (r: IntegrationRow) => void runBlock(r, true),
+          permission: "integrations.manage",
+        },
+        {
+          key: "enable",
+          label: "Enable",
+          icon: <PulseIcon />,
+          tone: "warning" as const,
+          menu: true,
+          hidden: (r: IntegrationRow) => r.state !== "disabled",
+          disabled: (r: IntegrationRow) => pendingRow === r.id,
+          onSelect: (r: IntegrationRow) => void runBlock(r, false),
+          permission: "integrations.manage",
         },
         {
           key: "archive",

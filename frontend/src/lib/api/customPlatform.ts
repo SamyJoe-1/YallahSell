@@ -270,3 +270,13 @@ export async function fetchCustomPlatform(platformId: number): Promise<CustomPla
   );
   return r.customPlatform;
 }
+
+/** The per-store secret receivers use to verify our signed requests (owner-only). */
+export async function fetchSigningSecret(platformId: number): Promise<string> {
+  const r = await gql<{ customPlatformSigningSecret: string }>(
+    `query($platformId: Int!) { customPlatformSigningSecret(platformId: $platformId) }`,
+    { platformId },
+    A,
+  );
+  return r.customPlatformSigningSecret;
+}

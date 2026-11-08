@@ -998,6 +998,12 @@ model Integration {
   /// 102. Saved by an operator → exempt from `uq_int_combo` (staff may add several per profile).
   allowMulti      Boolean                 @default(false) @map("allow_multi")
   verifiedAt      DateTime?               @map("verified_at") @db.Timestamp(0)
+  /// 112. Non-null = DISABLED: a hard server-side block on this integration's webhook token.
+  /// Requests are dropped by WebhookShield before any body read / DB query. `status` is 0 while set.
+  blockedAt       DateTime?               @map("blocked_at") @db.Timestamp(0)
+  /// manual | failures | flood
+  blockedReason   String?                 @map("blocked_reason") @db.VarChar(20)
+  blockedBy       BigInt?                 @map("blocked_by") @db.UnsignedBigInt
   /// SHA-256 (hex) of the webhook token. The token itself is shown once and
   /// never stored, so this table leaking does not let anyone forge a webhook.
   /// NULL exactly when `type` is google_sheet (a pull integration has no

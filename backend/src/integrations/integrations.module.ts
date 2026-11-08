@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { IntegrationBlockService } from './integration-block.service';
 import { CacheModule } from '../cache/cache.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
@@ -17,6 +18,7 @@ import { GoogleOAuthController } from './google-oauth.controller';
 import { GoogleSheetPollerService } from './google-sheet-poller.service';
 import { GoogleSheetsWriterService } from './google-sheets-writer.service';
 import { WebhookController } from './webhook.controller';
+import { WebhookShield } from './webhook.shield';
 
 /**
  * Stores → Integrations (015) + the inbound-order queue (047) + Google Sheets
@@ -78,7 +80,9 @@ import { WebhookController } from './webhook.controller';
     GoogleSheetsWriterService,
     GoogleSheetPollerService,
     AutoDispatchService,
+    WebhookShield,
+    IntegrationBlockService,
   ],
-  exports: [IntegrationsService, IntakeQueueService],
+  exports: [IntegrationsService, IntakeQueueService, WebhookShield, IntegrationBlockService],
 })
 export class IntegrationsModule {}

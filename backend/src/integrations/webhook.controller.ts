@@ -7,6 +7,8 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
+import { clientIp } from '../common/net/client-ip';
+import { WebhookShield } from './webhook.shield';
 import type { Request } from 'express';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -101,6 +103,7 @@ export class WebhookController {
     private readonly verify: IntegrationVerifyService,
     private readonly queue: IntakeQueueService,
     private readonly consumer: IntakeQueueConsumer,
+    private readonly shield: WebhookShield,
   ) {}
 
   /**
@@ -282,6 +285,11 @@ export class WebhookController {
     // disagree is not a URL we ever issued, and treating it as valid would mean
     // the path segment is decoration rather than part of the address.
     if (!integration || integration.id !== id) {
+      // Unknown token: remember it, so the next hit never reaches MySQL again.
+      if (!integration) {
+        void this.shield.markDead(secretHash, 'rejected', WebhookShield.UNKNOWN_TOKEN_TTL_SEC);
+        void this.shield.strike(clientIp(req) ?? 'unknown');
+      }
       return this.reject(id, 'unknown token');
     }
     // COMPARE IN THE URL SPELLING. `integration.type` comes back from Prisma as
@@ -293,6 +301,13 @@ export class WebhookController {
       return this.reject(id, 'type mismatch');
     }
 
+    // ── 2a. DISABLED (112) — the shield normally destroys the socket before we get here; this is the
+    // belt-and-braces path (Redis flushed / cold start). Re-warm the door, answer nothing useful, log nothing.
+    if (integration.blockedAt) {
+      void this.shield.markDead(secretHash, 'blocked', WebhookShield.PAUSED_OR_ROTATED_TTL_SEC);
+      return { status: 'rejected' };
+    }
+
     const raw = Buffer.isBuffer(req.body)
       ? req.body
       : Buffer.from(String(req.body ?? ''));
@@ -302,6 +317,19 @@ export class WebhookController {
       const verdict = this.verifyShopifyHmac(integration, req, raw);
       if (verdict === 'invalid') {
         return this.reject(id, 'HMAC verification failed');
+      }
+      // EXCLUSIVE TO ITS STORE: a verified integration only accepts the shop domain it proved at
+      // verification. (HMAC with that store's own app secret already proves who signed; this also
+      // stops a different store that happens to share a secret from posting into this connection.)
+      const claimed = integration.shopify?.shopDomain?.toLowerCase();
+      const sent = req.get('X-Shopify-Shop-Domain')?.trim().toLowerCase();
+      if (claimed && sent !== claimed) {
+        return this.reject(id, 'shop domain does not match this integration');
+      }
+      // First-call verification may only claim a domain when the request is HMAC-signed; an unsigned
+      // caller holding the URL must not be able to bind the integration to a shop name of its choosing.
+      if (verdict === 'unconfigured' && !integration.verifiedAt && integration.shopify) {
+        return this.reject(id, 'unsigned request cannot verify a Shopify integration');
       }
       // 'unconfigured' — no app secret stored, so there is nothing to verify
       // against and the URL secret is carrying the whole load. Allowed, because

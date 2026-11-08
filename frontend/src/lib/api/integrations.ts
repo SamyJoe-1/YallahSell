@@ -16,7 +16,7 @@ export type IntegrationType =
   | "custom"
   | "google_sheet";
 export type IntegrationMarket = "dropshipping" | "wholesale";
-export type IntegrationState = "pending" | "live" | "paused";
+export type IntegrationState = "pending" | "live" | "paused" | "disabled";
 
 export interface IntegrationTarget {
   storeName?: string | null;
@@ -30,6 +30,8 @@ export interface IntegrationTarget {
   /** Human-readable file title from the Sheets API — populated after first Test run. */
   spreadsheetTitle?: string | null;
   hasRefreshToken: boolean;
+  /** Shopify: the store's app secret is stored — requests must be HMAC-signed by that store. */
+  hasAppSecret?: boolean;
   lastRowImported: number;
   lastSyncedAt?: string | null;
 }
@@ -65,6 +67,10 @@ export interface IntegrationRow {
   ordersReceived: number;
   lastReceivedAt?: string | null;
   verifiedAt?: string | null;
+  /** Set while DISABLED: the webhook is blocked at the server door. */
+  blockedAt?: string | null;
+  /** manual | failures | flood */
+  blockedReason?: string | null;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -107,7 +113,7 @@ const ROW_FIELDS = `
   feeProfileId
   userId userName
   target {
-    storeName storefrontUrl shopDomain
+    storeName storefrontUrl shopDomain hasAppSecret
     googleAccountId googleAccountEmail spreadsheetId sheetName spreadsheetTitle hasRefreshToken
     lastRowImported lastSyncedAt
   }
@@ -132,12 +138,12 @@ export async function fetchIntegrations(
     `query Integrations(
        $page: Int, $perPage: Int, $search: String,
        $type: IntegrationType, $market: IntegrationMarket,
-       $state: IntegrationState, $countryId: Int, $userId: ID
+       $state: IntegrationState, $countryId: Int, $userId: ID, $sort: String, $dir: String
      ) {
        integrations(
          page: $page, perPage: $perPage, search: $search,
          type: $type, market: $market, state: $state,
-         countryId: $countryId, userId: $userId
+         countryId: $countryId, userId: $userId, sort: $sort, dir: $dir
        ) {
          rows { ${ROW_FIELDS} }
          pageInfo { page perPage total totalPages from to clamped }
@@ -152,6 +158,8 @@ export async function fetchIntegrations(
       state: (q.get("state") as IntegrationState | null) || undefined,
       countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
       userId: q.get("userId") || undefined,
+      sort: q.get("sort") || undefined,
+      dir: q.get("dir") === "asc" ? "asc" : q.get("sort") ? "desc" : undefined,
     },
     { auth: true },
   );
@@ -219,6 +227,8 @@ export interface SaveIntegrationInput {
   userId?: string;
   storeName?: string;
   storefrontUrl?: string;
+  /** Shopify only — the store's app secret (sealed server-side, never returned). */
+  shopifyAppSecret?: string;
   spreadsheetId?: string;
   sheetName?: string;
   /** The reusable GoogleOAuthAccount id this sheet reads through (048). */
@@ -493,6 +503,7 @@ export const STATE_LABEL: Record<IntegrationState, MessageKey> = {
   pending: "cell.pending",
   live: "cell.live",
   paused: "cell.paused",
+  disabled: "cell.disabled",
 };
 
 /**
@@ -505,11 +516,12 @@ export const STATE_LABEL: Record<IntegrationState, MessageKey> = {
  */
 export const STATE_TONE: Record<
   IntegrationState,
-  "success" | "warning" | "neutral"
+  "success" | "warning" | "neutral" | "danger"
 > = {
   live: "success",
   pending: "warning",
   paused: "neutral",
+  disabled: "danger",
 };
 
 /** Which types receive a webhook — mirrors PUSH_TYPES on the server. */
@@ -520,4 +532,14 @@ export function isPushType(type: IntegrationType): boolean {
 /** Which types carry a merchant-authored mapping — mirrors MAPPED_TYPES. */
 export function isMappedType(type: IntegrationType): boolean {
   return type === "custom" || type === "google_sheet";
+}
+
+/** OPERATORS ONLY — hard-block the webhook at the server door. */
+export async function disableIntegration(id: string): Promise<void> {
+  await gql(`mutation($id: ID!) { disableIntegration(id: $id) }`, { id }, { auth: true });
+}
+
+/** OPERATORS ONLY — lift the block; the integration returns to unverified. */
+export async function enableIntegration(id: string): Promise<void> {
+  await gql(`mutation($id: ID!) { enableIntegration(id: $id) }`, { id }, { auth: true });
 }

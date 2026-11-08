@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { safeRequest, type OutboundResponse } from '../common/net/outbound';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
@@ -172,14 +173,18 @@ export class IntegrationVerifyService {
     }
 
     const url = `https://${host}/admin/api/${IntegrationVerifyService.SHOPIFY_API_VERSION}/shop.json`;
-    let res: Response;
+    let res: OutboundResponse;
     try {
-      res = await fetch(url, {
+      // Guarded egress: https only, never an internal address, no redirects.
+      res = await safeRequest(url, {
+        method: 'GET',
         headers: {
           'X-Shopify-Access-Token': token,
           Accept: 'application/json',
         },
+        body: '',
         signal: AbortSignal.timeout(IntegrationVerifyService.TIMEOUT_MS),
+        maxBytes: 262_144,
       });
     } catch {
       // Never surface the raw network error: it carries our egress IP and the
@@ -199,7 +204,7 @@ export class IntegrationVerifyService {
         activated: false,
       };
     }
-    if (!res.ok) {
+    if (res.status < 200 || res.status >= 300) {
       return {
         ok: false,
         message: `Shopify replied ${res.status}. Try again shortly.`,
@@ -207,7 +212,13 @@ export class IntegrationVerifyService {
       };
     }
 
-    const body = (await res.json().catch(() => null)) as {
+    const body = ((): unknown => {
+      try {
+        return JSON.parse(res.text);
+      } catch {
+        return null;
+      }
+    })() as {
       shop?: { myshopify_domain?: string; domain?: string };
     } | null;
     const domain =
@@ -757,7 +768,7 @@ export class IntegrationVerifyService {
         where: { id: integrationId, deletedAt: null },
         include: { shopify: true, easyOrder: true, salla: true },
       });
-      if (!row || row.verifiedAt) return;
+      if (!row || row.verifiedAt || row.blockedAt) return;
 
       if (row.salla && sallaMerchantId) {
         await this.db.integrationSalla.update({
@@ -866,7 +877,12 @@ export class IntegrationVerifyService {
       // Only the hostname is ever used to build the outbound URL, so a path,
       // port, or credentials smuggled into the stored value cannot redirect the
       // call somewhere else.
-      return url.hostname.toLowerCase() || null;
+      // ONLY a real `<shop>.myshopify.com`. Anything else would send the admin
+      // token to a host the merchant picked AND let that host answer with any
+      // `shop.domain` — which `claim()` then records, i.e. claim someone else's
+      // store. The Admin API is served from myshopify.com anyway.
+      const h = url.hostname.toLowerCase();
+      return /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/.test(h) ? h : null;
     } catch {
       return null;
     }

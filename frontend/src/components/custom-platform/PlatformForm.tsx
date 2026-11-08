@@ -9,6 +9,7 @@ import { friendlyMessage } from "@/lib/useResource";
 import { fetchOrderMarketers } from "@/lib/api/orders";
 import {
   deleteCustomPlatform,
+  fetchSigningSecret,
   saveCustomPlatform,
   type CustomPlatform,
 } from "@/lib/api/customPlatform";
@@ -50,6 +51,16 @@ export function PlatformForm({
   // An integration belongs to ONE merchant: once it has one (or is opened from
   // that merchant's page) the merchant is fixed. Only an unlinked store picks one.
   const lockMerchant = Boolean(platform?.marketerId || defaultMerchant);
+
+  const [signing, setSigning] = React.useState<string | null>(null);
+  const revealSigning = async (): Promise<void> => {
+    if (!platform) return;
+    try {
+      setSigning(await fetchSigningSecret(platform.id));
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+    }
+  };
 
   const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
@@ -118,7 +129,7 @@ export function PlatformForm({
               className={INPUT}
               type="url"
               maxLength={500}
-              placeholder="https://api.example.com"
+              placeholder="https://api.example.com (https only)"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
             />
@@ -128,6 +139,20 @@ export function PlatformForm({
 
       {platform && (
         <>
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium">Signing secret</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => (signing ? setSigning(null) : void revealSigning())}>
+            {signing ? "Hide" : "Show"}
+          </Button>
+        </div>
+        <p className="mt-1 text-xs text-[var(--text-body)]">
+          Every request we send carries X-Yallahsell-Timestamp and X-Yallahsell-Signature (HMAC-SHA256 of
+          &quot;timestamp.body&quot;). The receiver verifies it with this secret and rejects old timestamps.
+        </p>
+        {signing && <code className="mt-2 block break-all rounded bg-[var(--surface-muted)] p-2 text-xs select-all">{signing}</code>}
+      </div>
+
       <div>
         <div className="mb-2 flex items-center justify-between">
           <span className="text-sm font-medium">Credentials (sent as request headers)</span>

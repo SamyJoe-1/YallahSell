@@ -5109,6 +5109,7 @@ type Query {
   countries: [Country!]!
   crossSellBoard(merchantKey: ID!, onlySelected: Boolean, search: String, sourceSkuId: ID!): CrossSellBoardModel!
   customPlatform(platformId: Int!): CustomPlatform!
+  customPlatformSigningSecret(platformId: Int!): String!
   customPlatformHook(platformId: Int!): CustomPlatformHook!
   customPlatformHookDeliveries(limit: Int, platformId: Int!): [CustomPlatformDelivery!]!
   customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!

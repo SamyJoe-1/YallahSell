@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { WebhookShield } from './integrations/webhook.shield';
 import express from 'express';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -80,6 +81,17 @@ async function bootstrap() {
   // ignores any extra hops the client tried to prepend.
   app.set('trust proxy', 1);
 
+  // Baseline security headers on every response (API + SSE + downloads).
+  // HSTS tells browsers to refuse plain http to this host for a year; it is
+  // ignored over http, so it is harmless on local development.
+  app.use((_req: unknown, res: { setHeader(k: string, v: string): void }, next: () => void) => {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    next();
+  });
+
   /*
     THE JSON BODY LIMIT — the media upload's real ceiling.
 
@@ -114,6 +126,8 @@ async function bootstrap() {
     unauthenticated surface: this endpoint is, by design, reachable by anyone
     holding a URL.
   */
+  // The shield runs FIRST: dead/unknown tokens, banned and flooding IPs never get a body read.
+  app.use('/webhook', app.get(WebhookShield).middleware);
   app.use('/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 
   /*

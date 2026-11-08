@@ -78,6 +78,11 @@ export enum IntegrationState {
   live = 'live',
   /** Verified, then switched off by the merchant. One click from live. */
   paused = 'paused',
+  /**
+   * HARD-BLOCKED on the server (112): its webhook token is dropped before any body is read. Set by an
+   * operator or automatically (15+ failures in 48h, or a request flood). Enabling it returns it to `pending`.
+   */
+  disabled = 'disabled',
 }
 registerEnumType(IntegrationState, { name: 'IntegrationState' });
 
@@ -115,6 +120,11 @@ export class IntegrationTargetModel {
   @Field({ nullable: true }) sallaMerchantId?: string;
   /** Whether a Salla signing secret/token is stored (the value never leaves). */
   @Field({ defaultValue: false }) hasWebhookSecret!: boolean;
+  /**
+   * Shopify: whether the store's app secret is stored. With it every request must carry a valid
+   * HMAC from THAT store (exclusive); without it the URL token alone protects the webhook.
+   */
+  @Field({ defaultValue: false }) hasAppSecret!: boolean;
 
   // ── Google Sheet ───────────────────────────────────────────────────────────
   /** The reusable `GoogleOAuthAccount` this sheet reads through (048). */
@@ -240,6 +250,10 @@ export class IntegrationModel {
   @Field(() => Int) ordersReceived!: number;
   @Field({ nullable: true }) lastReceivedAt?: string;
   @Field({ nullable: true }) verifiedAt?: string;
+  /** Set while DISABLED (112). */
+  @Field({ nullable: true }) blockedAt?: string;
+  /** manual | failures | flood */
+  @Field({ nullable: true }) blockedReason?: string;
   @Field() createdAt!: string;
   @Field({ nullable: true }) updatedAt?: string;
 }
@@ -402,6 +416,19 @@ export class IntegrationListArgs {
   @IsPositive()
   countryId?: number;
 
+  /** Sortable columns: state | updatedAt | createdAt. Anything else is ignored (never a client column name). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  sort?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4)
+  dir?: string;
+
   /**
    * ADMIN ONLY, and enforced in the service, not here. A merchant sending this
    * does not get somebody else's list — his own id is forced over it. Present
@@ -507,6 +534,17 @@ export class SaveIntegrationInput {
   @IsString()
   @MaxLength(512)
   storefrontUrl?: string;
+
+  /**
+   * Shopify only. The store's app (client) secret — the key Shopify signs every webhook with.
+   * Required for a NEW Shopify integration: it is what makes the URL exclusive to that store.
+   * Sealed at rest, never returned. Omit to leave unchanged.
+   */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  shopifyAppSecret?: string;
 
   /**
    * Salla only. The signing secret / token Salla shows when the webhook is

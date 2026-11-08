@@ -119,6 +119,12 @@ export class CustomPlatformResolver {
     return this.svc.save(i, BigInt(me.id));
   }
 
+  /** Owner-only reveal of the store's webhook signing secret (what receivers verify with). */
+  @Query(() => String)
+  customPlatformSigningSecret(@Args() a: CustomPlatformIdArgs): Promise<string> {
+    return this.svc.signingSecret(a.platformId);
+  }
+
   @Mutation(() => Boolean)
   async customPlatformDelete(@Args() a: CustomPlatformIdArgs): Promise<boolean> {
     await this.svc.remove(a.platformId);

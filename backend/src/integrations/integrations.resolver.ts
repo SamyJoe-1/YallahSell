@@ -1,4 +1,5 @@
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { IntegrationBlockService } from './integration-block.service';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
@@ -68,6 +69,7 @@ export class IntegrationsResolver {
     private readonly poller: GoogleSheetPollerService,
     private readonly intake: IntakeQueueService,
     private readonly intakeConsumer: IntakeQueueConsumer,
+    private readonly block: IntegrationBlockService,
   ) {}
 
   @Query(() => IntegrationPageModel)
@@ -135,6 +137,30 @@ export class IntegrationsResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<IntegrationSecretModel> {
     return this.service.save(input, me.id);
+  }
+
+  /** OPERATORS ONLY: hard-block the webhook at the door (112). */
+  @Mutation(() => Boolean)
+  @Permissions('integrations.manage')
+  async disableIntegration(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.service.assertOperator(me.id);
+    await this.block.disable(id, 'manual', me.id);
+    return true;
+  }
+
+  /** OPERATORS ONLY: lift the block. The integration returns to unverified. */
+  @Mutation(() => Boolean)
+  @Permissions('integrations.manage')
+  async enableIntegration(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.service.assertOperator(me.id);
+    await this.block.enable(id, me.id);
+    return true;
   }
 
   @Mutation(() => IntegrationModel)

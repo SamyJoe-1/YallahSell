@@ -1,4 +1,5 @@
 import { ORDER_DOC_NS } from '../orders/orders.cache';
+import { WebhookShield } from './webhook.shield';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { seal } from '../common/crypto/secret-box';
@@ -152,6 +153,7 @@ export class IntegrationsService {
     private readonly authz: AuthzService,
     private readonly config: ConfigService,
     private readonly google: GoogleOAuthService,
+    private readonly shield: WebhookShield,
   ) {}
 
   // ── Identity & scope ───────────────────────────────────────────────────────
@@ -183,6 +185,12 @@ export class IntegrationsService {
     return null;
   }
 
+  /** Disable / Enable are operator actions: a merchant must never lift a block on his own webhook. */
+  async assertOperator(actorId: bigint): Promise<void> {
+    if (!(await this.authz.hasAny(actorId, ['integrations.viewAll'])))
+      throw AppException.notFound('That integration no longer exists.');
+  }
+
   // ── Read ───────────────────────────────────────────────────────────────────
 
   async list(
@@ -199,7 +207,7 @@ export class IntegrationsService {
     if (owner !== null && !args.userId) {
       const all = await this.byOwner(owner, canViewPii);
       return this.withFailedCounts(
-        this.paginate(this.filterInMemory(all, args), args),
+        this.paginate(this.sortInMemory(this.filterInMemory(all, args), args), args),
       );
     }
     return this.withFailedCounts(await this.listFromDb(args, owner, canViewPii));
@@ -341,8 +349,7 @@ export class IntegrationsService {
 
     const rows = await this.db.integration.findMany({
       where,
-      // Live first, then newest first.
-      orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+      orderBy: this.orderByFor(args),
       skip: (page - 1) * args.perPage,
       take: args.perPage,
       include: this.rowInclude(),
@@ -363,15 +370,46 @@ export class IntegrationsService {
     };
   }
 
+  /**
+   * Whitelisted sorting (never a client column name). Default: live first, then newest.
+   * `state` sorts live → paused → pending → disabled (asc) using the columns it is derived from.
+   */
+  private orderByFor(args: IntegrationListArgs): Prisma.IntegrationOrderByWithRelationInput[] {
+    const dir: 'asc' | 'desc' = args.dir === 'asc' ? 'asc' : 'desc';
+    const flip = (d: 'asc' | 'desc'): 'asc' | 'desc' => (d === 'asc' ? 'desc' : 'asc');
+    switch (args.sort) {
+      case 'state':
+        return [{ status: flip(dir) }, { blockedAt: dir }, { verifiedAt: flip(dir) }, { createdAt: 'desc' }];
+      case 'updatedAt':
+        return [{ updatedAt: dir }, { id: 'asc' }];
+      case 'createdAt':
+        return [{ createdAt: dir }, { id: 'asc' }];
+      default:
+        return [{ status: 'desc' }, { createdAt: 'desc' }];
+    }
+  }
+
+  /** The same ordering for the merchant's cached in-memory list. */
+  private sortInMemory(rows: IntegrationModel[], args: IntegrationListArgs): IntegrationModel[] {
+    if (!args.sort || !['state', 'updatedAt', 'createdAt'].includes(args.sort)) return rows;
+    const dir = args.dir === 'asc' ? 1 : -1;
+    const rank: Record<string, number> = { live: 0, paused: 1, pending: 2, disabled: 3 };
+    const key = (r: IntegrationModel): string | number =>
+      args.sort === 'state' ? (rank[r.state] ?? 9) : args.sort === 'updatedAt' ? (r.updatedAt ?? r.createdAt) : r.createdAt;
+    return [...rows].sort((a, b) => (key(a) < key(b) ? -dir : key(a) > key(b) ? dir : 0));
+  }
+
   /** `state` is derived, so filtering on it is a predicate over its inputs. */
   private stateWhere(state?: IntegrationState): Prisma.IntegrationWhereInput {
     switch (state) {
       case IntegrationState.pending:
-        return { verifiedAt: null };
+        return { verifiedAt: null, blockedAt: null };
+      case IntegrationState.disabled:
+        return { blockedAt: { not: null } };
       case IntegrationState.live:
         return { status: true };
       case IntegrationState.paused:
-        return { status: false, verifiedAt: { not: null } };
+        return { status: false, verifiedAt: { not: null }, blockedAt: null };
       default:
         return {};
     }
@@ -430,7 +468,9 @@ export class IntegrationsService {
     canViewPii: boolean,
   ): IntegrationModel {
     const type = r.type as IntegrationTypeGql;
-    const state = !r.verifiedAt
+    const state = r.blockedAt
+      ? IntegrationState.disabled
+      : !r.verifiedAt
       ? IntegrationState.pending
       : r.status
         ? IntegrationState.live
@@ -453,6 +493,7 @@ export class IntegrationsService {
       shopDomain: r.shopify?.shopDomain ?? r.easyOrder?.shopDomain ?? undefined,
       sallaMerchantId: r.salla?.merchantId?.toString() ?? undefined,
       hasWebhookSecret: !!r.salla?.webhookSecretEnc,
+      hasAppSecret: !!r.shopify?.apiSecretEnc,
       // 048: the linked reusable Google account. `googleAccountEmail` prefers
       // the account's own email over the legacy per-sheet column.
       googleAccountId: r.googleSheet?.oauthAccount?.id?.toString() ?? undefined,
@@ -497,6 +538,8 @@ export class IntegrationsService {
       ordersReceived: r.ordersReceived as number,
       lastReceivedAt: r.lastReceivedAt?.toISOString() ?? undefined,
       verifiedAt: r.verifiedAt?.toISOString() ?? undefined,
+      blockedAt: r.blockedAt?.toISOString() ?? undefined,
+      blockedReason: (r.blockedReason as string | null) ?? undefined,
       createdAt: (r.createdAt as Date).toISOString(),
       updatedAt: (r.updatedAt as Date | undefined)?.toISOString() ?? undefined,
     };
@@ -1215,21 +1258,33 @@ export class IntegrationsService {
 
     switch (type) {
       case IntegrationTypeGql.shopify: {
+        const shopifySecretIn = input.shopifyAppSecret?.trim();
+        const shopifySecretPatch = shopifySecretIn
+          ? { apiSecretEnc: new Uint8Array(seal(shopifySecretIn)) }
+          : {};
         if (existing?.shopifyId) {
           await tx.integrationShopify.update({
             where: { id: existing.shopifyId },
             data: {
               storeName: name,
               storefrontUrl: input.storefrontUrl?.trim() || null,
+              ...shopifySecretPatch,
             },
           });
           return existing.shopifyId;
         }
+        // A NEW Shopify integration must carry the store's app secret: it is what makes the webhook
+        // exclusive to that store (every request must be HMAC-signed by Shopify with this key).
+        if (!shopifySecretIn)
+          throw AppException.validation(
+            'Enter the Shopify app secret (Settings → Notifications → Webhooks → "Your webhooks will be signed with…"). It makes this URL accept requests from your store only.',
+          );
         const row = await tx.integrationShopify.create({
           data: {
             userId: owner,
             storeName: name,
             storefrontUrl: input.storefrontUrl?.trim() || null,
+            ...shopifySecretPatch,
           },
         });
         return row.id;
@@ -1519,6 +1574,8 @@ export class IntegrationsService {
     });
     if (!row) throw AppException.notFound('That integration no longer exists.');
     await this.assertOwner(row.userId, actorId);
+    if (row.blockedAt)
+      throw AppException.validation('This integration is disabled. An administrator has to enable it first.');
 
     if (status && !row.verifiedAt) {
       throw AppException.validation(
@@ -1527,6 +1584,10 @@ export class IntegrationsService {
     }
 
     await this.db.integration.update({ where: { id }, data: { status } });
+    // Paused: webhooks are answered from Redis, never reaching the body parser or MySQL.
+    if (status) await this.shield.clearDead(row.secretHash);
+    else if (row.secretHash)
+      await this.shield.markDead(row.secretHash, 'ignored', WebhookShield.PAUSED_OR_ROTATED_TTL_SEC);
     await this.cache.bumpVersion(IntegrationsService.NS);
     this.activity.record({
       action: status ? 'integration.enabled' : 'integration.disabled',
@@ -1565,6 +1626,8 @@ export class IntegrationsService {
     });
     if (!row) throw AppException.notFound('That integration no longer exists.');
     await this.assertOwner(row.userId, actorId);
+    if (row.blockedAt)
+      throw AppException.validation('This integration is disabled. An administrator has to enable it first.');
 
     const type = row.type as IntegrationTypeGql;
     if (!PUSH_TYPES.has(type)) {
@@ -1578,6 +1641,9 @@ export class IntegrationsService {
       where: { id },
       data: { secretHash: secret.hash, secretRotatedAt: new Date() },
     });
+    // The old URL now dies instantly and cheaply.
+    if (row.secretHash)
+      await this.shield.markDead(row.secretHash, 'rejected', WebhookShield.PAUSED_OR_ROTATED_TTL_SEC);
     await this.cache.bumpVersion(IntegrationsService.NS);
     this.activity.record({
       action: 'integration.secret_rotated',

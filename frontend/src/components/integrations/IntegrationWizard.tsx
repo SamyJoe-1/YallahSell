@@ -82,6 +82,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [feeChoice, setFeeChoice] = React.useState<string | null>(null);
   const [storeName, setStoreName] = React.useState("");
   const [storefrontUrl, setStorefrontUrl] = React.useState("");
+  const [shopifyAppSecret, setShopifyAppSecret] = React.useState("");
   const [spreadsheetId, setSpreadsheetId] = React.useState("");
   const [sheetName, setSheetName] = React.useState("");
   // 048 — the reusable Google account this sheet reads through. "" = not linked.
@@ -388,6 +389,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
           userId: isAdmin && userId ? userId : undefined,
           storeName: storeName.trim() || fallbackStoreName,
           storefrontUrl: storefrontUrl.trim() || undefined,
+          shopifyAppSecret: type === "shopify" ? shopifyAppSecret.trim() || undefined : undefined,
           // "custom" is both a push type (has a webhook) and a mapped type
           // (needs a field mapping) — the two are unrelated but overlap here.
           // Omitting this made the backend see NO mapping at all and refuse
@@ -470,6 +472,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         userId: isAdmin && userId ? userId : undefined,
         storeName: storeName.trim() || undefined,
         storefrontUrl: storefrontUrl.trim() || undefined,
+        shopifyAppSecret: type === "shopify" ? shopifyAppSecret.trim() || undefined : undefined,
         spreadsheetId: type === "google_sheet" ? spreadsheetId.trim() || undefined : undefined,
         sheetName: type === "google_sheet" ? sheetName.trim() || undefined : undefined,
         // Always sent for a sheet (even "" to unlink); omitted for other types
@@ -623,6 +626,8 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               setStoreName={setStoreName}
               storefrontUrl={storefrontUrl}
               setStorefrontUrl={setStorefrontUrl}
+              shopifyAppSecret={shopifyAppSecret}
+              setShopifyAppSecret={setShopifyAppSecret}
               spreadsheetId={spreadsheetId}
               setSpreadsheetId={setSpreadsheetId}
               sheetName={sheetName}
@@ -773,6 +778,8 @@ function SetupFields({
   setStoreName,
   storefrontUrl,
   setStorefrontUrl,
+  shopifyAppSecret,
+  setShopifyAppSecret,
   spreadsheetId,
   setSpreadsheetId,
   sheetName,
@@ -801,6 +808,8 @@ function SetupFields({
   setStoreName: (v: string) => void;
   storefrontUrl: string;
   setStorefrontUrl: (v: string) => void;
+  shopifyAppSecret: string;
+  setShopifyAppSecret: (v: string) => void;
   spreadsheetId: string;
   setSpreadsheetId: (v: string) => void;
   sheetName: string;
@@ -920,6 +929,17 @@ function SetupFields({
         onChange={setStorefrontUrl}
         placeholder="https://acme.com"
       />
+      {type === "shopify" && (
+        <TextField
+          label="Shopify app secret"
+          name="shopifyAppSecret"
+          required
+          invalid={false}
+          value={shopifyAppSecret}
+          onChange={setShopifyAppSecret}
+          placeholder="shpss_… (leave empty when editing to keep the saved one)"
+        />
+      )}
     </div>
   );
 }

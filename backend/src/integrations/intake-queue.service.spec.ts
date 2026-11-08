@@ -21,7 +21,7 @@ function make(current: {
     },
   };
   const cache = { bumpVersion: jest.fn() };
-  const svc = new IntakeQueueService(db as never, cache as never, {} as never);
+  const svc = new IntakeQueueService(db as never, cache as never, {} as never, { checkFailures: jest.fn() } as never);
   const job: ClaimedJob = {
     id: 1n,
     integrationId: 'ABC1234',

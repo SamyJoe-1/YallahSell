@@ -53,5 +53,7 @@ describe('custom platform mapping', () => {
   it('builds URLs and refuses non-http', () => {
     expect(feedUrl('https://a.com/', '/v1/products')).toBe('https://a.com/v1/products');
     expect(() => feedUrl('ftp://a.com', 'x')).toThrow();
+    expect(() => feedUrl('http://a.com', 'x')).toThrow(/https/);
+    expect(() => feedUrl('https://127.0.0.1', 'x')).toThrow(/Internal/);
   });
 });

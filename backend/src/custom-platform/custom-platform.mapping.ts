@@ -1,3 +1,4 @@
+import { assertPublicHttpsUrl } from '../common/net/outbound';
 /**
  * Custom Platform (082) — the pure half: our canonical product shape, the
  * admin's field mapping, and the function that renames one into the other.
@@ -149,8 +150,6 @@ export function feedUrl(baseUrl: string, path: string): string {
   const base = baseUrl.trim().replace(/\/+$/, '');
   const p = path.trim();
   const full = p === '' ? base : `${base}/${p.replace(/^\/+/, '')}`;
-  const u = new URL(full);
-  if (u.protocol !== 'https:' && u.protocol !== 'http:')
-    throw new Error('URL must start with http:// or https://');
-  return u.toString();
+  // https only, no credentials in the URL, no internal hosts (see common/net/outbound).
+  return assertPublicHttpsUrl(full).toString();
 }
