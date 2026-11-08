@@ -2,58 +2,54 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
-import { SearchSelectField } from "@/components/form/Field";
+import { Select } from "@/components/ui/Select";
+import { Field, INPUT } from "@/components/orders/ui";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
-import { fetchUsers } from "@/lib/api/admin";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import {
   deleteCustomPlatform,
   saveCustomPlatform,
-  type CpLocale,
   type CustomPlatform,
 } from "@/lib/api/customPlatform";
-import { card, input, label } from "./shared";
+import { NO_URL, card, input, label, realUrl } from "./shared";
 
-const LOCALES: Array<[CpLocale, string]> = [
-  ["en", "English"],
-  ["ar", "Arabic"],
-  ["ru", "Russian"],
-];
 
 export function PlatformForm({
   platform,
   onClose,
   onSaved,
   onDeleted,
+  defaultMerchant,
 }: {
+  /** Pre-selects the merchant of a NEW store (opened from a merchant's Manage page). */
+  defaultMerchant?: { id: string; label: string };
   platform: CustomPlatform | null;
   onClose: () => void;
   onSaved: (p: CustomPlatform) => void;
   onDeleted: () => void;
 }) {
   const [name, setName] = React.useState(platform?.name ?? "");
-  const [baseUrl, setBaseUrl] = React.useState(platform?.baseUrl ?? "");
-  const [locale, setLocale] = React.useState<CpLocale>(platform?.locale ?? "en");
+  const [baseUrl, setBaseUrl] = React.useState(realUrl(platform?.baseUrl ?? ""));
   const [headers, setHeaders] = React.useState<{ key: string; value: string; masked?: string }[]>(
     platform?.headers.map((h) => ({ key: h.key, value: "", masked: h.masked })) ?? [],
   );
   const [busy, setBusy] = React.useState(false);
-  const [marketerId, setMarketerId] = React.useState(platform?.marketerId ?? "");
-  const [marketerLabel, setMarketerLabel] = React.useState(platform?.marketerName ?? "");
-  const [merchants, setMerchants] = React.useState<Array<{ value: string; label: string }>>([]);
-  const [searching, setSearching] = React.useState(false);
+  const [marketerId, setMarketerId] = React.useState(platform?.marketerId ?? defaultMerchant?.id ?? "");
+  const [marketerLabel, setMarketerLabel] = React.useState(platform?.marketerName ?? defaultMerchant?.label ?? "");
+  const [merchants, setMerchants] = React.useState<Array<{ id: string; label: string }>>([]);
 
+  // Same server-searched merchant picker as Orders → Create.
   const findMerchants = React.useCallback((text: string): void => {
-    setSearching(true);
-    const q = new URLSearchParams({ page: "1", perPage: "30", date: "all" });
-    q.append("roleKeys", "merchant");
-    if (text.trim()) q.set("search", text.trim());
-    fetchUsers(q)
-      .then((p) => setMerchants(p.rows.map((m) => ({ value: m.id, label: m.username ?? m.email }))))
-      .catch(() => setMerchants([]))
-      .finally(() => setSearching(false));
+    fetchOrderMarketers(text)
+      .then(setMerchants)
+      .catch(() => setMerchants([]));
   }, []);
   React.useEffect(() => findMerchants(""), [findMerchants]);
+
+  // An integration belongs to ONE merchant: once it has one (or is opened from
+  // that merchant's page) the merchant is fixed. Only an unlinked store picks one.
+  const lockMerchant = Boolean(platform?.marketerId || defaultMerchant);
 
   const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
@@ -66,8 +62,8 @@ export function PlatformForm({
       const p = await saveCustomPlatform({
         id: platform?.id,
         name,
-        baseUrl,
-        locale,
+        baseUrl: baseUrl.trim() || NO_URL,
+        locale: platform?.locale ?? "en",
         marketerId,
         headers: headers.filter((h) => h.key.trim()).map(({ key, value }) => ({ key, value })),
       });
@@ -95,58 +91,43 @@ export function PlatformForm({
     <form onSubmit={submit} className={`${card} mb-4 space-y-4`}>
       <h2 className="font-semibold">{platform ? "Edit store" : "Add store"}</h2>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="sm:col-span-2 sm:max-w-sm">
-          <SearchSelectField
-            label="Merchant"
-            name="marketerId"
-            required
-            value={marketerId}
-            onChange={(v) => {
-              setMarketerId(v);
-              setMarketerLabel(merchants.find((m) => m.value === v)?.label ?? "");
-            }}
-            options={merchants}
-            onSearch={findMerchants}
-            searching={searching}
-            selectedLabel={marketerLabel}
-            placeholder="Search merchants…"
-          />
-        </div>
-        <div>
-          <label className={label} htmlFor="cp-name">
-            Store name <span className="text-danger">*</span>
-          </label>
-          <input id="cp-name" className={input} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div>
-          <label className={label} htmlFor="cp-url">
-            Base URL <span className="text-danger">*</span>
-          </label>
-          <input
-            id="cp-url"
-            className={input}
-            required
-            type="url"
-            maxLength={500}
-            placeholder="https://api.example.com"
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-          />
-        </div>
-        <div>
-          <label className={label} htmlFor="cp-locale">
-            Title / description language <span className="text-danger">*</span>
-          </label>
-          <select id="cp-locale" className={input} value={locale} onChange={(e) => setLocale(e.target.value as CpLocale)}>
-            {LOCALES.map(([k, t]) => (
-              <option key={k} value={k}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!lockMerchant && (
+          <div>
+          <Field label="Merchant" required>
+            <Select
+              placeholder="Pick a merchant"
+              onInputChange={(q, meta) => {
+                if (meta.action === "input-change") findMerchants(q);
+              }}
+              value={marketerId ? { value: marketerId, label: marketerLabel } : null}
+              onChange={(o) => {
+                setMarketerId(o?.value ?? "");
+                setMarketerLabel(o?.label ?? "");
+              }}
+              options={merchants.map((m) => ({ value: m.id, label: m.label }))}
+            />
+          </Field>
+          </div>
+        )}
+        <Field label="Store name" required>
+          <input className={INPUT} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {platform && (
+          <Field label="Base URL">
+            <input
+              className={INPUT}
+              type="url"
+              maxLength={500}
+              placeholder="https://api.example.com"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+            />
+          </Field>
+        )}
       </div>
 
+      {platform && (
+        <>
       <div>
         <div className="mb-2 flex items-center justify-between">
           <span className="text-sm font-medium">Credentials (sent as request headers)</span>
@@ -188,13 +169,18 @@ export function PlatformForm({
         </div>
       </div>
 
+        </>
+      )}
+
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" loading={busy}>
           Save
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={onClose}>
-          Cancel
-        </Button>
+        {!platform && (
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+        )}
         {platform && (
           <Button type="button" size="sm" variant="danger" className="ms-auto" onClick={remove}>
             Delete store

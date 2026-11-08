@@ -5,7 +5,7 @@ import type { NextConfig } from "next";
  * Runtime-read, unprefixed — see src/lib/api-url.ts for why the prefix matters.
  */
 const INTERNAL_GRAPHQL_URL =
-  process.env.INTERNAL_GRAPHQL_URL ?? "http://localhost:4000/graphql";
+    process.env.INTERNAL_GRAPHQL_URL ?? "http://localhost:4000/graphql";
 
 const nextConfig: NextConfig = {
   /**
@@ -15,6 +15,18 @@ const nextConfig: NextConfig = {
    * deploy and rollback.
    */
   output: "standalone",
+
+  /**
+   * DEV ONLY (ignored by `next build`/`start`): keep compiled routes alive.
+   * Default is to evict a route after 60s idle / beyond 5 buffered, so the next
+   * hard load (ctrl+click = new document) recompiles it for 1-5s while the
+   * loading skeleton sits frozen. Navigation "feels instant" afterwards only
+   * because the route is hot again.
+   */
+  onDemandEntries: {
+    maxInactiveAge: 60 * 60 * 1000,
+    pagesBufferLength: 50,
+  },
 
   /**
    * Same-origin `/graphql`.

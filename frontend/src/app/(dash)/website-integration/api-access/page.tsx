@@ -1,54 +1,42 @@
 "use client";
 
 import * as React from "react";
+import { Eye, Power, PowerOff, Settings2 } from "lucide-react";
 import { DataTable } from "@/components/table/DataTable";
-import { EditIcon, EyeIcon, Num, Pill, TrashIcon } from "@/components/table/cells";
+import { Num, Pill } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
-import { Modal } from "@/components/ui/Modal";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useRowDialog } from "@/components/table/useRowDialog";
-import { useI18n } from "@/lib/i18n";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { LogsDialog } from "@/components/api-access/dialogs";
+import { realUrl } from "@/components/custom-platform/shared";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
-import { fetchOrderMarketers, type OrderMarketerOption } from "@/lib/api/orders";
-import {
-  deleteApiKey,
-  fetchApiKeys,
-  fetchApiLogs,
-  generateApiKey,
-  regenerateApiKey,
-  setApiKeyEnabled,
-  setApiKeyLimit,
-  setApiKeyMarketplace,
-  unblockApiKey,
-  type ApiKeyRow,
-  type ApiLogRow,
-} from "@/lib/api/apiAccess";
+import { setApiKeyEnabled } from "@/lib/api/apiAccess";
+import { hubStatus, loadHub, type HubRow } from "@/lib/api/apiAccessHub";
+
+const BASE = "/website-integration/api-access";
+
+const when = (iso: string | null): string => (iso ? iso.slice(0, 16).replace("T", " ") : "never");
 
 /**
- * Website Integration → API Access. One key per merchant for the public REST
- * API. The plaintext is shown ONCE (SecretDialog) and is unrecoverable; losing
- * it means Regenerate. Server enforces everything — this page only drives it.
+ * Website Integration → API Access. ONE page for everything an outside system
+ * needs from us: the merchant's public-API key AND their Custom Platform
+ * store(s) (daily product push + order-status webhook). Each row is a merchant;
+ * Manage opens tabs holding every option of both former pages. Server rules are
+ * unchanged — this page only drives the same mutations.
  */
 export default function ApiAccessPage() {
-  const { t } = useI18n();
+  const router = useAppRouter();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const logs = useRowDialog<HubRow>();
 
-  const [genOpen, setGenOpen] = React.useState(false);
-  const [secret, setSecret] = React.useState<string | null>(null);
-  const logs = useRowDialog<ApiKeyRow>();
-  const limit = useRowDialog<ApiKeyRow>();
-  const regen = useRowDialog<ApiKeyRow>();
-  const del = useRowDialog<ApiKeyRow>();
-
-  const run = React.useCallback(
-    async (fn: () => Promise<void>, ok: string): Promise<void> => {
+  const toggle = React.useCallback(
+    async (r: HubRow): Promise<void> => {
+      if (!r.apiKey) return;
       try {
-        await fn();
-        notify.success(ok);
+        await setApiKeyEnabled(r.apiKey.id, !r.apiKey.enabled);
+        notify.success(r.apiKey.enabled ? "Key disabled" : "Key enabled");
         refresh();
       } catch (e) {
         const { message, reference } = friendlyMessage(e);
@@ -58,65 +46,64 @@ export default function ApiAccessPage() {
     [refresh],
   );
 
-  const columns: Array<Column<ApiKeyRow>> = React.useMemo(
+  const columns: Array<Column<HubRow>> = React.useMemo(
     () => [
       {
-        key: "merchant",
+        key: "name",
+        label: "Name",
         primary: true,
-        label: "Merchant",
         sortable: true,
-        render: (k) => (
-          <span className="flex flex-col">
-            <span className="font-medium">{k.merchantName}</span>
-            <span className="text-xs text-[var(--text-muted)]">#{k.merchantId}</span>
-          </span>
-        ),
-      },
-      { key: "key", label: "Key", secondary: true, render: (k) => <Num>ysk_••••{k.keyLast4}</Num> },
-      {
-        key: "state",
-        label: "Status",
-        render: (k) =>
-          k.blocked ? (
-            <Pill tone="danger">blocked</Pill>
-          ) : k.enabled ? (
-            <Pill tone="success">active</Pill>
+        render: (r) =>
+          r.stores.length ? (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{r.stores.map((s) => s.name).join(", ")}</span>
+              <span className="truncate text-xs text-[var(--text-body)]" dir="ltr">
+                {realUrl(r.stores[0].baseUrl)}
+                {r.stores.length > 1 ? ` +${r.stores.length - 1}` : ""}
+              </span>
+            </span>
           ) : (
-            <Pill tone="neutral">disabled</Pill>
+            <span className="text-xs text-[var(--text-muted)]">
+              {r.merchantName ?? "—"} · no store yet
+            </span>
           ),
       },
       {
-        key: "mkt",
-        label: "Catalogue API",
+        key: "merchantId",
+        label: "Merchant ID",
         secondary: true,
-        render: (k) => <Pill tone={k.canMarketplace ? "info" : "neutral"}>{k.canMarketplace ? "allowed" : "off"}</Pill>,
+        render: (r) => (r.merchantId ? <Num>#{r.merchantId}</Num> : <Pill tone="warning">Not linked</Pill>),
       },
+      { key: "merchant", label: "Merchant", render: (r) => <span className="text-sm">{r.merchantName ?? "—"}</span> },
       {
-        key: "hourlyLimit",
-        label: "This hour",
-        sortable: true,
-        align: "end",
-        secondary: true,
-        
-        render: (k) => (
-          <Num>
-            {k.usedThisHour} / {k.hourlyLimit}
-          </Num>
-        ),
+        key: "status",
+        label: "Status",
+        render: (r) => {
+          const s = hubStatus(r);
+          return s === "blocked" ? (
+            <Pill tone="danger">blocked</Pill>
+          ) : s === "active" ? (
+            <Pill tone="success">active</Pill>
+          ) : s === "disabled" ? (
+            <Pill tone="neutral">disabled</Pill>
+          ) : (
+            <Pill tone="warning">no key</Pill>
+          );
+        },
       },
       {
         key: "lastUsedAt",
         label: "Last used",
         secondary: true,
         sortable: true,
-        render: (k) => <span className="text-xs">{k.lastUsedAt ? k.lastUsedAt.slice(0, 16).replace("T", " ") : "never"}</span>,
+        render: (r) => <span className="text-xs">{when(r.lastUsedAt)}</span>,
       },
       {
         key: "createdAt",
         label: "Created",
         secondary: true,
         sortable: true,
-        render: (k) => <span className="text-xs">{k.createdAt.slice(0, 10)}</span>,
+        render: (r) => <span className="text-xs">{r.createdAt.slice(0, 10)}</span>,
       },
     ],
     [],
@@ -124,285 +111,79 @@ export default function ApiAccessPage() {
 
   const filters: FilterDef[] = React.useMemo(
     () => [
-      { key: "search", label: t("table.filters"), kind: "search", placeholder: "merchant, id, key tail…" },
-      { key: "enabled", label: "Enabled", kind: "bool" },
-      { key: "marketplace", label: "Catalogue API", kind: "bool" },
+      { key: "search", label: "Search", kind: "search", placeholder: "store, merchant, id, URL, key tail…" },
+      {
+        key: "status",
+        label: "Status",
+        kind: "select",
+        options: [
+          { value: "active", label: "Active" },
+          { value: "disabled", label: "Disabled" },
+          { value: "blocked", label: "Blocked" },
+          { value: "nokey", label: "No key" },
+        ],
+      },
+      {
+        key: "store",
+        label: "Custom platform store",
+        kind: "select",
+        options: [
+          { value: "1", label: "Has store" },
+          { value: "0", label: "No store" },
+        ],
+      },
     ],
-    [t],
+    [],
   );
 
   return (
     <>
-      <DataTable<ApiKeyRow>
+      <DataTable<HubRow>
         title="API Access"
         columns={columns}
         filters={filters}
-        rowKey={(k) => k.id}
-        load={fetchApiKeys}
+        rowKey={(r) => r.key}
+        load={loadHub}
         showDate={false}
         refreshKey={refreshKey}
         headerActions={[
-          { key: "gen", label: "Generate key", permission: "api-access.manage", onSelect: () => setGenOpen(true) },
+          { key: "store", label: "Add", href: `${BASE}/new`, variant: "primary", permission: "custom-platform.access" },
         ]}
         rowActions={[
-          { key: "logs", label: "Logs", icon: <EyeIcon />, tone: "primary", onSelect: logs.show, permission: "api-access.manage" },
           {
-            key: "toggle",
-            label: "Enable / Disable",
-            icon: <EditIcon />,
-            tone: "secondary",
-            menu: true,
-            onSelect: (k) =>
-              void run(() => setApiKeyEnabled(k.id, !k.enabled), k.enabled ? "Key disabled" : "Key enabled"),
-            permission: "api-access.manage",
-          },
-          {
-            key: "mkt",
-            label: "Toggle catalogue API",
-            icon: <EditIcon />,
-            tone: "info",
-            menu: true,
-            onSelect: (k) =>
-              void run(() => setApiKeyMarketplace(k.id, !k.canMarketplace), "Catalogue access updated"),
-            permission: "api-access.manage",
-          },
-          { key: "limit", label: "Set call limit", icon: <EditIcon />, tone: "info", menu: true, onSelect: limit.show, permission: "api-access.manage" },
-          {
-            key: "unblock",
-            label: "Unblock / reset usage",
-            icon: <EditIcon />,
+            key: "logs",
+            label: "Logs",
+            icon: <Eye className="h-4 w-4" />,
             tone: "success",
-            menu: true,
-            onSelect: (k) => void run(() => unblockApiKey(k.id), "Usage reset"),
-            permission: "api-access.manage",
+            onSelect: logs.show,
+            disabled: (r) => !r.apiKey,
           },
-          { key: "regen", label: "Regenerate", icon: <EditIcon />, tone: "warning", menu: true, onSelect: regen.show, permission: "api-access.manage" },
-          { key: "del", label: "Delete", icon: <TrashIcon />, tone: "danger", onSelect: del.show, permission: "api-access.manage" },
+          {
+            key: "manage",
+            label: "Manage",
+            icon: <Settings2 className="h-4 w-4" />,
+            tone: "primary",
+            onSelect: (r) => router.push(`${BASE}/${r.key}`),
+          },
+          {
+            key: "disable",
+            label: "Disable",
+            icon: <PowerOff className="h-4 w-4" />,
+            tone: "danger",
+            onSelect: (r) => void toggle(r),
+            hidden: (r) => !r.apiKey || !r.apiKey.enabled,
+          },
+          {
+            key: "enable",
+            label: "Enable",
+            icon: <Power className="h-4 w-4" />,
+            tone: "warning",
+            onSelect: (r) => void toggle(r),
+            hidden: (r) => !r.apiKey || r.apiKey.enabled,
+          },
         ]}
       />
-
-      <GenerateDialog
-        open={genOpen}
-        onClose={() => setGenOpen(false)}
-        onCreated={(key) => {
-          setGenOpen(false);
-          setSecret(key);
-          refresh();
-        }}
-      />
-      <SecretDialog secret={secret} onClose={() => setSecret(null)} />
-      <LimitDialog row={limit.open ? limit.row : null} onClose={limit.close} onSaved={refresh} />
-      <LogsDialog row={logs.open ? logs.row : null} onClose={logs.close} />
-
-      <ConfirmDialog
-        open={regen.open}
-        onClose={regen.close}
-        t={t}
-        tone="default"
-        title="Regenerate key"
-        body={`The current key of ${regen.row?.merchantName ?? ""} stops working. The new key is shown once.`}
-        confirmLabel="Regenerate"
-        onConfirm={async () => {
-          if (regen.row) setSecret(await regenerateApiKey(regen.row.id));
-          refresh();
-        }}
-      />
-      <ConfirmDialog
-        open={del.open}
-        onClose={del.close}
-        t={t}
-        title="Delete key"
-        body={`${del.row?.merchantName ?? ""} loses API access immediately. Their log history is kept.`}
-        confirmLabel="Delete"
-        onConfirm={async () => {
-          if (del.row) await deleteApiKey(del.row.id);
-          refresh();
-        }}
-      />
+      <LogsDialog row={logs.open ? (logs.row?.apiKey ?? null) : null} onClose={logs.close} />
     </>
-  );
-}
-
-function GenerateDialog({
-  open,
-  onClose,
-  onCreated,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onCreated: (key: string) => void;
-}) {
-  const [q, setQ] = React.useState("");
-  const [opts, setOpts] = React.useState<OrderMarketerOption[]>([]);
-  const [busy, setBusy] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const h = setTimeout(() => {
-      fetchOrderMarketers(q, 10).then(setOpts).catch(() => setOpts([]));
-    }, 250);
-    return () => clearTimeout(h);
-  }, [q, open]);
-
-  const pick = async (m: OrderMarketerOption): Promise<void> => {
-    setBusy(true);
-    try {
-      onCreated(await generateApiKey(m.id));
-    } catch (e) {
-      const { message, reference } = friendlyMessage(e);
-      notify.error(message, { reference: reference ?? undefined });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal open={open} onClose={onClose} busy={busy} title="Generate key" description="One key per merchant. Pick the merchant.">
-      <Input label="Merchant" value={q} onChange={(e) => setQ(e.target.value)} placeholder="name, username or id" />
-      <ul className="mt-3 max-h-64 divide-y divide-[var(--border)] overflow-y-auto rounded border border-[var(--border)]">
-        {opts.map((m) => (
-          <li key={m.id}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void pick(m)}
-              className="w-full px-3 py-2 text-start text-sm hover:bg-[var(--surface-muted)]"
-            >
-              {m.label}
-            </button>
-          </li>
-        ))}
-        {opts.length === 0 && <li className="px-3 py-2 text-sm text-[var(--text-muted)]">No merchants</li>}
-      </ul>
-    </Modal>
-  );
-}
-
-function SecretDialog({ secret, onClose }: { secret: string | null; onClose: () => void }) {
-  return (
-    <Modal
-      open={secret !== null}
-      onClose={onClose}
-      title="Copy the key now"
-      description="This is the only time it is shown. It cannot be recovered — if lost, regenerate."
-      footer={<Button onClick={onClose}>Done</Button>}
-    >
-      <code className="block break-all rounded bg-[var(--surface-muted)] p-3 text-sm select-all">{secret}</code>
-      <div className="mt-3">
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (secret) void navigator.clipboard.writeText(secret).then(() => notify.success("Copied"));
-          }}
-        >
-          Copy
-        </Button>
-      </div>
-    </Modal>
-  );
-}
-
-function LimitDialog({ row, onClose, onSaved }: { row: ApiKeyRow | null; onClose: () => void; onSaved: () => void }) {
-  const [v, setV] = React.useState("20");
-  const [busy, setBusy] = React.useState(false);
-  React.useEffect(() => {
-    if (row) setV(String(row.hourlyLimit));
-  }, [row]);
-  const n = Number(v);
-  const valid = Number.isInteger(n) && n >= 1 && n <= 100000;
-  return (
-    <Modal
-      open={row !== null}
-      onClose={onClose}
-      busy={busy}
-      title="Calls per hour"
-      description={row?.merchantName}
-      footer={
-        <Button
-          disabled={!valid || busy}
-          onClick={async () => {
-            if (!row) return;
-            setBusy(true);
-            try {
-              await setApiKeyLimit(row.id, n);
-              notify.success("Limit saved");
-              onSaved();
-              onClose();
-            } catch (e) {
-              const { message, reference } = friendlyMessage(e);
-              notify.error(message, { reference: reference ?? undefined });
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          Save
-        </Button>
-      }
-    >
-      <Input label="Calls per hour *" type="number" min={1} max={100000} value={v} onChange={(e) => setV(e.target.value)} error={valid ? undefined : "1 – 100000"} />
-    </Modal>
-  );
-}
-
-function LogsDialog({ row, onClose }: { row: ApiKeyRow | null; onClose: () => void }) {
-  const [page, setPage] = React.useState(1);
-  const [data, setData] = React.useState<{ rows: ApiLogRow[]; total: number; pages: number } | null>(null);
-  React.useEffect(() => setPage(1), [row]);
-  React.useEffect(() => {
-    if (!row) return;
-    setData(null);
-    fetchApiLogs(row.id, page)
-      .then((r) => setData({ rows: r.rows, total: r.pageInfo.total, pages: r.pageInfo.totalPages }))
-      .catch(() => setData({ rows: [], total: 0, pages: 1 }));
-  }, [row, page]);
-  return (
-    <Modal
-      open={row !== null}
-      onClose={onClose}
-      size="xl"
-      title="Call logs"
-      description={row ? `${row.merchantName} · ysk_••••${row.keyLast4}` : undefined}
-      loading={row !== null && data === null}
-    >
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-start text-xs text-[var(--text-muted)]">
-            <tr>
-              <th className="p-2 text-start">When</th>
-              <th className="p-2 text-start">Endpoint</th>
-              <th className="p-2 text-start">Status</th>
-              <th className="p-2 text-start">ms</th>
-              <th className="p-2 text-start">IP</th>
-              <th className="p-2 text-start">Query</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data?.rows.map((l) => (
-              <tr key={l.id} className="border-t border-[var(--border)]">
-                <td className="p-2 whitespace-nowrap">{l.createdAt.slice(0, 19).replace("T", " ")}</td>
-                <td className="p-2">{l.endpoint}</td>
-                <td className="p-2">
-                  <Pill tone={l.status < 400 ? "success" : l.status < 500 ? "warning" : "danger"}>{l.status}</Pill>
-                </td>
-                <td className="p-2">{l.latencyMs}</td>
-                <td className="p-2">{l.ip}</td>
-                <td className="max-w-[18rem] truncate p-2 text-xs" title={l.query ?? ""}>{l.query ?? "—"}</td>
-              </tr>
-            ))}
-            {data && data.rows.length === 0 && (
-              <tr><td colSpan={6} className="p-4 text-center text-[var(--text-muted)]">No calls yet</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {data && data.pages > 1 && (
-        <div className="mt-3 flex items-center justify-between text-sm">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</Button>
-          <span>{page} / {data.pages} · {data.total}</span>
-          <Button variant="outline" size="sm" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-        </div>
-      )}
-    </Modal>
   );
 }

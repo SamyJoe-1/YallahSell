@@ -412,14 +412,7 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "qs-integration.access",
           },
           {
-            // 082 — push all drop-shipping products to an outside API daily.
-            key: "website-integration-custom-platform",
-            labelKey: "nav.customPlatform",
-            href: "/website-integration/custom-platform",
-            permission: "custom-platform.access",
-          },
-          {
-            // 096 — per-merchant API keys for the public REST API.
+            // 096 + 082 — public-API keys AND Custom Platform stores, merged.
             key: "website-integration-api-access",
             labelKey: "nav.apiAccess",
             href: "/website-integration/api-access",

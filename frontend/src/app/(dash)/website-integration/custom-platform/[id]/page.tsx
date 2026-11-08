@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+/** Merged into API Access — open the store's Manage page. */
+export default async function Page({ params }: { params: Promise<{ id: string }> }): Promise<never> {
   const { id } = await params;
-  redirect(`/website-integration/custom-platform/${id}/products`);
+  redirect(`/website-integration/api-access/s${encodeURIComponent(id)}`);
 }
