@@ -52,7 +52,7 @@ export const ORDER_CARD_GROUPS: OrderCardGroup[] = [
     tone: "info",
   },
   { key: "no_answer", labelKey: "status.no_answer", statuses: ["no_answer"], tone: "warning" },
-  { key: "duplicated", labelKey: "status.duplicated", statuses: ["duplicated"], tone: "neutral" },
+  { key: "confirmed", labelKey: "status.confirmed", statuses: ["confirmed"], tone: "success" },
   { key: "cancelled", labelKey: "status.cancelled", statuses: ["cancelled"], tone: "danger" },
   { key: "wfd_dip", labelKey: "orders.card.shipping", statuses: ["wfd", "dip"], tone: "info" },
   { key: "delivered", labelKey: "status.delivered", statuses: ["delivered"], tone: "success" },
@@ -150,10 +150,10 @@ const CARD_ICON: Record<string, React.ReactNode> = {
       <path d="m16 4 5 5m0-5-5 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>
   ),
-  duplicated: (
+  confirmed: (
     <svg {...ICON_ATTRS}>
-      <rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M5 15H4V4h11v1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.7" />
+      <path d="m8.5 12 2.5 2.5 4.5-5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
   cancelled: (
@@ -260,7 +260,7 @@ function Card({
 }
 
 const MOBILE_COLUMNS: string[][] = [
-  ["all", "pending", "no_answer", "duplicated"],
+  ["all", "pending", "no_answer", "confirmed"],
   ["cancelled", "wfd_dip", "delivered", "returned"],
 ];
 
