@@ -94,9 +94,15 @@ function buildSkusSchema(
               (s) => !s.ownerSellerId && s.saleType !== "wholesale" && types.isDropshipping,
             );
             if (canPrice && platformRows.length > 0) {
-              if (!o.defaultTraderPrice) return `Price is required for ${where}`;
-              if (!/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)) {
-                return `Price for ${where} must be a number with at most 2 decimals`;
+              // Every drop-shipping variant is priced on its OWN row; the
+              // market price is only the default new rows start from.
+              for (const r of platformRows) {
+                const price = r.traderPrice ?? o.defaultTraderPrice;
+                const label = r.varietyKey ? `${where} (${r.varietyKey})` : where;
+                if (!price) return `Price is required for ${label}`;
+                if (!/^\d+(\.\d{1,2})?$/.test(price)) {
+                  return `Price for ${label} must be a number with at most 2 decimals`;
+                }
               }
             }
             if (o.skus.filter((s) => isLiveSku(s, types)).length === 0) {
@@ -339,7 +345,7 @@ export function SkusPage({ productId }: { productId: number }) {
   const patchSku = (
     countryId: number,
     varietyKey: string,
-    next: { code?: string; stock?: number },
+    next: { code?: string; stock?: number; traderPrice?: string },
   ): void => {
     setOffers((prev) =>
       prev.map((o) =>

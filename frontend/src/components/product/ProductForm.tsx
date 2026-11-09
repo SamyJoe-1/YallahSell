@@ -222,9 +222,15 @@ function buildProductSchema(
               (s) => !s.ownerSellerId && s.saleType !== "wholesale",
             );
             if (platformRows.length > 0) {
-              if (!o.defaultTraderPrice) return `Price is required for ${where}`;
-              if (!/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)) {
-                return `Price for ${where} must be a number with at most 2 decimals`;
+              // Every drop-shipping variant is priced on its OWN row; the
+              // market price is only the default new rows start from.
+              for (const r of platformRows) {
+                const price = r.traderPrice ?? o.defaultTraderPrice;
+                const label = r.varietyKey ? `${where} (${r.varietyKey})` : where;
+                if (!price) return `Price is required for ${label}`;
+                if (!/^\d+(\.\d{1,2})?$/.test(price)) {
+                  return `Price for ${label} must be a number with at most 2 decimals`;
+                }
               }
             }
             if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
@@ -593,7 +599,7 @@ export function ProductForm({ productId }: { productId?: number }) {
   const patchSku = (
     countryId: number,
     varietyKey: string,
-    next: { code?: string; stock?: number },
+    next: { code?: string; stock?: number; traderPrice?: string },
   ): void => {
     setOffers((prev) =>
       prev.map((o) =>
@@ -1801,8 +1807,16 @@ function MarketSummary({
         // Drop-shipping template when the market has drop-shipping rows;
         // otherwise Services: stock = SUM of its rows, price = the FIRST row's.
         const hasDs = own.some((s) => s.saleType !== "wholesale") || svc.length === 0;
+        // Drop-shipping variants are priced individually, so the market's
+        // price is the CHEAPEST of its rows (what the storefront shows as
+        // "from"), falling back to the market default when none is priced.
+        const dsPrices = own
+          .filter((s) => s.saleType !== "wholesale")
+          .map((s) => s.traderPrice ?? o.defaultTraderPrice)
+          .filter((v): v is string => Boolean(v) && Number.isFinite(Number(v)))
+          .sort((a, b) => Number(a) - Number(b));
         const minPrice = hasDs
-          ? (o.defaultTraderPrice ?? null)
+          ? (dsPrices[0] ?? o.defaultTraderPrice ?? null)
           : (svc.find((s) => s.traderPrice)?.traderPrice ?? null);
         const units = hasDs ? (o.baseStock ?? 0) : svc.reduce((n, s) => n + s.stock, 0);
         return (

@@ -93,7 +93,7 @@ export function OfferEditor({
   onPatchSku?: (
     countryId: number,
     varietyKey: string,
-    next: { code?: string; stock?: number },
+    next: { code?: string; stock?: number; traderPrice?: string },
   ) => void;
   /**
    * Delete ONE SKU row — one variant of one owner. A saved row is archived
@@ -198,7 +198,7 @@ export function OfferEditor({
       offers.map((o, j) => {
         if (j !== i) return o;
         const merged = { ...o, ...next };
-        return { ...merged, skus: reconcileSkus(merged, keys, isDropshipping, groups, titleEn, { startAtZero: newRowsStartAtZero, newKeys: [] }) };
+        return { ...merged, skus: reconcileSkus(merged, keys, isDropshipping, groups, titleEn, { startAtZero: newRowsStartAtZero, newKeys: [], resetPrices: "defaultTraderPrice" in next }) };
       }),
     );
 
@@ -373,6 +373,9 @@ export function OfferEditor({
                 // A market whose every platform SKU was deleted keeps its
                 // country / shipping / price row — no SKU, no stock.
                 const bare = hasVariants && row === null;
+                // A variant row carries its OWN price; the discount popover
+                // (first row only) still sets the market price for all.
+                const perVariant = hasVariants && row !== null;
                 return (
                   <div
                     key={`${offer.countryId}-${row?.varietyKey ?? "flat"}`}
@@ -457,17 +460,23 @@ export function OfferEditor({
                           type="number"
                           min={0}
                           step="0.01"
-                          value={offer.basePrice ?? ""}
+                          value={perVariant ? (row!.traderPrice ?? "") : (offer.basePrice ?? "")}
                           disabled={disabled || pricesReadOnly}
                           placeholder="0.00"
-                          onChange={(e) => patch(i, repriced(offer, { base: e.target.value }))}
+                          onChange={(e) =>
+                            perVariant
+                              ? onPatchSku?.(offer.countryId, row!.varietyKey, { traderPrice: e.target.value })
+                              : patch(i, repriced(offer, { base: e.target.value }))
+                          }
                         />
-                        <DiscountButton
-                          inInput
-                          active={Boolean(offer.discountPct) || discountOpenFor === rowId}
-                          disabled={disabled || pricesReadOnly || !offer.basePrice}
-                          onClick={() => setDiscountOpenFor(discountOpenFor === rowId ? null : rowId)}
-                        />
+                        {(!perVariant || first) && (
+                          <DiscountButton
+                            inInput
+                            active={Boolean(offer.discountPct) || discountOpenFor === rowId}
+                            disabled={disabled || pricesReadOnly || !offer.basePrice}
+                            onClick={() => setDiscountOpenFor(discountOpenFor === rowId ? null : rowId)}
+                          />
+                        )}
                         {discountOpenFor === rowId && (
                           <DiscountPopover anchorId={`price-wrap-${rowId}`} onClose={() => setDiscountOpenFor(null)}>
                             <Cell label="Discount %">
@@ -484,7 +493,7 @@ export function OfferEditor({
                                 onChange={(e) => patch(i, repriced(offer, { pct: e.target.value }))}
                               />
                             </Cell>
-                            <Cell label={`Final price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
+                            <Cell label={`Final price${perVariant ? " — all variants" : ""} (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                               <input
                                 className={fieldClass}
                                 type="number"
@@ -1176,6 +1185,11 @@ export interface ReconcileOpts {
   newKeys?: string[] | "all";
   /** Drop-shipping was just switched ON: rebuild the platform rows even though none exist. */
   forceDropshipping?: boolean;
+  /**
+   * The market's price was just edited: stamp it on EVERY drop-shipping row,
+   * discarding per-variant prices. Absent = each existing row keeps its own.
+   */
+  resetPrices?: boolean;
 }
 
 /**
@@ -1285,7 +1299,11 @@ export function reconcileSkus(
       id: existing?.id,
       varietyKey: key,
       code,
-      traderPrice: offer.defaultTraderPrice,
+      // A variant's OWN price survives every unrelated edit; only editing the
+      // market price (`resetPrices`) or a brand-new row takes the market's.
+      traderPrice: opts.resetPrices
+        ? offer.defaultTraderPrice
+        : (existing?.traderPrice ?? offer.defaultTraderPrice),
       // Carried over, never rederived — this is a manual per-row pick (the
       // trader select in OfferEditor / ScenarioRow), and every OTHER field
       // change on the offer runs through this function. Dropping it here

@@ -54,6 +54,33 @@ const base = offer([
 const g3 = group(["black"], ["blue"], ["white"]);
 const k3 = combinations(g3);
 
+test("a variant's own price survives an unrelated edit", () => {
+  const priced = offer([
+    { ...row("color:black", "dropshipping"), traderPrice: "10.00" },
+    { ...row("color:blue", "dropshipping"), traderPrice: "25.50" },
+  ]);
+  const g = group(["black"], ["blue"]);
+  const out = reconcileSkus(priced, combinations(g), true, g, "T", { newKeys: [] });
+  assert.deepEqual(out.map((s) => s.traderPrice), ["10.00", "25.50"]);
+});
+
+test("editing the market price (resetPrices) restamps every variant", () => {
+  const priced = offer([
+    { ...row("color:black", "dropshipping"), traderPrice: "10.00" },
+    { ...row("color:blue", "dropshipping"), traderPrice: "25.50" },
+  ]);
+  const g = group(["black"], ["blue"]);
+  const out = reconcileSkus({ ...priced, defaultTraderPrice: "12.00" }, combinations(g), true, g, "T", { newKeys: [], resetPrices: true });
+  assert.deepEqual(out.map((s) => s.traderPrice), ["12.00", "12.00"]);
+});
+
+test("a brand-new variant starts at the market price", () => {
+  const priced = offer([{ ...row("color:black", "dropshipping"), traderPrice: "10.00" }]);
+  const g = group(["black"], ["blue"]);
+  const out = reconcileSkus(priced, combinations(g), true, g, "T", { newKeys: ["color:blue"] });
+  assert.equal(out.find((s) => s.varietyKey === "color:blue")?.traderPrice, "10");
+});
+
 test("an ordinary edit keeps every owner's own set — nobody gets forced rows", () => {
   const out = reconcileSkus(base, k3, true, g3, "T", { newKeys: [] });
   assert.deepEqual(view(out), view(base.skus));
