@@ -736,7 +736,12 @@ export interface StoreStats {
 export interface StoreCategory {
   id: number;
   slug: string;
+  /** What shoppers see: the seller's own name if set, else the original. */
   name: string;
+  /** 105 — the catalogue name ("reset" returns to it). */
+  originalName?: string;
+  /** 105 — the seller's own name for this store only; null = none. */
+  customName?: string | null;
   image?: string | null;
   count: number;
   /** 085 — shown on the store. */
@@ -812,7 +817,7 @@ export interface StoreLayout {
 const STORE_FIELDS = `
   slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
   active trusted exists publicUrl landingMode allowedCountries
-  categories { id slug name image count visible }
+  categories { id slug name originalName customName image count visible }
   pixels { platform id label }
   stats {
     views30d leads30d orders30d openLeads livePages pendingPages
@@ -930,7 +935,7 @@ export async function setStorePages(
 
 /** 085 — one-click show/hide + order of categories on the store. */
 export async function setStoreCategories(
-  categories: { id: number; visible: boolean }[],
+  categories: { id: number; visible: boolean; name?: string | null }[],
   merchantId?: string,
 ): Promise<void> {
   await gql<{ setStoreCategories: boolean }>(

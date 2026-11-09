@@ -22,7 +22,10 @@ export function CategoriesTab({ s, merchantId }: { s: StoreSettings; merchantId?
     const prev = rows;
     setRows(next);
     try {
-      await setStoreCategories(next.map((c) => ({ id: c.id, visible: c.visible })), merchantId);
+      await setStoreCategories(
+        next.map((c) => ({ id: c.id, visible: c.visible, name: c.customName ?? null })),
+        merchantId,
+      );
     } catch (e) {
       setRows(prev);
       notify.error(friendlyMessage(e).message);
@@ -60,9 +63,36 @@ export function CategoriesTab({ s, merchantId }: { s: StoreSettings; merchantId?
                 </span>
               )}
               <span className={`min-w-0 flex-1 ${c.visible ? "" : "opacity-50"}`}>
-                <span className="block truncate text-sm font-medium">{c.name}</span>
-                <span className="text-xs text-[var(--text-muted)]">
-                  {t("hub.cats.count").replace("{n}", String(c.count))}
+                <input
+                  key={`${c.id}:${c.customName ?? ""}`}
+                  defaultValue={c.customName ?? c.originalName ?? c.name}
+                  maxLength={60}
+                  aria-label={t("hub.cats.rename")}
+                  title={t("hub.cats.rename")}
+                  className="block w-full truncate rounded border border-transparent bg-transparent px-1 text-sm font-medium hover:border-[var(--border)] focus:border-[var(--border)] focus:outline-none"
+                  onBlur={(e) => {
+                    const v = e.target.value.replace(/\s+/g, " ").trim();
+                    const original = c.originalName ?? c.name;
+                    const next = v && v !== original ? v : null;
+                    if (next === (c.customName ?? null)) {
+                      e.target.value = c.customName ?? original;
+                      return;
+                    }
+                    void persist(
+                      rows.map((r) =>
+                        r.id === c.id ? { ...r, customName: next, name: next ?? original } : r,
+                      ),
+                    );
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  }}
+                />
+                <span className="block truncate px-1 text-xs text-[var(--text-muted)]">
+                  {c.customName
+                    ? t("hub.cats.original").replace("{name}", c.originalName ?? "")
+                    : t("hub.cats.count").replace("{n}", String(c.count))}
+                  {c.customName ? ` · ${t("hub.cats.count").replace("{n}", String(c.count))}` : ""}
                 </span>
               </span>
               <Switch

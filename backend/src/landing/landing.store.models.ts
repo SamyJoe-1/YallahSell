@@ -98,7 +98,12 @@ export class StoreOfferModel {
 export class StoreCategoryModel {
   @Field(() => Int) id!: number;
   @Field() slug!: string;
+  /** The name shoppers see: the seller's own if set, else the original. */
   @Field() name!: string;
+  /** 105 — the catalogue's name (what "reset" returns to). */
+  @Field() originalName!: string;
+  /** 105 — the seller's own name, null when he has not set one. */
+  @Field(() => String, { nullable: true }) customName?: string | null;
   @Field(() => String, { nullable: true }) image?: string | null;
   @Field(() => Int) count!: number;
   /** 085 — shown on the store. Always true in the public payload. */
@@ -568,6 +573,8 @@ export class StorePagesInput {
 export class StoreCategoryPrefInput {
   @Field(() => Int) @IsInt() @Min(1) id!: number;
   @Field() @IsBoolean() visible!: boolean;
+  /** 105 — this store's own display name; empty/null = the original. */
+  @Field(() => String, { nullable: true }) @IsOptional() @IsString() @MaxLength(60) name?: string | null;
 }
 
 @InputType('StoreCategoriesInput')

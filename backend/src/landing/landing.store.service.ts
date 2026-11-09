@@ -322,25 +322,47 @@ export class LandingStoreService {
           select: { id: true, slug: true, nameAr: true, nameEn: true, image: true },
         })
       : [];
-    const categories: StoreCategoryModel[] = cats.map((c) => ({
-      id: c.id,
-      slug: c.slug,
-      name: (locale === 'ar' ? c.nameAr : c.nameEn) || c.nameEn || c.nameAr,
-      image: absoluteMediaUrl(c.image) ?? null,
-      count: counts.get(c.id) ?? 0,
-      visible: true,
-    }));
+    const categories: StoreCategoryModel[] = cats.map((c) => {
+      const original = (locale === 'ar' ? c.nameAr : c.nameEn) || c.nameEn || c.nameAr;
+      return {
+        id: c.id,
+        slug: c.slug,
+        name: original,
+        originalName: original,
+        customName: null,
+        image: absoluteMediaUrl(c.image) ?? null,
+        count: counts.get(c.id) ?? 0,
+        visible: true,
+      };
+    });
 
     // 085 — the seller's order and visibility over them. Categories he never
     // ordered (a new product brought a new one) go last, visible.
+    // 105 — plus HIS OWN display name per category. Stored only in this
+    // store's `category_prefs`; the catalogue `categories` row (and every other
+    // store) keeps the original. Cleared name = back to the original.
     const prefs = Array.isArray(prefsRaw)
-      ? (prefsRaw as Array<{ id?: unknown; visible?: unknown }>).filter((p) => typeof p?.id === 'number')
+      ? (prefsRaw as Array<{ id?: unknown; visible?: unknown; name?: unknown }>).filter(
+          (p) => typeof p?.id === 'number',
+        )
       : [];
     if (prefs.length) {
       const rank = new Map(prefs.map((p, i) => [p.id as number, i]));
       const hidden = new Set(prefs.filter((p) => p.visible === false).map((p) => p.id as number));
+      const custom = new Map(
+        prefs
+          .filter((p) => typeof p.name === 'string' && p.name.trim())
+          .map((p) => [p.id as number, (p.name as string).trim()]),
+      );
       categories.sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6));
-      for (const c of categories) c.visible = !hidden.has(c.id);
+      for (const c of categories) {
+        c.visible = !hidden.has(c.id);
+        const own = custom.get(c.id);
+        if (own) {
+          c.customName = own;
+          c.name = own;
+        }
+      }
     }
 
     return { products, categories };
@@ -933,7 +955,10 @@ export class LandingStoreService {
     const res = await this.db.merchantStore.updateMany({
       where: { merchantId: owner },
       data: {
-        categoryPrefs: input.categories.map((c) => ({ id: c.id, visible: c.visible })) as Prisma.InputJsonValue,
+        categoryPrefs: input.categories.map((c) => {
+          const name = c.name?.replace(/\s+/g, ' ').trim();
+          return name ? { id: c.id, visible: c.visible, name } : { id: c.id, visible: c.visible };
+        }) as Prisma.InputJsonValue,
       },
     });
     if (!res.count) throw AppException.validation('Set up your store first.');
