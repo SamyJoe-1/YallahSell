@@ -48,7 +48,7 @@ const nextConfig: NextConfig = {
        * ad pixels (Meta/TikTok/Snap/...) inject their own scripts by design.
        */
       {
-        source: "/((?!s/preview).*)",
+        source: "/((?!s/preview|lp/preview).*)",
         headers: [
           { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
           { key: "X-Content-Type-Options", value: "nosniff" },
@@ -61,6 +61,24 @@ const nextConfig: NextConfig = {
        * 088 — only the dashboard may frame the store editor's live preview
        * (the page itself also ignores messages from anyone else).
        */
+      {
+        source: "/lp/preview",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors 'self' ${storePreviewOrigins().join(" ")}`,
+          },
+        ],
+      },
+      {
+        source: "/s/preview/product",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors 'self' ${storePreviewOrigins().join(" ")}`,
+          },
+        ],
+      },
       {
         source: "/s/preview",
         headers: [

@@ -30,7 +30,7 @@
 import { sanitizeDescription } from '../admin/admin.product.service';
 
 export type LandingLocaleValue = 'ar' | 'en';
-export type LandingTemplateValue = 'card' | 'flyer' | 'editorial';
+export type LandingTemplateValue = 'card' | 'flyer' | 'editorial' | 'minimal';
 
 /**
  * The icon vocabulary the storefront's `icons.tsx` actually renders. A value

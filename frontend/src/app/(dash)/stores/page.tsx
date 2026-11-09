@@ -1,17 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { Check, ExternalLink, Power, Receipt, Store as StoreIcon } from "lucide-react";
+import { Check, ExternalLink, Power, Receipt, ShieldAlert, Store as StoreIcon } from "lucide-react";
 import { DataTable } from "@/components/table/DataTable";
 import { DateCell, Num, Pill } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
+import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
-import { fetchStores, setStoreActive, type StoreRow } from "@/lib/api/landing";
+import { fetchStores, setStoreActive, setStoreTrusted, type StoreRow } from "@/lib/api/landing";
 import { PlanDialog } from "@/components/store-hub/SubscriptionTab";
 import { StoreSafetyPanel } from "@/components/store-hub/StoreSafetyPanel";
 
@@ -27,6 +28,7 @@ export default function StoresPage() {
   const toggle = useRowDialog<StoreRow>();
   const plan = useRowDialog<StoreRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
+  const [safetyOpen, setSafetyOpen] = React.useState(false);
 
   const columns: Array<Column<StoreRow>> = React.useMemo(
     () => [
@@ -87,13 +89,6 @@ export default function StoresPage() {
           ),
       },
       {
-        // 103 — open public abuse reports; triaged in the panel below.
-        key: "reports",
-        label: t("hub.report.col"),
-        secondary: true,
-        render: (r) => (r.openReports ? <Pill tone="danger">{r.openReports}</Pill> : <Num>0</Num>),
-      },
-      {
         key: "created",
         label: t("col.created"),
         secondary: true,
@@ -137,37 +132,20 @@ export default function StoresPage() {
             variant: "primary",
             permission: "landing-pages.manage",
           },
+          {
+            key: "safety",
+            label: t("hub.abuse.title"),
+            icon: <ShieldAlert className="h-4 w-4" />,
+            variant: "outline",
+            onSelect: () => setSafetyOpen(true),
+          },
         ]}
         rowActions={[
           {
-            key: "open",
-            label: t("act.edit"),
-            icon: <StoreIcon className="h-4 w-4" />,
-            tone: "primary",
-            onSelect: (r) => router.push(`/stores/${r.merchantId}`),
-          },
-          {
-            key: "view",
-            label: t("act.view"),
-            icon: <ExternalLink className="h-4 w-4" />,
-            tone: "success",
-            hidden: (r) => !r.publicUrl,
-            onSelect: (r) => window.open(r.publicUrl!, "_blank", "noopener,noreferrer"),
-          },
-          {
-            key: "subscription",
-            label: t("hub.tab.subscription"),
-            icon: <Receipt className="h-4 w-4" />,
-            tone: "primary",
-            onSelect: plan.show,
-            permission: "landing-pages.review",
-          },
-          {
-            // In review → one click to approve (puts it on the web).
             key: "approve",
             label: t("act.approve"),
             icon: <Check className="h-4 w-4" />,
-            tone: "warning",
+            tone: "success",
             hidden: (r) => r.active,
             onSelect: async (r) => {
               try {
@@ -181,7 +159,86 @@ export default function StoresPage() {
             permission: "landing-pages.review",
           },
           {
-            // Approved → disable, confirmed: it takes a live store off the web.
+            key: "open",
+            label: t("act.edit"),
+            icon: <StoreIcon className="h-4 w-4" />,
+            tone: "primary",
+            hidden: (r) => r.active,
+            onSelect: (r) => router.push(`/stores/${r.merchantId}`),
+          },
+          {
+            key: "subscription",
+            label: t("hub.tab.subscription"),
+            icon: <Receipt className="h-4 w-4" />,
+            tone: "warning",
+            hidden: (r) => r.active,
+            onSelect: plan.show,
+            permission: "landing-pages.review",
+          },
+          {
+            key: "view",
+            label: t("act.view"),
+            icon: <ExternalLink className="h-4 w-4" />,
+            tone: "success",
+            hidden: (r) => !r.active || !r.publicUrl,
+            onSelect: (r) => window.open(r.publicUrl!, "_blank", "noopener,noreferrer"),
+          },
+          {
+            key: "open-m",
+            label: t("act.edit"),
+            icon: <StoreIcon className="h-4 w-4" />,
+            tone: "primary",
+            menu: true,
+            hidden: (r) => !r.active,
+            onSelect: (r) => router.push(`/stores/${r.merchantId}`),
+          },
+          {
+            key: "trust",
+            label: t("store.trust.grant"),
+            icon: <Check className="h-4 w-4" />,
+            tone: "success",
+            menu: true,
+            hidden: (r) => !r.active || Boolean(r.trusted),
+            onSelect: async (r) => {
+              try {
+                await setStoreTrusted(r.merchantId, true);
+                notify.success(t("store.trust.granted"));
+                setRefreshKey((k) => k + 1);
+              } catch (e) {
+                notify.error(friendlyMessage(e).message);
+              }
+            },
+            permission: "landing-pages.review",
+          },
+          {
+            key: "untrust",
+            label: t("store.trust.revoke"),
+            icon: <Check className="h-4 w-4" />,
+            tone: "success",
+            menu: true,
+            hidden: (r) => !r.active || !r.trusted,
+            onSelect: async (r) => {
+              try {
+                await setStoreTrusted(r.merchantId, false);
+                notify.success(t("store.trust.revoked"));
+                setRefreshKey((k) => k + 1);
+              } catch (e) {
+                notify.error(friendlyMessage(e).message);
+              }
+            },
+            permission: "landing-pages.review",
+          },
+          {
+            key: "subscription-m",
+            label: t("hub.tab.subscription"),
+            icon: <Receipt className="h-4 w-4" />,
+            tone: "warning",
+            menu: true,
+            hidden: (r) => !r.active,
+            onSelect: plan.show,
+            permission: "landing-pages.review",
+          },
+          {
             key: "disable",
             label: t("act.disable"),
             icon: <Power className="h-4 w-4" />,
@@ -216,7 +273,9 @@ export default function StoresPage() {
           onSaved={() => setRefreshKey((k) => k + 1)}
         />
       ) : null}
-      <StoreSafetyPanel />
+      <Modal open={safetyOpen} onClose={() => setSafetyOpen(false)} title={t("hub.abuse.title")} size="xl">
+        <StoreSafetyPanel />
+      </Modal>
     </>
   );
 }

@@ -67,6 +67,7 @@ export enum LandingTemplateGql {
   card = 'card',
   flyer = 'flyer',
   editorial = 'editorial',
+  minimal = 'minimal',
 }
 registerEnumType(LandingTemplateGql, {
   name: 'LandingTemplate',
@@ -1064,6 +1065,13 @@ export class LandingProductSearchArgs {
   @IsInt()
   @Min(1)
   countryId?: number;
+
+  /** Null / 0 = every category. Uses `idx_products_category_id`. */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  categoryId?: number;
 
   @Field(() => LandingMarket)
   @IsEnum(LandingMarket)

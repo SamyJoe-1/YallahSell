@@ -30,7 +30,7 @@ export function PlanDialog({
   onSaved: () => void;
 }) {
   const [cur, setCur] = React.useState<StoreBilling | null>(null);
-  const [plan, setPlan] = React.useState<"default" | "per_order" | "monthly">("default");
+  const [plan, setPlan] = React.useState<"per_order" | "monthly">("per_order");
   const [amount, setAmount] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
@@ -40,8 +40,9 @@ export function PlanDialog({
     fetchStoreBilling(merchantId)
       .then((b) => {
         setCur(b);
-        setPlan(b.plan as "default" | "per_order" | "monthly");
-        setAmount(b.plan === "default" ? "" : b.amount);
+        // There is no "No plan": a store without one runs on Per order at 0.01.
+        setPlan(b.plan === "monthly" ? "monthly" : "per_order");
+        setAmount(b.plan === "default" ? "0.01" : b.amount);
       })
       .catch((e) => notify.error(friendlyMessage(e).message));
   }, [open, merchantId]);
@@ -49,7 +50,7 @@ export function PlanDialog({
   const save = async (): Promise<void> => {
     setBusy(true);
     try {
-      await setStorePlan(merchantId, plan, plan === "default" ? undefined : amount);
+      await setStorePlan(merchantId, plan, amount);
       notify.success(plan === "monthly" ? "Plan saved — the first month was charged now." : "Plan saved.");
       onSaved();
       onClose();
@@ -59,12 +60,6 @@ export function PlanDialog({
       setBusy(false);
     }
   };
-
-  const options: Array<{ key: "default" | "per_order" | "monthly"; title: string; hint: string }> = [
-    { key: "default", title: "No plan", hint: "10 free orders a day, then $0.01 per extra order." },
-    { key: "per_order", title: "Per order", hint: "10 free a day, then the price below for each extra order." },
-    { key: "monthly", title: "Monthly", hint: "Fixed amount every 30 days, unlimited orders. First charge is now." },
-  ];
 
   return (
     <Modal
@@ -78,7 +73,7 @@ export function PlanDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={save} disabled={busy || !cur || (plan !== "default" && !(Number(amount) > 0))}>
+          <Button onClick={save} disabled={busy || !cur || !(Number(amount) > 0)}>
             Save plan
           </Button>
         </div>
@@ -90,29 +85,31 @@ export function PlanDialog({
         </div>
       ) : (
         <div className="space-y-3">
-          {options.map((o) => (
-            <label
-              key={o.key}
-              className={`flex cursor-pointer gap-3 rounded-[var(--radius-md)] border p-3 ${
-                plan === o.key ? "border-[var(--color-primary)] bg-[var(--surface-muted)]" : "border-[var(--border)]"
-              }`}
-            >
-              <input type="radio" name="plan" checked={plan === o.key} onChange={() => setPlan(o.key)} className="mt-1" />
-              <span className="flex flex-col">
-                <span className="text-sm font-medium">{o.title}</span>
-                <span className="text-xs text-[var(--text-muted)]">{o.hint}</span>
-              </span>
-            </label>
-          ))}
-          {plan !== "default" ? (
-            <Input
-              label={plan === "monthly" ? "Monthly price (USD)" : "Price per extra order (USD)"}
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
-              placeholder="0.00"
-            />
-          ) : null}
+          <div className="rounded-[var(--radius-md)] border border-[var(--color-primary)] bg-[var(--surface-muted)] p-3">
+            <p className="text-sm font-medium">{plan === "monthly" ? "Monthly" : "Per order"}</p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {plan === "monthly"
+                ? "Fixed amount every 30 days, unlimited orders. First charge is now."
+                : "10 free a day, then the price below for each extra order."}
+            </p>
+          </div>
+          <Input
+            label={plan === "monthly" ? "Monthly price (USD)" : "Price per extra order (USD)"}
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+            placeholder="0.01"
+          />
+          <button
+            type="button"
+            className="text-xs font-medium underline"
+            onClick={() => {
+              setPlan(plan === "monthly" ? "per_order" : "monthly");
+              setAmount(plan === "monthly" ? "0.01" : "");
+            }}
+          >
+            {plan === "monthly" ? "Switch to per order" : "Switch to monthly"}
+          </button>
         </div>
       )}
     </Modal>
@@ -147,7 +144,7 @@ export function SubscriptionTab({ merchantId }: { merchantId?: string }) {
     );
   }
 
-  const planName = b.plan === "monthly" ? "Monthly" : b.plan === "per_order" ? "Per order" : "No plan";
+  const planName = b.plan === "monthly" ? "Monthly" : "Per order";
   const planLine =
     b.plan === "monthly"
       ? `${usd(b.amount)} every 30 days — unlimited orders.`

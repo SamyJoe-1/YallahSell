@@ -9,13 +9,15 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { useI18n } from "@/lib/i18n";
-import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
+import { fetchCategories, fetchCountries, type AdminCategoryRow, type AdminCountryRow } from "@/lib/api/admin";
 import { fetchProfileFeePicks, type ProfileFeePick } from "@/lib/api/finance";
 import { formatMoney } from "@/lib/api/wallet";
 import {
   fetchLandingPage,
   fetchLandingProducts,
   fetchLandingSeed,
+  fetchStorePreview,
+  type StorePreviewDoc,
   marketLabel,
   saveLandingPage,
   type LandingEditorSku,
@@ -28,10 +30,20 @@ import {
   type LandingTemplate,
   type StoreSettings,
 } from "@/lib/api/landing";
-import { Step2Product, Step4Details } from "@/components/landing/LandingWizard";
-import { TemplateGallery } from "@/components/landing/TemplateGallery";
+import { LandingPreviewDialog } from "./LandingPreviewDialog";
+import { Step2Product } from "@/components/landing/LandingWizard";
 import {
-  ContentEditor,
+  BasicsGrid,
+  FaqPanel,
+  OffersPanel,
+  DeliveryRow,
+  Panel,
+  PhotoStrip,
+  PriceRows,
+  ThemeCovers,
+} from "./ProductFormPanels";
+import { LiveTemplateGallery } from "./LiveTemplateGallery";
+import {
   contentValid,
   htmlToText,
   isoToLocalInput,
@@ -75,6 +87,19 @@ export function StoreProductForm({
   const grants = me?.permissions ?? [];
   const isStaff = grants.includes("landing-pages.viewAll");
   const mayPublish = grants.includes("landing-pages.publish");
+  const trusted = Boolean(s.trusted);
+  const canPublish = mayPublish || trusted;
+  const [previewing, setPreviewing] = React.useState(false);
+  const landingMode = s.landingMode !== false;
+  const [storeDoc, setStoreDoc] = React.useState<StorePreviewDoc | null>(null);
+  const openPreview = (): void => {
+    setPreviewing(true);
+    if (!landingMode && !storeDoc) {
+      fetchStorePreview(isStaff ? merchantId : undefined)
+        .then(setStoreDoc)
+        .catch(showError);
+    }
+  };
   const editing = Boolean(pageId);
 
   const [loading, setLoading] = React.useState(editing);
@@ -85,6 +110,8 @@ export function StoreProductForm({
   const [search, setSearch] = React.useState("");
   const [countryFilter, setCountryFilter] = React.useState("");
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
+  const [categoryFilter, setCategoryFilter] = React.useState("");
+  const [categories, setCategories] = React.useState<AdminCategoryRow[]>([]);
   const [cards, setCards] = React.useState<CardData[]>([]);
   const [searching, setSearching] = React.useState(false);
   const [picked, setPicked] = React.useState<CardData | null>(null);
@@ -118,6 +145,9 @@ export function StoreProductForm({
   React.useEffect(() => {
     const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
     fetchCountries(q).then((p) => setCountries(p.rows)).catch(() => setCountries([]));
+    fetchCategories(new URLSearchParams({ page: "1", perPage: "200", date: "all", active: "1" }))
+      .then((p) => setCategories(p.rows))
+      .catch(() => setCategories([]));
   }, []);
 
   /* ── edit: load the page ─────────────────────────────────────────────────── */
@@ -221,11 +251,12 @@ export function StoreProductForm({
   /* ── new: the product wall ───────────────────────────────────────────────── */
 
   const runSearch = React.useCallback(
-    (term: string, country: string) => {
+    (term: string, country: string, category: string) => {
       setSearching(true);
       fetchLandingProducts({
         search: term.trim() || undefined,
         countryId: country ? Number(country) : undefined,
+        categoryId: category ? Number(category) : undefined,
         market,
         merchantId: isStaff ? merchantId : undefined,
       })
@@ -241,9 +272,9 @@ export function StoreProductForm({
 
   React.useEffect(() => {
     if (editing || seed) return;
-    const id = setTimeout(() => runSearch(search, countryFilter), 300);
+    const id = setTimeout(() => runSearch(search, countryFilter, categoryFilter), 300);
     return () => clearTimeout(id);
-  }, [editing, seed, search, countryFilter, runSearch]);
+  }, [editing, seed, search, countryFilter, categoryFilter, runSearch]);
 
   /** Picking a product composes the whole draft on the server and fills the form. */
   const pickProduct = async (card: CardData): Promise<void> => {
@@ -430,7 +461,7 @@ export function StoreProductForm({
   const markets: LandingMarket[] = ["dropshipping", "wholesale"];
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <header className="flex items-center gap-3">
         <button
           type="button"
@@ -481,6 +512,9 @@ export function StoreProductForm({
               countryFilter={countryFilter}
               onCountryFilter={setCountryFilter}
               countries={countries}
+              categories={categories.map((c) => ({ id: c.id, name: c.nameEn || c.nameAr }))}
+              categoryFilter={categoryFilter}
+              onCategoryFilter={setCategoryFilter}
               searching={searching}
               cards={cards.slice(0, PICKER_SHOWN)}
               picked={picked}
@@ -490,67 +524,112 @@ export function StoreProductForm({
         </div>
       ) : (
         <>
-          {/* The page layout, chosen right here in the store: Card, Poster
-              (your full-width ad images stacked, each tapping to the order
-              form) or Editorial. Poster uses the photos below as its banners. */}
-          <section className="flex flex-col gap-3">
-            <div>
-              <h3 className="text-sm font-semibold">{t("lp.step.template")}</h3>
-              <p className="text-xs text-[var(--text-muted)]">{t("lp.step.template.hint")}</p>
+          <div className="grid items-start gap-3 lg:grid-cols-2">
+            <div className="flex flex-col gap-3">
+              {landingMode ? (
+              <Panel title={t("lp.step.template")}>
+                {content && seed ? (
+                  <LiveTemplateGallery
+                    t={t}
+                    value={template}
+                    onChange={setTemplate}
+                    input={{
+                      template,
+                      locale,
+                      seed,
+                      slug,
+                      title,
+                      badge,
+                      brandName,
+                      brandMark,
+                      images,
+                      skus,
+                      content,
+                      whatsapp: content.whatsapp || s.whatsapp,
+                    }}
+                  />
+                ) : null}
+                {content ? <ThemeCovers t={t} content={content} setContent={setContent} /> : null}
+              </Panel>
+              ) : null}
+              <Panel title={t("lp.field.title")}>
+                <BasicsGrid
+                  t={t}
+                  title={title}
+                  setTitle={setTitle}
+                  slug={slug}
+                  setSlug={setSlug}
+                  badge={badge}
+                  setBadge={setBadge}
+                  market={market}
+                  feeProfileId={feeProfileId}
+                  setFeeProfileId={setFeeProfileId}
+                  feeProfileOptions={market === "wholesale" ? feeProfiles : []}
+                />
+              </Panel>
+              <Panel title={t("lp.price.title")}>
+                <PriceRows t={t} skus={skus} setSkus={setSkus} priceErrors={priceErrors} currency={currency} />
+              </Panel>
             </div>
-            <TemplateGallery value={template} onChange={setTemplate} thumbnail={images[0]?.url ?? null} title={title} />
-          </section>
-
-          <Step4Details
-            hideBrand
-            t={t}
-            skus={skus}
-            setSkus={setSkus}
-            priceErrors={priceErrors}
-            currency={currency}
-            slug={slug}
-            setSlug={setSlug}
-            title={title}
-            setTitle={setTitle}
-            badge={badge}
-            setBadge={setBadge}
-            brandName={brandName}
-            setBrandName={setBrandName}
-            brandMark={brandMark}
-            setBrandMark={setBrandMark}
-            images={images}
-            setImages={setImages}
-            market={market}
-            feeProfileId={feeProfileId}
-            setFeeProfileId={setFeeProfileId}
-            feeProfileOptions={market === "wholesale" ? feeProfiles : []}
-          />
-          {content ? (
-            <ContentEditor
-              slim
-              t={t}
-              value={content}
-              onChange={setContent}
-              skus={skus}
-              currency={currency}
-              template={template}
-              locale={locale}
-            />
-          ) : null}
-
-          <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <div className="flex flex-col gap-3">
+              <Panel title={t("lp.photos.title")}>
+                <PhotoStrip t={t} images={images} setImages={setImages} title={title} />
+              </Panel>
+              {content ? (
+                <>
+                  <Panel title={t("lp.offers.title")}>
+                    <OffersPanel t={t} content={content} setContent={setContent} skus={skus} currency={currency} />
+                  </Panel>
+                  <Panel title={t("lp.offer.title")}>
+                    <DeliveryRow t={t} content={content} setContent={setContent} />
+                  </Panel>
+                  <Panel title={t("lp.details.title")}>
+                    <FaqPanel t={t} content={content} setContent={setContent} />
+                  </Panel>
+                </>
+              ) : null}
+            </div>
+          </div>
+          <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-3">
             <Button size="sm" variant="outline" disabled={busy} onClick={onClose}>
               {t("act.cancel")}
             </Button>
-            <Button size="sm" variant="outline" loading={busy} disabled={!valid} onClick={() => void submit(false)}>
-              {t("lp.act.sendToReview")}
+            <Button size="sm" variant="outline" disabled={!content} onClick={openPreview}>
+              {t("lp.act.preview")}
             </Button>
-            {mayPublish ? (
+            {/* Full-access stores publish straight away; the rest send to review. */}
+            {!trusted || !canPublish ? (
+              <Button size="sm" variant="outline" loading={busy} disabled={!valid} onClick={() => void submit(false)}>
+                {t("lp.act.sendToReview")}
+              </Button>
+            ) : null}
+            {canPublish ? (
               <Button size="sm" loading={busy} disabled={!valid} onClick={() => void submit(true)}>
                 {t("lp.act.publish")}
               </Button>
             ) : null}
           </footer>
+          {previewing && seed && content ? (
+            <LandingPreviewDialog
+              t={t}
+              onClose={() => setPreviewing(false)}
+              storeDoc={landingMode ? undefined : storeDoc}
+              input={{
+                template,
+                locale,
+                seed,
+                slug,
+                title,
+                badge,
+                brandName,
+                brandMark,
+                images,
+                skus,
+                content,
+                whatsapp: content.whatsapp || s.whatsapp,
+              }}
+            />
+          ) : null}
         </>
       )}
     </div>

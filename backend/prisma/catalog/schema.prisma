@@ -1556,10 +1556,12 @@ model MerchantStore {
   /// 085 — ordered `[{id, visible}]` over the catalogue categories. NULL = all.
   categoryPrefs Json?       @map("category_prefs")
   active      Boolean       @default(true)
+  /// 114 — "full access": the merchant's saves publish without review.
+  trusted     Boolean       @default(false)
   /// 104 — ISO alpha-2 codes allowed to see the store; NULL = everyone.
   allowedCountries Json?    @map("allowed_countries")
   /// 104 — products open as standalone landing pages instead of store PDP + cart.
-  landingMode Boolean       @default(false) @map("landing_mode")
+  landingMode Boolean       @default(true) @map("landing_mode")
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   /// 090 — the seller's own domain (one per store). See the migration.
@@ -1736,6 +1738,7 @@ enum LandingTemplate {
   card
   flyer
   editorial
+  minimal
 
   @@map("landing_template")
 }

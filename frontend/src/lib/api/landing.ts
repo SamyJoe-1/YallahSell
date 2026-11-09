@@ -16,7 +16,7 @@ import type { MessageKey } from "@/lib/i18n";
  */
 
 export type LandingStatus = "pending" | "approved" | "rejected";
-export type LandingTemplate = "card" | "flyer" | "editorial";
+export type LandingTemplate = "card" | "flyer" | "editorial" | "minimal";
 export type LandingLocale = "ar" | "en";
 export type LandingMarket = "dropshipping" | "wholesale";
 
@@ -60,6 +60,7 @@ export const TEMPLATE_LABEL: Record<LandingTemplate, MessageKey> = {
   card: "lp.tpl.card",
   flyer: "lp.tpl.flyer",
   editorial: "lp.tpl.editorial",
+  minimal: "lp.tpl.minimal",
 };
 
 /**
@@ -435,15 +436,16 @@ export async function fetchLandingPage(id: string): Promise<LandingDetail> {
 export async function fetchLandingProducts(params: {
   search?: string;
   countryId?: number;
+  categoryId?: number;
   market: LandingMarket;
   merchantId?: string;
 }): Promise<LandingProductCard[]> {
   const res = await gql<{ landingProductPicker: LandingProductCard[] }>(
     `query LandingProductPicker(
-       $search: String, $countryId: Int, $market: LandingMarket!, $merchantId: String
+       $search: String, $countryId: Int, $categoryId: Int, $market: LandingMarket!, $merchantId: String
      ) {
        landingProductPicker(
-         search: $search, countryId: $countryId, market: $market, merchantId: $merchantId
+         search: $search, countryId: $countryId, categoryId: $categoryId, market: $market, merchantId: $merchantId
        ) {
          id slug title thumbnail badge
          countryId countryCode countryName flagSvg
@@ -456,6 +458,7 @@ export async function fetchLandingProducts(params: {
     {
       search: params.search || undefined,
       countryId: params.countryId || undefined,
+      categoryId: params.categoryId || undefined,
       market: params.market,
       merchantId: params.merchantId || undefined,
     },
@@ -685,6 +688,8 @@ export interface StoreSettings {
   locale: LandingLocale;
   whatsapp?: string | null;
   active: boolean;
+  /** 114 — full access: saves publish without review. */
+  trusted?: boolean;
   exists: boolean;
   publicUrl?: string | null;
   pages: StorePageRow[];
@@ -786,7 +791,7 @@ export interface StoreLayout {
 
 const STORE_FIELDS = `
   slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
-  active exists publicUrl landingMode allowedCountries
+  active trusted exists publicUrl landingMode allowedCountries
   categories { id slug name image count visible }
   pixels { platform id label }
   stats {
@@ -868,6 +873,8 @@ export async function fetchStorePreview(merchantId?: string): Promise<StorePrevi
 }
 
 export interface SaveStoreInput {
+  /** Products open as one-page landing pages. */
+  landingMode?: boolean;
   merchantId?: string;
   slug: string;
   name: string;
@@ -922,6 +929,16 @@ export async function saveStore(input: SaveStoreInput): Promise<StoreSettings> {
   return res.saveStore;
 }
 
+export async function setStoreTrusted(merchantId: string, trusted: boolean): Promise<void> {
+  await gql<{ setStoreTrusted: boolean }>(
+    `mutation SetStoreTrusted($merchantId: String!, $trusted: Boolean!) {
+       setStoreTrusted(merchantId: $merchantId, trusted: $trusted)
+     }`,
+    { merchantId, trusted },
+    { auth: true },
+  );
+}
+
 export async function setStoreActive(merchantId: string, active: boolean): Promise<void> {
   await gql<{ setStoreActive: boolean }>(
     `mutation SetStoreActive($merchantId: String!, $active: Boolean!) {
@@ -942,11 +959,10 @@ export interface StoreRow {
   logoUrl?: string | null;
   brandColor: string;
   active: boolean;
+  trusted?: boolean;
   publicUrl?: string | null;
   livePages: number;
   pendingPages: number;
-  /** 103 — open public abuse reports. */
-  openReports: number;
   createdAt: string;
 }
 
@@ -955,7 +971,7 @@ export async function fetchStores(q: URLSearchParams): Promise<TablePage<StoreRo
   const res = await gql<{ stores: { rows: StoreRow[]; pageInfo: TablePage<StoreRow>["pageInfo"] } }>(
     `query Stores($page: Int, $perPage: Int, $search: String, $active: Boolean) {
        stores(page: $page, perPage: $perPage, search: $search, active: $active) {
-         rows { merchantId merchantName slug name logoUrl brandColor active publicUrl livePages pendingPages openReports createdAt }
+         rows { merchantId merchantName slug name logoUrl brandColor active trusted publicUrl livePages pendingPages createdAt }
          pageInfo { page perPage total totalPages from to clamped }
        }
      }`,
@@ -1090,46 +1106,6 @@ export async function blockPhone(input: {
 export async function unblockPhone(id: string): Promise<void> {
   await gql<{ unblockPhone: boolean }>(
     `mutation UnblockPhone($id: ID!) { unblockPhone(id: $id) }`,
-    { id },
-    { auth: true },
-  );
-}
-
-export interface StoreAbuseReport {
-  id: string;
-  storeSlug: string;
-  storeName: string;
-  merchantId: string;
-  reason: string;
-  details: string | null;
-  contact: string | null;
-  status: "open" | "closed";
-  createdAt: string;
-}
-
-export async function fetchStoreAbuseReports(p: {
-  merchantId?: string;
-  status?: "open" | "closed";
-  page?: number;
-}): Promise<{ rows: StoreAbuseReport[]; pageInfo: TablePage<StoreAbuseReport>["pageInfo"] }> {
-  const res = await gql<{
-    storeAbuseReports: { rows: StoreAbuseReport[]; pageInfo: TablePage<StoreAbuseReport>["pageInfo"] };
-  }>(
-    `query StoreAbuseReports($merchantId: String, $status: StoreAbuseStatus, $page: Int) {
-       storeAbuseReports(merchantId: $merchantId, status: $status, page: $page, perPage: 25) {
-         rows { id storeSlug storeName merchantId reason details contact status createdAt }
-         pageInfo { page perPage total totalPages from to clamped }
-       }
-     }`,
-    { merchantId: p.merchantId || undefined, status: p.status, page: p.page ?? 1 },
-    { auth: true },
-  );
-  return res.storeAbuseReports;
-}
-
-export async function closeStoreAbuseReport(id: string): Promise<void> {
-  await gql<{ closeStoreAbuseReport: boolean }>(
-    `mutation CloseStoreAbuseReport($id: ID!) { closeStoreAbuseReport(id: $id) }`,
     { id },
     { auth: true },
   );

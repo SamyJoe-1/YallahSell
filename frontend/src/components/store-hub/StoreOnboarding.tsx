@@ -156,6 +156,19 @@ export function StoreOnboarding({
                 hint={`/s/${d.slug || "…"}`}
               />
               <TextField label={t("store.tagline")} wide maxLength={200} value={d.tagline} onChange={(v) => set("tagline", v)} />
+              <label className="col-span-full flex items-start justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] p-3">
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-sm font-medium">{t("hub.prot.landingTitle")}</span>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {d.landingMode ? t("hub.prot.landingOn") : t("hub.prot.landingOff")}
+                  </span>
+                </span>
+                <Switch
+                  checked={d.landingMode}
+                  onCheckedChange={(v) => set("landingMode", v)}
+                  aria-label={t("hub.prot.landingTitle")}
+                />
+              </label>
               <SelectField
                 label={t("lp.locale.title")}
                 value={d.locale}

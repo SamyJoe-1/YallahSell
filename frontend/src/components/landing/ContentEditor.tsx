@@ -308,12 +308,13 @@ export function ContentEditor({
   const unit = Number(skus[0]?.price ?? 0);
   const offerErrs = offerErrors(value.offers, skus, t);
   const waErr = whatsappError(value.whatsapp, t);
+  const cols = slim ? "grid-cols-[3.5rem_7rem_11rem_auto]" : "grid-cols-[5rem_1fr_1fr_auto]";
   const iconOptions = LANDING_ICONS.map((i) => ({ value: i, label: i }));
   // 085 — one group at a time instead of one very long scroll.
   const [part, setPart] = React.useState<ContentPart>("offers");
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={slim ? "grid items-start gap-x-8 gap-y-4 lg:grid-cols-2" : "flex flex-col gap-5"}>
       {!slim ? <HubTabs<ContentPart>
         size="sm"
         value={part}
@@ -339,15 +340,15 @@ export function ContentEditor({
       {slim || part === "offers" ? (
         <>
           {/* ── Quantity offers ─────────────────────────────────────────────── */}
-          <Section title={t("lp.offers.title")} hint={t("lp.offers.hint")}>
+          <Section title={t("lp.offers.title")} hint={slim ? undefined : t("lp.offers.hint")}>
             <div className="flex flex-col gap-2">
-              <div className="grid grid-cols-[5rem_1fr_1fr_auto] items-center gap-2 text-xs font-semibold text-[var(--text-body)]">
+              <div className={`grid ${cols} items-center gap-2 text-xs font-semibold text-[var(--text-body)]`}>
                 <span>{t("lp.offers.qtyCol")}</span>
                 <span>{t("lp.offers.totalCol")}</span>
                 <span>{t("lp.offers.labelCol")}</span>
                 <span />
               </div>
-              <div className="grid grid-cols-[5rem_1fr_1fr_auto] items-center gap-2 text-sm text-[var(--text-body)]">
+              <div className={`grid ${cols} items-center gap-2 text-sm text-[var(--text-body)]`}>
                 <span>1</span>
                 <span>
                   {unit ? formatMoney(unit.toFixed(2), currency) : "—"}
@@ -362,7 +363,7 @@ export function ContentEditor({
                 return (
                   <div
                     key={i}
-                    className="grid grid-cols-[5rem_1fr_1fr_auto] items-start gap-2"
+                    className={`grid ${cols} items-start gap-2`}
                   >
                     <input
                       inputMode="numeric"
@@ -525,10 +526,10 @@ export function ContentEditor({
         <>
           {/* ── Offer, delivery, countdown ──────────────────────────────────── */}
           <Section title={t("lp.offer.title")}>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={slim ? "grid gap-3" : "grid gap-3 sm:grid-cols-2"}>
               <SwitchField
                 label={t("lp.offer.freeShipping")}
-                hint={t("lp.offer.freeShipping.hint")}
+                hint={slim ? undefined : t("lp.offer.freeShipping.hint")}
                 value={value.freeShipping}
                 onChange={(v) => set("freeShipping", v)}
               />
@@ -587,7 +588,7 @@ export function ContentEditor({
           </Section> : null}
 
           {/* ── FAQ / details ───────────────────────────────────────────────── */}
-          <Section title={t("lp.details.title")} hint={t("lp.details.hint")}>
+          <Section className="lg:col-span-2" title={t("lp.details.title")} hint={slim ? undefined : t("lp.details.hint")}>
             <ListEditor
               t={t}
               items={value.details}
@@ -612,7 +613,7 @@ export function ContentEditor({
                     <TextField
                       label={t("lp.field.body")}
                       multiline
-                      rows={3}
+                      rows={slim ? 2 : 3}
                       maxLength={4000}
                       value={htmlToText(item.html)}
                       onChange={(v) => upd({ ...item, html: textToHtml(v) })}
@@ -792,14 +793,16 @@ export function contentValid(
 export function Section({
   title,
   hint,
+  className,
   children,
 }: {
   title: string;
   hint?: string;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-2.5">
+    <section className={`flex flex-col gap-2 ${className ?? ""}`}>
       <div>
         <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
           {title}

@@ -15,7 +15,7 @@ import { markFrom } from './landing.content';
 import { assertPixels, PixelError, readPixels } from './landing.pixels';
 import { readTheme } from './landing.store.themes';
 import { storeHomeUrl } from './store-domain.host';
-import type { LandingLocaleGql, LandingStatusGql } from './landing.models';
+import { LandingStatusGql, type LandingLocaleGql } from './landing.models';
 import type {
   SaveStoreInput,
   StoreCategoriesInput,
@@ -469,7 +469,9 @@ export class LandingStoreService {
       locale: (store?.locale ?? 'ar') as unknown as LandingLocaleGql,
       whatsapp: store?.whatsapp ?? null,
       active: store?.active ?? true,
-      landingMode: store?.landingMode ?? false,
+      trusted: store?.trusted ?? false,
+      // A store that does not exist yet starts in landing-page mode.
+      landingMode: store?.landingMode ?? true,
       allowedCountries: readCountries(store?.allowedCountries),
       exists: Boolean(store),
       publicUrl:
@@ -578,6 +580,7 @@ export class LandingStoreService {
       locale: input.locale as never,
       whatsapp,
       ...(pixels === undefined ? {} : { pixels: pixels as unknown as Prisma.InputJsonValue }),
+      ...(input.landingMode === undefined ? {} : { landingMode: input.landingMode }),
       ...(layout === undefined
         ? {}
         : { layout: (layout ?? Prisma.DbNull) as Prisma.InputJsonValue }),
@@ -713,7 +716,7 @@ export class LandingStoreService {
       take: args.perPage,
     });
     const ids = stores.map((s) => s.merchantId);
-    const [counts, users, canViewPii, reports] = await Promise.all([
+    const [counts, users, canViewPii] = await Promise.all([
       this.db.landingPage.groupBy({
         by: ['merchantId', 'status'],
         where: { merchantId: { in: ids }, deletedAt: null },
@@ -723,16 +726,7 @@ export class LandingStoreService {
         ? this.auth.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true } })
         : [],
       this.authz.hasAll(actorId, ['users.viewPii']),
-      // 103 — open abuse reports, one grouped read on `idx_sar_store`.
-      stores.length
-        ? this.db.storeAbuseReport.groupBy({
-            by: ['storeId'],
-            where: { storeId: { in: stores.map((s) => s.id) }, status: 'open' },
-            _count: { _all: true },
-          })
-        : [],
     ]);
-    const open = new Map(reports.map((r) => [r.storeId, r._count._all]));
     const name = new Map(users.map((u) => [u.id.toString(), u.username]));
     const n = (m: bigint, st: string) =>
       counts.find((c) => c.merchantId === m && c.status === st)?._count._all ?? 0;
@@ -746,10 +740,10 @@ export class LandingStoreService {
         logoUrl: s.logoUrl,
         brandColor: s.brandColor,
         active: s.active,
+        trusted: s.trusted,
         publicUrl: s.active && PUBLIC_CATALOG_URL ? `${PUBLIC_CATALOG_URL}/s/${s.slug}` : null,
         livePages: n(s.merchantId, 'approved'),
         pendingPages: n(s.merchantId, 'pending'),
-        openReports: open.get(s.id) ?? 0,
         createdAt: s.createdAt.toISOString(),
       })),
       pageInfo: {
@@ -784,6 +778,57 @@ export class LandingStoreService {
       entityId: merchantId,
       entityLabel: merchantId,
       summary: `${active ? 'Enabled' : 'Disabled'} the store of merchant ${merchantId}`,
+      actorId,
+    });
+    return true;
+  }
+
+  /**
+   * 114 — staff: give a store "full access" (its merchant's saves publish
+   * without review) or take it back. Permission-gated at the resolver; the
+   * landing service re-reads the flag on every save, so a revoke bites at once.
+   */
+  async setTrusted(merchantId: string, trusted: boolean, actorId: bigint): Promise<boolean> {
+    let id: bigint;
+    try {
+      id = BigInt(merchantId);
+    } catch {
+      throw AppException.validation('That merchant id is not valid.');
+    }
+    const res = await this.db.merchantStore.updateMany({
+      where: { merchantId: id },
+      data: { trusted },
+    });
+    if (!res.count) throw AppException.notFound('That merchant has no store.');
+    // Granting full access also clears what is ALREADY waiting: new pages in
+    // review and pending edits to live pages. Without this a trusted store
+    // keeps old "In review" products until someone approves them by hand.
+    if (trusted) {
+      const waiting = await this.db.landingPage.findMany({
+        where: {
+          merchantId: id,
+          deletedAt: null,
+          OR: [{ status: 'pending' }, { status: 'approved', draftJson: { not: Prisma.DbNull } }],
+        },
+        select: { id: true },
+        take: 500,
+      });
+      for (const w of waiting) {
+        try {
+          await this.landing.review({ id: w.id, status: LandingStatusGql.approved }, actorId);
+        } catch (e) {
+          // One bad page (e.g. a draft that no longer validates) must not stop the rest.
+          LandingStoreService.logger.warn(`auto-approve ${w.id} failed: ${String(e)}`);
+        }
+      }
+    }
+    await this.afterWrite();
+    this.activity.record({
+      action: trusted ? 'store.trusted' : 'store.untrusted',
+      entityType: 'store',
+      entityId: merchantId,
+      entityLabel: merchantId,
+      summary: `${trusted ? 'Granted full access to' : 'Required review for'} the store of merchant ${merchantId}`,
       actorId,
     });
     return true;

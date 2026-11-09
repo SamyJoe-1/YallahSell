@@ -771,6 +771,7 @@ export class LandingService {
         // itself cleared for sale — otherwise approving the page would publish
         // a product the catalogue has not approved.
         status: 'accepted_admin',
+        ...(args.categoryId ? { categoryId: args.categoryId } : {}),
         ...(args.market === LandingMarket.dropshipping
           ? { isDropshipping: true }
           : { isWholesale: true }),
@@ -1428,9 +1429,16 @@ export class LandingService {
     });
 
     // ── The review gate ──────────────────────────────────────────────────
-    const mayPublish = await this.authz.hasAny(actorId, [
-      'landing-pages.publish',
-    ]);
+    // 114 — a store marked "full access" publishes its own merchant's saves
+    // without review. Read fresh on every save (one PK-unique lookup), so a
+    // revoke applies to the very next save.
+    const store = await this.db.merchantStore.findUnique({
+      where: { merchantId: owner },
+      select: { trusted: true, active: true },
+    });
+    const mayPublish =
+      (await this.authz.hasAny(actorId, ['landing-pages.publish'])) ||
+      Boolean(store?.trusted && store.active);
     if (input.publish && !mayPublish) {
       // Refused, never silently downgraded: a seller who believes he published
       // and did not is a seller pointing an ad budget at a 404.

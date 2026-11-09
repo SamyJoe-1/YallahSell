@@ -180,7 +180,7 @@ export interface LandingFlags {
  * a `card` page for cold traffic and a `flyer` page for a Reels ad that already
  * shows the thing in use.
  */
-export type LandingTemplate = "card" | "flyer" | "editorial";
+export type LandingTemplate = "card" | "flyer" | "editorial" | "minimal";
 
 export interface LandingPage {
   id: string;

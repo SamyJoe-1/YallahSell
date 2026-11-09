@@ -63,6 +63,8 @@ export interface RowAction<Row> {
    * the menu; `hidden` still removes it entirely.
    */
   menu?: boolean;
+  /** Pin this plain button BEFORE the Options trigger even if it is destructive. */
+  beforeMenu?: boolean;
   /**
    * Inline action that renders AFTER the "Options" trigger (default: before it,
    * unless `tone: "danger"`). Lets a page put Options in the middle of a pill of

@@ -34,12 +34,6 @@ export const ABUSE_REASONS = [
 ] as const;
 export type AbuseReason = (typeof ABUSE_REASONS)[number];
 
-export enum StoreAbuseStatusGql {
-  open = 'open',
-  closed = 'closed',
-}
-registerEnumType(StoreAbuseStatusGql, { name: 'StoreAbuseStatus' });
-
 /* ── blocked phones ──────────────────────────────────────────────────────── */
 
 @ObjectType('BlockedPhone')
@@ -98,80 +92,6 @@ export class BlockPhoneInput {
   @IsString()
   @MaxLength(200)
   reason?: string;
-}
-
-/* ── abuse reports ───────────────────────────────────────────────────────── */
-
-@InputType('ReportStoreInput')
-export class ReportStoreInput {
-  @Field() @IsString() @MaxLength(60) storeSlug!: string;
-  @Field() @IsIn(ABUSE_REASONS) reason!: AbuseReason;
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @MaxLength(1000)
-  details?: string;
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsEmail()
-  @MaxLength(160)
-  contact?: string;
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @MaxLength(2048)
-  captchaToken?: string;
-
-  /** 104 — browser identity from our storefront (abuse engine). */
-  @Field({ nullable: true })
-  @IsOptional()
-  @Matches(/^[A-Za-z0-9-]{16,64}$/)
-  deviceId?: string;
-
-  @Field({ nullable: true })
-  @IsOptional()
-  @Matches(/^[a-f0-9]{16,64}$/)
-  fingerprint?: string;
-}
-
-@ObjectType('StoreAbuseReport')
-export class StoreAbuseReportModel {
-  @Field(() => ID) id!: string;
-  @Field() storeSlug!: string;
-  @Field() storeName!: string;
-  @Field() merchantId!: string;
-  @Field() reason!: string;
-  @Field(() => String, { nullable: true }) details?: string | null;
-  @Field(() => String, { nullable: true }) contact?: string | null;
-  @Field(() => StoreAbuseStatusGql) status!: StoreAbuseStatusGql;
-  @Field() createdAt!: string;
-}
-
-@ObjectType('StoreAbuseReportList')
-export class StoreAbuseReportListModel {
-  @Field(() => [StoreAbuseReportModel]) rows!: StoreAbuseReportModel[];
-  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
-}
-
-@ArgsType()
-export class StoreAbuseReportArgs {
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsNumberString()
-  merchantId?: string;
-  @Field(() => StoreAbuseStatusGql, { nullable: true })
-  @IsOptional()
-  status?: StoreAbuseStatusGql;
-  @Field(() => Int, { defaultValue: 1 })
-  @IsInt()
-  @Min(1)
-  @Max(10_000)
-  page: number = 1;
-  @Field(() => Int, { defaultValue: 25 })
-  @IsInt()
-  @Min(1)
-  @Max(100)
-  perPage: number = 25;
 }
 
 /* ── 104 — automatic abuse blocks ────────────────────────────────────────── */

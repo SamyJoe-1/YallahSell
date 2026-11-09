@@ -1614,3 +1614,72 @@ html:has(.lp-ed) {
   --lp-bg: color-mix(in srgb, var(--st-brand) 5%, #fff);
   font-family: inherit;
 }
+
+/*
+  ── Extra layout (113): minimal ─────────────────────
+  Same card engine (variety picker, offers, COD form, sticky bar) with its own
+  structure and ground, selected by `lp-t-<template>` on the page root. Palettes
+  that define the layout (light / dark ground) are pinned with :not(.lp-store)
+  so a store's own theme still wins inside landing-page mode.
+*/
+
+/* minimal — airy, always light, hairlines instead of cards */
+.lp.lp-t-minimal:not(.lp-store),
+.dark .lp.lp-t-minimal:not(.lp-store) {
+  --lp-bg: #ffffff;
+  --lp-card: #ffffff;
+  --lp-sunk: #f6f6f6;
+  --lp-line: #e6e6e6;
+  --lp-line-soft: #efefef;
+  --lp-ink: #111111;
+  --lp-ink-2: #444444;
+  --lp-ink-3: #8a8a8a;
+  --lp-shadow-card: none;
+  --lp-shadow-bar: 0 -1px 0 #e6e6e6;
+}
+.lp-t-minimal .lp-wrap {
+  max-width: 400px;
+}
+.lp-t-minimal .lp-top {
+  justify-content: center;
+}
+.lp-t-minimal .lp-brand {
+  margin-inline: auto;
+}
+.lp-t-minimal .lp-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.lp-t-minimal .lp-gal {
+  border-radius: 4px;
+  overflow: hidden;
+}
+.lp-t-minimal .lp-head {
+  text-align: center;
+  padding-inline: 0;
+}
+.lp-t-minimal .lp-title {
+  font-weight: 500;
+  font-size: 20px;
+  letter-spacing: 0.01em;
+}
+.lp-t-minimal .lp-price {
+  justify-content: center;
+}
+.lp-t-minimal .lp-price-now {
+  font-weight: 500;
+  color: var(--lp-ink);
+}
+.lp-t-minimal .lp-flag {
+  border-radius: 2px;
+  background: var(--lp-ink);
+  font-weight: 600;
+}
+.lp-t-minimal .lp-bar-cta,
+.lp-t-minimal .lp-submit {
+  border-radius: 2px;
+  background: var(--lp-ink);
+  box-shadow: none;
+  letter-spacing: 0.04em;
+}

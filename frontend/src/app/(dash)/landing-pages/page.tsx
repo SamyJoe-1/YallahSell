@@ -305,7 +305,7 @@ export default function LandingPagesPage() {
         key: "template",
         label: t("col.template"),
         kind: "select",
-        options: (["card", "flyer", "editorial"] as LandingTemplate[]).map(
+        options: (["card", "flyer", "editorial", "minimal"] as LandingTemplate[]).map(
           (v) => ({ value: v, label: t(TEMPLATE_LABEL[v]) }),
         ),
       },

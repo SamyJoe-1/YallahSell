@@ -24,6 +24,9 @@ import { Details, LandingFooter, Reviews, TrustStrip } from "./StaticBlocks";
  * links point (the store's own base, which differs on a custom domain).
  * Without it the card template's brand links to `/s/<slug>` as before.
  */
+/** Layouts that ride the card engine with their own structure (`lp-t-*`). */
+const CARD_VARIANTS = new Set<string>(["minimal"]);
+
 export function LandingView({ page, storeHref }: { page: LandingPage; storeHref?: string }) {
   const copy = landingCopy(page.locale, page.copy);
   const dir = landingDir(page.locale);
@@ -58,7 +61,7 @@ export function LandingView({ page, storeHref }: { page: LandingPage; storeHref?
       */}
       <div
         id={domId}
-        className={`lp${page.template === "editorial" ? " lp-ed" : ""}${storeHref ? " lp-store" : ""}`}
+        className={`lp${page.template === "editorial" ? " lp-ed" : ""}${CARD_VARIANTS.has(page.template) ? ` lp-t-${page.template}` : ""}${storeHref ? " lp-store" : ""}`}
         dir={dir}
         lang={page.locale}
       >
@@ -108,7 +111,7 @@ export function LandingView({ page, storeHref }: { page: LandingPage; storeHref?
         )}
       </div>
 
-      {page.store && page.template !== "card" ? (
+      {page.store && (page.template === "flyer" || page.template === "editorial") ? (
         <p className="lp-store-back" dir={dir}>
           <a href={storeHref ?? `/s/${page.store.slug}`}>{page.store.name}</a>
         </p>

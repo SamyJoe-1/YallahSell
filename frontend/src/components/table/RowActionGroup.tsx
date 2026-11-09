@@ -66,13 +66,14 @@ export function RowActionGroup<Row>({ row, actions, variant }: Props<Row>) {
   // actions (View), before the destructive ones (Delete) — so "Options" reads
   // as the centre of gravity and the red button stays pinned to the edge where
   // a mis-click is least likely.
-  const inline = visible.filter((a) => !a.menu);
+  const pinned = visible.filter((a) => !a.menu && a.beforeMenu);
+  const inline = visible.filter((a) => !a.menu && !a.beforeMenu);
   const menu = visible.filter((a) => a.menu);
   const splitAt = (() => {
     const i = inline.findIndex((a) => a.tone === "danger" || a.afterMenu);
     return i === -1 ? inline.length : i;
   })();
-  const leading = inline.slice(0, splitAt);
+  const leading = [...pinned, ...inline.slice(0, splitAt)];
   const trailing = inline.slice(splitAt);
 
   const renderBtn = (a: RowAction<Row>) => {

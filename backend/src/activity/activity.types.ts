@@ -155,6 +155,8 @@ export type ActivityAction =
   | 'store.updated'
   | 'store.enabled'
   | 'store.disabled'
+  | 'store.trusted'
+  | 'store.untrusted'
   | 'store.domain.connected'
   | 'store.domain.removed'
   // 103 — store safety

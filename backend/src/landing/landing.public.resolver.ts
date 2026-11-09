@@ -14,7 +14,6 @@ import {
 } from './landing.store.models';
 import { LandingStoreCheckoutService } from './landing.store-checkout.service';
 import { LandingSafetyService } from './landing.safety.service';
-import { ReportStoreInput } from './landing.safety.models';
 import {
   LandingLeadInput,
   LandingOrderInput,
@@ -106,20 +105,6 @@ export class LandingPublicResolver {
    *                      back — it answers true/false and nothing else, so it
    *                      cannot be used to look up somebody's lead.
    * ───────────────────────────────────────────────────────────────────────── */
-
-  /**
-   * 103 — "Report this store". CAUSES one row in `store_abuse_reports`.
-   * Bot-checked, 5/hour/IP, answers `true` for unknown stores too (no slug
-   * probing). READS nothing back.
-   */
-  @Mutation(() => Boolean)
-  reportStore(
-    @Args('input') input: ReportStoreInput,
-    @Context() ctx: { req: Parameters<typeof requestMeta>[0] },
-  ): Promise<boolean> {
-    const { ip, country } = requestMeta(ctx.req);
-    return this.safety.report(input, { ip: ip ?? null, country });
-  }
 
   @Query(() => StorePublicModel, { nullable: true })
   store(@Args('slug') slug: string): Promise<StorePublicModel | null> {

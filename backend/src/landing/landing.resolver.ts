@@ -16,8 +16,6 @@ import {
   BlockPhoneInput,
   BlockedPhoneArgs,
   BlockedPhoneListModel,
-  StoreAbuseReportArgs,
-  StoreAbuseReportListModel,
 } from './landing.safety.models';
 import {
   ConnectStoreDomainInput,
@@ -256,21 +254,6 @@ export class LandingResolver {
     return this.safety.liftAbuseBlock(id, me.id);
   }
 
-  @Query(() => StoreAbuseReportListModel)
-  @Permissions('landing-pages.review')
-  storeAbuseReports(@Args() args: StoreAbuseReportArgs): Promise<StoreAbuseReportListModel> {
-    return this.safety.reports(args);
-  }
-
-  @Mutation(() => Boolean)
-  @Permissions('landing-pages.review')
-  closeStoreAbuseReport(
-    @Args('id', { type: () => ID }) id: string,
-    @CurrentUser() me: AuthContextUser,
-  ): Promise<boolean> {
-    return this.safety.closeReport(id, me.id);
-  }
-
   /** 104 — landing-page mode + allowed countries (merchant own / staff any). */
   @Mutation(() => StoreSettingsModel)
   @Permissions('landing-pages.manage')
@@ -290,6 +273,17 @@ export class LandingResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
     return this.stores.setActive(merchantId, active, me.id);
+  }
+
+  /** Staff: full access (no review for this merchant's pages) on/off. */
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.review')
+  setStoreTrusted(
+    @Args('merchantId') merchantId: string,
+    @Args('trusted') trusted: boolean,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.stores.setTrusted(merchantId, trusted, me.id);
   }
 
   @Query(() => LandingPageListModel)

@@ -17,10 +17,6 @@ import type {
   BlockPhoneInput,
   BlockedPhoneArgs,
   BlockedPhoneListModel,
-  ReportStoreInput,
-  StoreAbuseReportArgs,
-  StoreAbuseReportListModel,
-  StoreAbuseStatusGql,
 } from './landing.safety.models';
 
 /**
@@ -256,124 +252,6 @@ export class LandingSafetyService {
       summary: `Lifted an automatic ${row.kind} block`,
       actorId,
     });
-    return true;
-  }
-
-  /* ── abuse reports ─────────────────────────────────────────────────────── */
-
-  /**
-   * PUBLIC. Answers `true` for unknown and switched-off stores alike, so the
-   * form cannot probe which slugs exist. Bot-checked and 5/hour/IP.
-   */
-  async report(input: ReportStoreInput, visitor: Visitor): Promise<boolean> {
-    const ip = visitor.ip;
-    const bucket = Math.floor(Date.now() / 3_600_000);
-    if (ip) {
-      const n = await this.cache.incrWindow(
-        `rl:store-report:${ip}:${bucket}`,
-        3600,
-      );
-      if (n > LandingSafetyService.REPORTS_PER_IP_HOUR) {
-        throw AppException.validation(
-          'You have sent several reports already. Please try later.',
-        );
-      }
-    }
-    const store = await this.db.merchantStore.findFirst({
-      where: { slug: input.storeSlug.trim().toLowerCase(), active: true },
-      select: {
-        id: true,
-        slug: true,
-        merchantId: true,
-        allowedCountries: true,
-      },
-    });
-    if (!store) return true;
-    // 104 — same engine as the order doors: a report is an attempt too.
-    await this.guard.preflight(
-      {
-        ...visitor,
-        captchaToken: input.captchaToken,
-        deviceId: input.deviceId,
-        fingerprint: input.fingerprint,
-      },
-      {
-        merchantId: store.merchantId,
-        allowedCountries: store.allowedCountries,
-      },
-    );
-    await this.db.storeAbuseReport.create({
-      data: {
-        storeId: store.id,
-        reason: input.reason,
-        details: input.details?.trim() || null,
-        contact: input.contact?.trim() || null,
-        ip,
-      },
-    });
-    LandingSafetyService.logger.warn(
-      `Abuse report on store ${store.slug}: ${input.reason}`,
-    );
-    return true;
-  }
-
-  async reports(
-    args: StoreAbuseReportArgs,
-  ): Promise<StoreAbuseReportListModel> {
-    let merchantId: bigint | undefined;
-    if (args.merchantId) merchantId = BigInt(args.merchantId);
-    const where: Prisma.StoreAbuseReportWhereInput = {
-      ...(args.status ? { status: args.status } : {}),
-      ...(merchantId !== undefined ? { store: { merchantId } } : {}),
-    };
-    const total = await this.db.storeAbuseReport.count({ where });
-    const info = pageInfo(total, args.page, args.perPage);
-    const rows = await this.db.storeAbuseReport.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      skip: (info.page - 1) * args.perPage,
-      take: args.perPage,
-      include: {
-        store: { select: { slug: true, name: true, merchantId: true } },
-      },
-    });
-    return {
-      rows: rows.map((r) => ({
-        id: r.id.toString(),
-        storeSlug: r.store.slug,
-        storeName: r.store.name,
-        merchantId: r.store.merchantId.toString(),
-        reason: r.reason,
-        details: r.details,
-        contact: r.contact,
-        status: r.status as unknown as StoreAbuseStatusGql,
-        createdAt: r.createdAt.toISOString(),
-      })),
-      pageInfo: { ...info, to: total === 0 ? 0 : info.from + rows.length - 1 },
-    };
-  }
-
-  async closeReport(id: string, actorId: bigint): Promise<boolean> {
-    let rowId: bigint;
-    try {
-      rowId = BigInt(id);
-    } catch {
-      throw AppException.validation('That report is not valid.');
-    }
-    const res = await this.db.storeAbuseReport.updateMany({
-      where: { id: rowId },
-      data: { status: 'closed' },
-    });
-    if (res.count) {
-      this.activity.record({
-        action: 'store.report.closed',
-        entityType: 'store',
-        entityId: id,
-        entityLabel: id,
-        summary: 'Closed a store abuse report',
-        actorId,
-      });
-    }
     return true;
   }
 }

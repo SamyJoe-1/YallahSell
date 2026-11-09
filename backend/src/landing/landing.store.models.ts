@@ -295,6 +295,8 @@ export class StoreSettingsModel {
   @Field(() => LandingLocaleGql) locale!: LandingLocaleGql;
   @Field(() => String, { nullable: true }) whatsapp?: string | null;
   @Field() active!: boolean;
+  /** 114 — full access: saves publish without review. */
+  @Field({ defaultValue: false }) trusted!: boolean;
   @Field() exists!: boolean;
   /** Absolute `/s/<slug>` on the storefront origin, once it exists and is on. */
   @Field(() => String, { nullable: true }) publicUrl?: string | null;
@@ -465,6 +467,9 @@ export class SaveStoreInput {
 
   @Field({ defaultValue: false }) @IsBoolean() resetLayout: boolean = false;
 
+  /** Products open as one-page landing pages. Absent = keep the saved value (a NEW store starts ON). */
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() landingMode?: boolean;
+
   /** 085 — store-wide pixels. Absent = keep the saved ones. */
   @Field(() => [LandingPixelInput], { nullable: true })
   @IsOptional()
@@ -590,11 +595,10 @@ export class StoreRowModel {
   @Field(() => String, { nullable: true }) logoUrl?: string | null;
   @Field() brandColor!: string;
   @Field() active!: boolean;
+  @Field({ defaultValue: false }) trusted!: boolean;
   @Field(() => String, { nullable: true }) publicUrl?: string | null;
   @Field(() => Int) livePages!: number;
   @Field(() => Int) pendingPages!: number;
-  /** 103 — open public abuse reports on this store. */
-  @Field(() => Int) openReports!: number;
   @Field() createdAt!: string;
 }
 
@@ -661,7 +665,8 @@ export class ConnectStoreDomainInput {
   /** Staff only — same scoping as `SaveStoreInput.merchantId`. */
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
 }
-
+
+
 /* ── 104 — store protection: landing mode + country lock ─────────────────── */
 @InputType('StoreProtectionInput')
 export class StoreProtectionInput {

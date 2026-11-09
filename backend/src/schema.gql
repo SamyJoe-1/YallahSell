@@ -2775,6 +2775,7 @@ enum LandingTemplate {
   card
   editorial
   flyer
+  minimal
 }
 
 type LandingTheme {
@@ -3087,7 +3088,6 @@ type Mutation {
   checkStoreDomain(merchantId: String): StoreDomainInfo!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
-  closeStoreAbuseReport(id: ID!): Boolean!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
   connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
   convertLandingLead(id: ID!): LandingLeadConvert!
@@ -3281,7 +3281,6 @@ type Mutation {
   removeOrderItem(itemId: ID!): Boolean!
   removeStoreDomain(merchantId: String): StoreDomainInfo!
   reopenLandingPage(id: ID!): LandingRow!
-  reportStore(input: ReportStoreInput!): Boolean!
 
   """
   Generate a structured PDF of the current report (every figure, every row). xlsx is produced client-side.
@@ -3365,6 +3364,7 @@ type Mutation {
   setStorePages(input: StorePagesInput!): Boolean!
   setStorePlan(input: SetStorePlanInput!): Boolean!
   setStoreProtection(input: StoreProtectionInput!): StoreSettings!
+  setStoreTrusted(merchantId: String!, trusted: Boolean!): Boolean!
 
   """
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
@@ -5167,7 +5167,7 @@ type Query {
   landingPageDetail(id: ID!): LandingPageDetail!
   landingPageSeed(countryId: Int!, locale: LandingLocale!, market: LandingMarket!, merchantId: String, productId: Int!, template: LandingTemplate!): LandingSeed!
   landingPages(countryId: Int, market: LandingMarket, page: Int! = 1, perPage: Int! = 25, search: String, status: LandingStatus, template: LandingTemplate, userId: String): LandingPageList!
-  landingProductPicker(countryId: Int, market: LandingMarket!, merchantId: String, search: String): [LandingProductCard!]!
+  landingProductPicker(categoryId: Int, countryId: Int, market: LandingMarket!, merchantId: String, search: String): [LandingProductCard!]!
   marginProfile(id: ID!): MarginProfile!
   marginProfiles(countryId: Int, search: String): [MarginProfile!]!
   me: AuthUser!
@@ -5526,7 +5526,6 @@ type Query {
   """
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   store(slug: String!): Store
-  storeAbuseReports(merchantId: String, page: Int! = 1, perPage: Int! = 25, status: StoreAbuseStatus): StoreAbuseReportList!
   storeBilling(merchantId: String): StoreBilling!
   storeDomain(merchantId: String): StoreDomainInfo!
   storeHost(host: String!): StoreHost
@@ -5738,16 +5737,6 @@ type ReportProductModel {
   thumbnail: String
 }
 
-input ReportStoreInput {
-  captchaToken: String
-  contact: String
-  details: String
-  deviceId: String
-  fingerprint: String
-  reason: String!
-  storeSlug: String!
-}
-
 type ReportSummaryModel {
   delivered: Int!
   deliveredPrev: Int!
@@ -5923,6 +5912,7 @@ input SaveStoreInput {
   about: String
   bannerUrl: String
   brandColor: String!
+  landingMode: Boolean
   layout: StoreLayoutInput
   locale: LandingLocale!
   logoUrl: String
@@ -6371,28 +6361,6 @@ type Store {
   whatsapp: String
 }
 
-type StoreAbuseReport {
-  contact: String
-  createdAt: String!
-  details: String
-  id: ID!
-  merchantId: String!
-  reason: String!
-  status: StoreAbuseStatus!
-  storeName: String!
-  storeSlug: String!
-}
-
-type StoreAbuseReportList {
-  pageInfo: AdminPageInfo!
-  rows: [StoreAbuseReport!]!
-}
-
-enum StoreAbuseStatus {
-  closed
-  open
-}
-
 type StoreBilling {
   amount: String!
   charges: [StoreBillingCharge!]!
@@ -6606,10 +6574,10 @@ type StoreRow {
   merchantId: String!
   merchantName: String
   name: String!
-  openReports: Int!
   pendingPages: Int!
   publicUrl: String
   slug: String!
+  trusted: Boolean!
 }
 
 type StoreSection {
@@ -6681,6 +6649,7 @@ type StoreSettings {
   stats: StoreStats!
   tagline: String
   theme: String!
+  trusted: Boolean!
   whatsapp: String
 }
 

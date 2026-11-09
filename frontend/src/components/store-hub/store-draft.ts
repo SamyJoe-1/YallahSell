@@ -20,6 +20,8 @@ export interface StoreDraft {
   locale: LandingLocale;
   whatsapp: string;
   pixels: LandingPixel[];
+  /** Products open as one-page landing pages. A new store starts ON. */
+  landingMode: boolean;
 }
 
 /** Our primary — what a brand-new store starts in. */
@@ -39,6 +41,7 @@ export function draftFrom(s: StoreSettings | null): StoreDraft {
     locale: s?.locale ?? "ar",
     whatsapp: s?.whatsapp ?? "",
     pixels: s?.pixels ?? [],
+    landingMode: s?.landingMode ?? true,
   };
 }
 
@@ -83,6 +86,7 @@ export function saveInput(
     locale: d.locale,
     whatsapp: d.whatsapp.trim() || undefined,
     pixels: d.pixels,
+    landingMode: d.landingMode,
     // The page list is owned by the Products tab; a save from anywhere else
     // re-sends what is there now, unchanged.
     pages: (s?.pages ?? []).map((p) => ({ id: p.id, visible: p.storeVisible })),

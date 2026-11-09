@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { ArrowSlider } from "@/components/ui/ArrowSlider";
 import type { LandingTemplate } from "@/lib/api/landing";
 
 /**
@@ -22,48 +23,85 @@ import type { LandingTemplate } from "@/lib/api/landing";
 const CANVAS_W = 300;
 const CANVAS_H = 420;
 
-export const TEMPLATES: LandingTemplate[] = ["card", "flyer", "editorial"];
+export const TEMPLATES: LandingTemplate[] = ["card", "flyer", "editorial", "minimal"];
 
 export function TemplateGallery({
   value,
   onChange,
   thumbnail,
   title,
+  compact = false,
 }: {
   value: LandingTemplate | null;
   onChange: (t: LandingTemplate) => void;
   thumbnail?: string | null;
   title: string;
+  /** Small fixed-size covers (cropped to the top of the page). */
+  compact?: boolean;
 }) {
+  // Horizontal slider, ~5 covers per row on desktop, ~2.5 on a phone; a cover
+  // is the REAL page's screenshot (`/lp-templates/<id>.jpg`), falling back to
+  // the drawn sketch only if that file is missing.
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-      {TEMPLATES.map((tpl) => {
-        const selected = value === tpl;
-        return (
-          <button
-            key={tpl}
-            type="button"
-            onClick={() => onChange(tpl)}
-            aria-pressed={selected}
-            className={cn(
-              "relative overflow-hidden rounded-[var(--radius-lg)] border-2 transition-colors",
-              selected ? "border-primary-500" : "border-[var(--border)] hover:border-primary-300",
-            )}
-          >
-            <Stage>
-              <Preview template={tpl} thumbnail={thumbnail} title={title} />
-            </Stage>
-            {selected ? (
-              <span className="absolute end-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-primary-500 text-white shadow">
-                <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" aria-hidden>
-                  <path d="m4.5 10.5 3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
+    <ArrowSlider role="radiogroup" className="gap-2.5">
+      {TEMPLATES.map((tpl) => (
+        <Cover key={tpl} compact={compact} tpl={tpl} selected={value === tpl} onPick={() => onChange(tpl)} thumbnail={thumbnail} title={title} />
+      ))}
+    </ArrowSlider>
+  );
+}
+
+function Cover({
+  compact,
+  tpl,
+  selected,
+  onPick,
+  thumbnail,
+  title,
+}: {
+  compact: boolean;
+  tpl: LandingTemplate;
+  selected: boolean;
+  onPick: () => void;
+  thumbnail?: string | null;
+  title: string;
+}) {
+  const [missing, setMissing] = React.useState(false);
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onPick}
+      className={cn(
+        "relative shrink-0 snap-start overflow-hidden rounded-[var(--radius-md)] border-2 transition-colors",
+        compact ? "w-[104px]" : "w-[40%] sm:w-[calc(20%-0.5rem)] sm:min-w-[132px]",
+        selected ? "border-primary-500" : "border-[var(--border)] hover:border-primary-300",
+      )}
+    >
+      {missing ? (
+        <Stage>
+          <Preview template={tpl} thumbnail={thumbnail} title={title} />
+        </Stage>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/lp-templates/${tpl}.png`}
+          alt={tpl}
+          draggable={false}
+          loading="lazy"
+          onError={() => setMissing(true)}
+          className={cn("block w-full object-cover object-top", compact ? "aspect-[3/5]" : "aspect-[5/7]")}
+        />
+      )}
+      {selected ? (
+        <span className="absolute end-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-primary-500 text-white shadow">
+          <svg viewBox="0 0 20 20" className="h-3 w-3" fill="none" aria-hidden>
+            <path d="m4.5 10.5 3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      ) : null}
+    </button>
   );
 }
 

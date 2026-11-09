@@ -71,6 +71,7 @@ const TEMPLATE_KEY: Record<LandingTemplate, MessageKey> = {
   card: "lp.tpl.card",
   flyer: "lp.tpl.flyer",
   editorial: "lp.tpl.editorial",
+  minimal: "lp.tpl.minimal",
 };
 
 const STEP_KEYS = [
@@ -777,6 +778,9 @@ export function Step2Product({
   countryFilter,
   onCountryFilter,
   countries,
+  categories,
+  categoryFilter = "",
+  onCategoryFilter,
   searching,
   cards,
   picked,
@@ -788,6 +792,10 @@ export function Step2Product({
   countryFilter: string;
   onCountryFilter: (v: string) => void;
   countries: AdminCountryRow[];
+  /** Optional category filter (store product form). */
+  categories?: Array<{ id: string; name: string }>;
+  categoryFilter?: string;
+  onCategoryFilter?: (v: string) => void;
   searching: boolean;
   cards: CardData[];
   picked: CardData | null;
@@ -814,6 +822,20 @@ export function Step2Product({
             placeholder={t("lp.allCountries")}
           />
         </div>
+        {categories && onCategoryFilter ? (
+          <div className="sm:w-56">
+            <SearchSelectField
+              label=""
+              value={categoryFilter}
+              onChange={onCategoryFilter}
+              options={[
+                { value: "", label: t("lp.allCategories") },
+                ...categories.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+              placeholder={t("lp.allCategories")}
+            />
+          </div>
+        ) : null}
       </div>
 
       {searching ? (
@@ -846,6 +868,7 @@ export function Step2Product({
 
 export function Step4Details({
   hideBrand = false,
+  compact = false,
   t,
   skus,
   setSkus,
@@ -870,6 +893,8 @@ export function Step4Details({
 }: {
   /** Store product form: the brand is the STORE's, not asked per product. */
   hideBrand?: boolean;
+  /** Dense layout for the store product form: fewer rows, smaller gaps. */
+  compact?: boolean;
   t: (k: MessageKey) => string;
   skus: LandingEditorSku[];
   setSkus: React.Dispatch<React.SetStateAction<LandingEditorSku[]>>;
@@ -893,7 +918,7 @@ export function Step4Details({
   feeProfileOptions: ProfileFeePick[];
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className={compact ? "flex flex-col gap-3" : "flex flex-col gap-5"}>
       <div>
         <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
           {t("lp.price.title")}
@@ -950,8 +975,8 @@ export function Step4Details({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <TextField label={t("lp.field.title")} name="title" required wide maxLength={200} value={title} onChange={setTitle} />
+      <div className={compact ? "grid gap-2.5 sm:grid-cols-3" : "grid gap-3 sm:grid-cols-2"}>
+        <TextField label={t("lp.field.title")} name="title" required wide={!compact} maxLength={200} value={title} onChange={setTitle} />
         <TextField
           label={t("lp.field.slug")}
           name="slug"
@@ -996,7 +1021,7 @@ export function Step4Details({
         <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
           {t("lp.photos.title")}
         </h3>
-        <div className="mt-2 grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <div className={compact ? "mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6" : "mt-2 grid gap-3 sm:grid-cols-3 lg:grid-cols-4"}>
           {images.map((img, i) => (
             <div key={`${img.url}-${i}`} className="flex flex-col gap-1.5">
               <MediaInput
