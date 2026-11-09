@@ -14,7 +14,7 @@ import { normaliseWhatsapp, OfferError, readOffers } from './landing.offers';
 import { markFrom } from './landing.content';
 import { assertPixels, PixelError, readPixels } from './landing.pixels';
 import { readTheme } from './landing.store.themes';
-import { storeHomeUrl } from './store-domain.host';
+import { storeHomeUrl, subdomainUrl } from './store-domain.host';
 import { LandingStatusGql, type LandingLocaleGql } from './landing.models';
 import type {
   SaveStoreInput,
@@ -763,7 +763,7 @@ export class LandingStoreService {
         brandColor: s.brandColor,
         active: s.active,
         trusted: s.trusted,
-        publicUrl: s.active && PUBLIC_CATALOG_URL ? `${PUBLIC_CATALOG_URL}/s/${s.slug}` : null,
+        publicUrl: s.active ? subdomainUrl(s.slug) ?? (PUBLIC_CATALOG_URL ? `${PUBLIC_CATALOG_URL}/s/${s.slug}` : null) : null,
         livePages: n(s.merchantId, 'approved'),
         pendingPages: n(s.merchantId, 'pending'),
         createdAt: s.createdAt.toISOString(),
