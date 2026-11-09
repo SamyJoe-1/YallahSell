@@ -294,6 +294,13 @@ export class AdminUsersArgs extends AdminListArgs {
   @IsString()
   @Matches(/^\d{1,18}$/)
   referredBy?: string;
+
+  /** Only users managed by this account manager (`users.account_manager_id`). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,18}$/)
+  accountManagerId?: string;
 }
 
 @ArgsType()

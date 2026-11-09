@@ -21,7 +21,7 @@ import type {
   FilterOption,
   BulkAction,
 } from "@/components/table/types";
-import { fetchRoleOptions, fetchUser, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { fetchAccountManagers, fetchRoleOptions, fetchUser, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
 import {
   setUserActive,
   mintAccessLink,
@@ -151,6 +151,13 @@ export default function UsersPage() {
         setRoleOptions(rs.map((r) => ({ value: r.key, label: `${r.name} (${r.scope})` }))),
       )
       .catch(() => setRoleOptions([]));
+  }, []);
+
+  const [managerOptions, setManagerOptions] = React.useState<FilterOption[]>([]);
+  React.useEffect(() => {
+    fetchAccountManagers()
+      .then((ms) => setManagerOptions(ms.map((m) => ({ value: m.id, label: m.label }))))
+      .catch(() => setManagerOptions([]));
   }, []);
 
   // "Referred by" filter (affiliate): pick the referrer by name/handle. The
@@ -373,8 +380,15 @@ export default function UsersPage() {
         resolveLabel: (v) => referrerLabels.current.get(v),
         placeholder: "Referred by",
       },
+      {
+        key: "accountManagerId",
+        label: t("col.accountManager"),
+        kind: "select",
+        searchable: true,
+        options: managerOptions,
+      },
     ],
-    [t, roleOptions, loadReferrers, labelVer],
+    [t, roleOptions, managerOptions, loadReferrers, labelVer],
   );
 
   // Create and edit are ROUTES now, not dialogs — see `UserForm`. Only the

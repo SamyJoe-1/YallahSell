@@ -5031,7 +5031,7 @@ type Query {
   adminTraders(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminTraderPage!
   adminUser(id: ID!): AdminUserRow!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
-  adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
+  adminUsers(accountManagerId: String, active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
 
   """
   Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.

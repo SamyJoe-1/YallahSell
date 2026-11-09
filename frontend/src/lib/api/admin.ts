@@ -104,10 +104,10 @@ export async function fetchUsers(
   const res = await gql<{ adminUsers: { rows: AdminUserRow[]; pageInfo: PageInfo } }>(
     `query AdminUsers(${LIST_VARS}, $roleKeys: [String!], $status: String,
                       $active: Boolean, $countryCode: String, $verified: Boolean,
-                      $referredBy: String) {
+                      $referredBy: String, $accountManagerId: String) {
        adminUsers(${LIST_ARGS}, roleKeys: $roleKeys, status: $status,
                   active: $active, countryCode: $countryCode, verified: $verified,
-                  referredBy: $referredBy) {
+                  referredBy: $referredBy, accountManagerId: $accountManagerId) {
          rows { id username firstName lastName email phone avatar countryCode
                 status active emailVerified phoneVerified twoFactorEmail overrideCount
                 storeName accountManagerId accountManagerLabel createdAt
@@ -123,6 +123,7 @@ export async function fetchUsers(
       countryCode: q.get("countryCode") || undefined,
       verified: bool(q.get("verified")),
       referredBy: q.get("referredBy") || undefined,
+      accountManagerId: q.get("accountManagerId") || undefined,
     },
     { auth: true },
   );

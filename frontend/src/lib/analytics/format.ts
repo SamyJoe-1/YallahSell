@@ -13,6 +13,11 @@ const MONEY = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 0,
   maximumFractionDigits: 0,
 });
+/** Exact money: no decimals when whole, up to 2 when they exist (3,219.5 / 71.83 / 655). */
+const MONEY_EXACT = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
 const MONEY_2 = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -65,7 +70,7 @@ export function currencyPrefix(code: string): string {
 export function fmtMoney(
   value: number | string,
   currency = "USD",
-  opts: { compact?: boolean; cents?: boolean; symbol?: string | null } = {},
+  opts: { compact?: boolean; cents?: boolean; exact?: boolean; symbol?: string | null } = {},
 ): string {
   const n = typeof value === "string" ? Number(value) : value;
   if (!Number.isFinite(n)) return "—";
@@ -79,6 +84,7 @@ export function fmtMoney(
     if (abs >= 1_000_000) return `${DEC1.format(n / 1_000_000)}M ${sym}`;
     if (abs >= 10_000) return `${DEC1.format(n / 1_000)}k ${sym}`;
   }
+  if (opts.exact && !opts.cents) return `${MONEY_EXACT.format(n)} ${sym}`;
   return `${(opts.cents ? MONEY_2 : MONEY).format(
     opts.cents ? n : Math.round(n),
   )} ${sym}`;

@@ -108,7 +108,8 @@ export default function ReportsPage() {
   const cur = payload?.displayCurrency ?? "USD";
   const curSym = payload?.displayCurrencySymbol ?? undefined;
   const m = (v: number | string, o?: { compact?: boolean; cents?: boolean }): string =>
-    fmtMoney(v, cur, { ...o, symbol: curSym });
+    // exact: whole numbers stay whole, otherwise up to 2 decimals — so tables add up to the wallet.
+    fmtMoney(v, cur, { exact: true, ...o, symbol: curSym });
 
   const trendLabels = React.useMemo(
     () => (payload?.trend ?? []).map((b) => b.label),

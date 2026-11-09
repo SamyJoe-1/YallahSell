@@ -455,6 +455,7 @@ export class AdminUsersService {
     if (args.active !== undefined) where.active = args.active;
     // Affiliate (099) — indexed by users_referred_by_idx.
     if (args.referredBy) where.referredBy = BigInt(args.referredBy);
+    if (args.accountManagerId) where.accountManagerId = BigInt(args.accountManagerId);
     if (args.countryCode) where.countryCode = args.countryCode.toUpperCase();
     if (args.verified !== undefined) {
       where.emailVerifiedAt = args.verified ? { not: null } : null;

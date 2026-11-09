@@ -357,8 +357,8 @@ export class ReportsService {
         SUM(o.status = 'delivered')                                          AS delivered,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_BASE_EXPR}   ELSE 0 END) AS margin_base,
+        SUM(${MARGIN_LOCAL_EXPR}) AS margin_local,
+        SUM(${MARGIN_BASE_EXPR}) AS margin_base,
         COUNT(DISTINCT CASE WHEN o.status = 'delivered' THEN o.currency_code END)   AS delivered_currencies,
         COUNT(DISTINCT o.currency_code)                                      AS all_currencies,
         MAX(o.currency_code)                                                 AS any_currency,
@@ -384,8 +384,8 @@ export class ReportsService {
         SUM(o.status = 'delivered')                         AS delivered,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_BASE_EXPR}   ELSE 0 END) AS margin_base,
+        SUM(${MARGIN_LOCAL_EXPR}) AS margin_local,
+        SUM(${MARGIN_BASE_EXPR}) AS margin_base,
         SUM(o.status IN ('processing','no_answer'))         AS mix_processing,
         SUM(o.status = 'delayed')                           AS mix_delayed,
         SUM(o.status = 'cancelled')                         AS mix_cancelled,
@@ -439,8 +439,8 @@ export class ReportsService {
         SUM(${SHIPPED_IN})                         AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_BASE_EXPR}   ELSE 0 END) AS margin_base
+        SUM(${MARGIN_LOCAL_EXPR}) AS margin_local,
+        SUM(${MARGIN_BASE_EXPR}) AS margin_base
       FROM orders o
       ${ORDER_FEES_JOIN}
       WHERE ${scopeWhere(scope)}
@@ -456,11 +456,20 @@ export class ReportsService {
         COUNT(DISTINCT o.id)                                AS orders,
         COUNT(DISTINCT CASE WHEN o.status = 'delivered' THEN o.id END) AS delivered,
         COUNT(DISTINCT CASE WHEN ${SHIPPED_IN} THEN o.id END) AS denom,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_BASE_EXPR}   ELSE 0 END) AS margin_base
-      FROM (SELECT DISTINCT order_id, product_id FROM order_items) oi
+        SUM(oi.w * CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
+        SUM(oi.w * CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
+        SUM(oi.w * ${MARGIN_LOCAL_EXPR}) AS margin_local,
+        SUM(oi.w * ${MARGIN_BASE_EXPR}) AS margin_base
+      FROM (
+        -- One row per (order, product) with that product's SHARE of the order
+        -- (1 ÷ distinct products in it). An order's money is split across its
+        -- products instead of being counted whole in every row, so the product
+        -- rows add up to exactly the order totals (wallet / Margin profit).
+        SELECT d.order_id, d.product_id, 1 / c.n AS w
+          FROM (SELECT DISTINCT order_id, product_id FROM order_items) d
+          JOIN (SELECT order_id, COUNT(DISTINCT product_id) AS n FROM order_items GROUP BY order_id) c
+            ON c.order_id = d.order_id
+      ) oi
       JOIN orders o ON o.id = oi.order_id
       ${ORDER_FEES_JOIN}
       WHERE ${scopeWhere(scope)}

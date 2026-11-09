@@ -11,7 +11,7 @@
  * Definitions (owner spec, 2026-10-14):
  *   Revenue  = Σ grand_total of every order that is not cancelled / duplicated /
  *              returned.
- *   Earnings = Σ margin of DELIVERED orders — the exact `MARGIN_LOCAL_EXPR` of
+ *   Earnings = NET: Σ margin of DELIVERED orders − return fees (2026-11: matches wallet); — the exact `MARGIN_LOCAL_EXPR` of
  *              reports.sql.ts (grand_total − costs − delivery/call-centre/RTO
  *              fees − itemised fees). Rate = delivered / (wfd+dip+delivered+
  *              returned), the Insights `SHIPPED_STATUSES` denominator.
@@ -163,9 +163,17 @@ export function foldRollup(
   const returned = groups.filter((g) => g.status === 'returned');
   const sumCount = (gs: RollupGroup[]): number =>
     gs.reduce((a, g) => a + g.count, 0);
+  // Earnings are NET, same as the wallet and Reports Margin profit: delivered
+  // profit minus the fees returned orders still cost. The count stays "delivered".
+  const earnings = block(
+    [...delivered, ...returned],
+    (g) => (g.status === 'returned' ? g.retFees.negated() : g.margin),
+    symbolOf,
+  );
+  earnings.count = sumCount(delivered);
   return {
     revenue: block(revenue, (g) => g.grand, symbolOf),
-    earnings: block(delivered, (g) => g.margin, symbolOf),
+    earnings,
     returns: block(returned, (g) => g.retFees, symbolOf),
     delivered: sumCount(delivered),
     shipped: sumCount(groups.filter((g) => SHIPPED.includes(g.status))),

@@ -134,21 +134,53 @@ export const ORDER_FEES_JOIN = Prisma.sql`
  * currency. Revenue (grand_total) minus product cost minus operation fees.
  * `rto_fee` is 0 on a delivered order but kept for symmetry.
  */
-export const MARGIN_LOCAL_EXPR = Prisma.raw(`(
-  o.grand_total
-  - o.primary_cost_total - o.lift_cost_total - o.free_gift_cost
-  - o.delivery_fee - o.callcenter_fee - o.rto_fee
-  - COALESCE(ff.fees, 0)
-)`);
+/**
+ * 080 rule, shared with the Orders-page Earnings card (`snapOf` in
+ * order-money-rollup.service.ts) and the wallet: a delivered, finance-managed,
+ * Payment-ON order earns NOTHING until "Set as paid" — its fees and profit are
+ * not released to the wallet before that. Without this guard Reports counted the
+ * profit of unpaid orders while the wallet (and the Orders page) did not, so
+ * Margin profit could never reconcile with Total Orders − Total Fees.
+ * Callers only evaluate this inside `CASE WHEN o.status = 'delivered'`.
+ */
+const AWAITING_PAYMENT = `(o.finance_managed = 1 AND o.payment = 'unpaid')`;
 
-/** The same expression converted to USD (base). */
-export const MARGIN_BASE_EXPR = Prisma.raw(`(
-  (
+const DELIVERED_MARGIN = `(
     o.grand_total
     - o.primary_cost_total - o.lift_cost_total - o.free_gift_cost
     - o.delivery_fee - o.callcenter_fee - o.rto_fee
     - COALESCE(ff.fees, 0)
-  ) / o.exchange_rate
+  )`;
+/** Fees a RETURNED order still costs the merchant — the wallet charges them and
+ *  the Orders page "Returns" card shows the same `rto_fee + fees_total`. */
+const RETURN_LOSS = `(o.rto_fee + COALESCE(o.fees_total, 0))`;
+
+/**
+ * NET margin profit of one order, in LOCAL currency — the money actually made:
+ *   delivered → revenue − costs − fees (0 while awaiting payment, see above)
+ *   returned  → minus the fees it still costs (a returned order is a loss)
+ *   other     → 0
+ * Use it as a plain `SUM(MARGIN_LOCAL_EXPR)` — it carries its own status logic,
+ * so Margin profit = wallet Total Orders − Total Fees (delivered profit minus
+ * return fees) for the same period.
+ */
+export const MARGIN_LOCAL_EXPR = Prisma.raw(`(
+  CASE
+    WHEN o.status = 'delivered' THEN
+      CASE WHEN ${AWAITING_PAYMENT} THEN 0 ELSE ${DELIVERED_MARGIN} END
+    WHEN o.status = 'returned' THEN -${RETURN_LOSS}
+    ELSE 0
+  END
+)`);
+
+/** The same expression converted to USD (base). */
+export const MARGIN_BASE_EXPR = Prisma.raw(`(
+  CASE
+    WHEN o.status = 'delivered' THEN
+      CASE WHEN ${AWAITING_PAYMENT} THEN 0 ELSE ${DELIVERED_MARGIN} / o.exchange_rate END
+    WHEN o.status = 'returned' THEN -${RETURN_LOSS} / o.exchange_rate
+    ELSE 0
+  END
 )`);
 
 export const REVENUE_LOCAL_EXPR = Prisma.raw('o.grand_total');
