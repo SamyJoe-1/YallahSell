@@ -1025,6 +1025,18 @@ export class SaveLandingPageInput {
  * render the storefront's card component rather than a second one that drifts.
  */
 @ObjectType('LandingProductCard')
+export class LandingPickerOptionModel {
+  @Field(() => Int) id!: number;
+  @Field() name!: string;
+}
+
+@ObjectType()
+export class LandingPickerFiltersModel {
+  @Field(() => [LandingPickerOptionModel]) countries!: LandingPickerOptionModel[];
+  @Field(() => [LandingPickerOptionModel]) categories!: LandingPickerOptionModel[];
+}
+
+@ObjectType()
 export class LandingProductCardModel {
   @Field(() => Int) id!: number;
   @Field() slug!: string;

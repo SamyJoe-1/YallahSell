@@ -13,7 +13,7 @@ import { friendlyMessage } from "@/lib/useResource";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
-import { fetchCountries, fetchUsers, type AdminCountryRow, type AdminUserRow } from "@/lib/api/admin";
+import { fetchUsers, type AdminUserRow } from "@/lib/api/admin";
 import { fetchProfileFeePicks, type ProfileFeePick } from "@/lib/api/finance";
 import { formatMoney } from "@/lib/api/wallet";
 import {
@@ -22,6 +22,7 @@ import {
   fetchLandingSeed,
   marketLabel,
   saveLandingPage,
+  fetchLandingPickerFilters,
   type LandingEditorSku,
   type LandingImage,
   type LandingLocale,
@@ -112,7 +113,7 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
   // ── Step 2 ────────────────────────────────────────────────────────────────
   const [search, setSearch] = React.useState("");
   const [countryFilter, setCountryFilter] = React.useState("");
-  const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
+  const [countries, setCountries] = React.useState<Array<{ id: number; name: string }>>([]);
   const [cards, setCards] = React.useState<CardData[]>([]);
   const [searching, setSearching] = React.useState(false);
   const [picked, setPicked] = React.useState<CardData | null>(null);
@@ -156,7 +157,13 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
 
   React.useEffect(() => {
     const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
-    fetchCountries(q).then((p) => setCountries(p.rows)).catch(() => setCountries([]));
+    // Seller-safe: the admin countries list needs countries.view (sellers lack it).
+    fetchLandingPickerFilters()
+      .then((f) => setCountries(f.countries))
+      .catch((e) => {
+        console.error("[landing-wizard] picker filters failed", e);
+        setCountries([]);
+      });
   }, []);
 
   React.useEffect(() => {
@@ -791,7 +798,7 @@ export function Step2Product({
   onSearch: (v: string) => void;
   countryFilter: string;
   onCountryFilter: (v: string) => void;
-  countries: AdminCountryRow[];
+  countries: Array<{ id: number; name: string }>;
   /** Optional category filter (store product form). */
   categories?: Array<{ id: string; name: string }>;
   categoryFilter?: string;

@@ -9,11 +9,11 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { useI18n } from "@/lib/i18n";
-import { fetchCategories, fetchCountries, type AdminCategoryRow, type AdminCountryRow } from "@/lib/api/admin";
 import { fetchProfileFeePicks, type ProfileFeePick } from "@/lib/api/finance";
 import { formatMoney } from "@/lib/api/wallet";
 import {
   fetchLandingPage,
+  fetchLandingPickerFilters,
   fetchLandingProducts,
   fetchLandingSeed,
   fetchStorePreview,
@@ -109,9 +109,9 @@ export function StoreProductForm({
   const [market, setMarket] = React.useState<LandingMarket>("dropshipping");
   const [search, setSearch] = React.useState("");
   const [countryFilter, setCountryFilter] = React.useState("");
-  const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
+  const [countries, setCountries] = React.useState<Array<{ id: number; name: string }>>([]);
   const [categoryFilter, setCategoryFilter] = React.useState("");
-  const [categories, setCategories] = React.useState<AdminCategoryRow[]>([]);
+  const [categories, setCategories] = React.useState<Array<{ id: string; name: string }>>([]);
   const [cards, setCards] = React.useState<CardData[]>([]);
   const [searching, setSearching] = React.useState(false);
   const [picked, setPicked] = React.useState<CardData | null>(null);
@@ -144,10 +144,18 @@ export function StoreProductForm({
 
   React.useEffect(() => {
     const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
-    fetchCountries(q).then((p) => setCountries(p.rows)).catch(() => setCountries([]));
-    fetchCategories(new URLSearchParams({ page: "1", perPage: "200", date: "all", active: "1" }))
-      .then((p) => setCategories(p.rows))
-      .catch(() => setCategories([]));
+    // Seller-safe options (the admin list queries need countries.view /
+    // categories.view, which sellers do not hold → empty dropdowns).
+    fetchLandingPickerFilters()
+      .then((f) => {
+        setCountries(f.countries);
+        setCategories(f.categories.map((c) => ({ id: String(c.id), name: c.name })));
+      })
+      .catch((e) => {
+        console.error("[store-product] picker filters failed", e);
+        setCountries([]);
+        setCategories([]);
+      });
   }, []);
 
   /* ── edit: load the page ─────────────────────────────────────────────────── */
@@ -512,7 +520,7 @@ export function StoreProductForm({
               countryFilter={countryFilter}
               onCountryFilter={setCountryFilter}
               countries={countries}
-              categories={categories.map((c) => ({ id: c.id, name: c.nameEn || c.nameAr }))}
+              categories={categories}
               categoryFilter={categoryFilter}
               onCategoryFilter={setCategoryFilter}
               searching={searching}

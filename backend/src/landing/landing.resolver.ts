@@ -37,6 +37,7 @@ import {
   LandingDetailModel,
   LandingListArgs,
   LandingPageListModel,
+  LandingPickerFiltersModel,
   LandingProductCardModel,
   LandingProductSearchArgs,
   LandingRowModel,
@@ -302,6 +303,13 @@ export class LandingResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<LandingDetailModel> {
     return this.service.detail(id, me.id);
+  }
+
+  /** Country / category options for the picker — merchant-safe (see service). */
+  @Query(() => LandingPickerFiltersModel)
+  @Permissions('landing-pages.manage')
+  landingPickerFilters(): Promise<LandingPickerFiltersModel> {
+    return this.service.pickerFilters();
   }
 
   /**

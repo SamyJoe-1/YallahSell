@@ -433,6 +433,26 @@ export async function fetchLandingPage(id: string): Promise<LandingDetail> {
  * ruling for this screen and it is also what keeps a `COUNT(*)` over a fulltext
  * predicate off a type-ahead.
  */
+/** Country / category options for the product picker (seller-safe). */
+export async function fetchLandingPickerFilters(): Promise<{
+  countries: Array<{ id: number; name: string }>;
+  categories: Array<{ id: number; name: string }>;
+}> {
+  const res = await gql<{
+    landingPickerFilters: {
+      countries: Array<{ id: number; name: string }>;
+      categories: Array<{ id: number; name: string }>;
+    };
+  }>(
+    `query LandingPickerFilters {
+       landingPickerFilters { countries { id name } categories { id name } }
+     }`,
+    {},
+    { auth: true },
+  );
+  return res.landingPickerFilters;
+}
+
 export async function fetchLandingProducts(params: {
   search?: string;
   countryId?: number;

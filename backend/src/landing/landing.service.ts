@@ -1155,6 +1155,39 @@ export class LandingService {
    * REFERENCE READS (cached, reference tier — §5.1)
    * ══════════════════════════════════════════════════════════════════════ */
 
+  /**
+   * Country / category options for the product picker's two selects.
+   * Merchant-safe: names + ids of ACTIVE rows only (the admin list queries need
+   * `countries.view` / `categories.view`, which sellers do not hold — that was
+   * why the dropdowns came up empty for them).
+   * CACHE: key `cat:lp:picker-filters`, reference tier TTL, flushed with the
+   * `lp` namespace bump; reference data changes rarely.
+   */
+  async pickerFilters(): Promise<{
+    countries: Array<{ id: number; name: string }>;
+    categories: Array<{ id: number; name: string }>;
+  }> {
+    return this.cache.getOrLoad('cat:lp:picker-filters', LandingService.TTL_REF, async () => {
+      const [countries, categories] = await Promise.all([
+        this.db.country.findMany({
+          where: { active: true, deletedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          select: { id: true, nameEn: true, nameAr: true },
+        }),
+        this.db.category.findMany({
+          where: { active: true, deletedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          select: { id: true, nameEn: true, nameAr: true },
+        }),
+      ]);
+      const pick = (r: { id: number; nameEn: string; nameAr: string }) => ({
+        id: r.id,
+        name: r.nameEn || r.nameAr,
+      });
+      return { countries: countries.map(pick), categories: categories.map(pick) };
+    });
+  }
+
   private async countryFees(): Promise<
     Map<number, { total: Prisma.Decimal; minBp: number; maxBp: number }>
   > {
