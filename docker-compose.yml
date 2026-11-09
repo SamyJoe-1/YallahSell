@@ -170,6 +170,9 @@ services:
       # 090 seller custom domains without Cloudflare for SaaS. CNAME_TARGET turns
       # the Domain tab on; QUEUE_DIR is the folder shared with the host worker
       # that gets the certificate + writes the nginx block (deploy/store-domains).
+      # STORE_ROOT_URL (e.g. https://yallahsell.shop) makes every store answer on
+      # https://<slug>.<root> and makes that its default/canonical link.
+      STORE_ROOT_URL: ${STORE_ROOT_URL:-}
       STORE_CNAME_TARGET: ${STORE_CNAME_TARGET:-}
       STORE_QUEUE_DIR: ${STORE_QUEUE_DIR:-}
 

@@ -54,7 +54,11 @@ export default function MerchantAddProductPage() {
   React.useEffect(() => {
     fetchPickerFilters(locale)
       .then(setFilters)
-      .catch(() => setFilters({ categories: [], countries: [] }));
+      .catch((e) => {
+        // Was silent — an empty dropdown with no trace. Surface the real cause.
+        console.error("[picker] merchantPickerFilters failed", e);
+        setFilters({ categories: [], countries: [] });
+      });
   }, [locale]);
 
   // Debounce the search box; any filter change goes back to page 1.

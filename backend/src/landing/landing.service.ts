@@ -1339,7 +1339,15 @@ export class LandingService {
       if (e instanceof SlugError) throw AppException.validation(e.message);
       throw e;
     }
-    await this.assertSlugFree(slug, existing?.id ?? null);
+    // A NEW page whose slug is taken (by ANY seller — the URL space is global)
+    // gets the next free `-2`, `-3`… instead of an error the seller can do
+    // nothing useful about. Editing an existing page keeps the strict check: its
+    // URL may already carry traffic and must never change behind his back.
+    if (existing) {
+      await this.assertSlugFree(slug, existing.id);
+    } else {
+      slug = await this.firstFreeSlug(slug);
+    }
 
     // ── The product, the country, the pool ───────────────────────────────
     const product = await this.db.product.findFirst({
@@ -2088,6 +2096,31 @@ export class LandingService {
    * in the same millisecond both pass this check and one of them loses at the
    * database, which is the correct outcome and is why the constraint exists.
    */
+  /**
+   * `slug`, or `slug-2`…`slug-30` — the first one no live page holds. One
+   * indexed `IN` query (uq_lp_slug), not a loop of round-trips. The unique key
+   * stays the authority for the race between this read and the INSERT.
+   */
+  private async firstFreeSlug(slug: string): Promise<string> {
+    const candidates = [slug];
+    for (let n = 2; n <= 30; n++) {
+      const suffix = `-${n}`;
+      candidates.push(`${slug.slice(0, 160 - suffix.length)}${suffix}`);
+    }
+    const taken = await this.db.landingPage.findMany({
+      where: { slug: { in: candidates }, deletedAt: null },
+      select: { slug: true },
+    });
+    const used = new Set(taken.map((t) => t.slug));
+    const free = candidates.find((c) => !used.has(c));
+    if (!free) {
+      throw AppException.conflict(
+        'That link is already taken. Try adding your brand or the country to it.',
+      );
+    }
+    return free;
+  }
+
   private async assertSlugFree(
     slug: string,
     selfId: string | null,
