@@ -174,8 +174,7 @@ export interface DashboardBanner {
  * `scripts/gen-dashboard-banners.mjs`.
  */
 export function banners(locale: Locale): DashboardBanner[] {
-  const m = MARKETING[locale];
-  const card = (slug: ServiceSlug) => m.services.cards.find((c) => c.slug === slug)!;
+  void locale;
   return [
     {
       id: "black-friday-1",
@@ -189,24 +188,6 @@ export function banners(locale: Locale): DashboardBanner[] {
       alt: "Black Friday. More products. More savings.",
       image: "/banners/black-friday-2-desktop.jpg",
       href: serviceHref("dropshipping"),
-    },
-    {
-      id: "dropshipping",
-      alt: card("dropshipping").name,
-      image: `/banners/dash-dropshipping-${locale}.svg`,
-      href: serviceHref("dropshipping"),
-    },
-    {
-      id: "yallaship",
-      alt: card("yallaship").name,
-      image: `/banners/dash-yallaship-${locale}.svg`,
-      href: serviceHref("yallaship"),
-    },
-    {
-      id: "yallacare",
-      alt: card("yallacare").name,
-      image: `/banners/dash-yallacare-${locale}.svg`,
-      href: serviceHref("yallacare"),
     },
   ];
 }
