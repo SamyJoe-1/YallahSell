@@ -174,20 +174,23 @@ export interface DashboardBanner {
  * `scripts/gen-dashboard-banners.mjs`.
  */
 export function banners(locale: Locale): DashboardBanner[] {
-  void locale;
+  // Same destination as the public home's Black Friday banners: the catalog's
+  // all-products page (a different origin, so a plain absolute URL).
+  const catalog = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
+  const allProducts = `${catalog}${locale === "ar" ? "/ar" : ""}/all-products`;
   return [
     {
       id: "black-friday-1",
       alt: "Black Friday. More products. More profits.",
       image: "/banners/black-friday-1-desktop.jpg",
       imageMobile: "/banners/black-friday-1-mobile.jpg",
-      href: serviceHref("dropshipping"),
+      href: allProducts,
     },
     {
       id: "black-friday-2",
       alt: "Black Friday. More products. More savings.",
       image: "/banners/black-friday-2-desktop.jpg",
-      href: serviceHref("dropshipping"),
+      href: allProducts,
     },
   ];
 }
