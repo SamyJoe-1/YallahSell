@@ -125,6 +125,7 @@ const RESERVED = new Set(['host', 'content-length', 'content-type', 'connection'
 @Injectable()
 export class CustomPlatformService {
   private readonly logger = new Logger(CustomPlatformService.name);
+  private readonly pushing = new Set<number>();
   static readonly TEST_TIMEOUT_MS = 30_000;
   static readonly PUSH_TIMEOUT_MS = 180_000;
   /** Readable copy of every pushed body: logs/custom-platform/feed-<id>/<day>/. */
@@ -428,14 +429,43 @@ export class CustomPlatformService {
   }
 
   /** The daily push: every product that changed since the last accepted push, 50 per request. */
-  async pushAll(feedId: number): Promise<Run | null> {
+  async pushAll(feedId: number, manual = false): Promise<Run | null> {
+    // One push per feed at a time (cron + manual button share this guard).
+    if (this.pushing.has(feedId)) return null;
+    this.pushing.add(feedId);
+    try {
+      return await this.doPush(feedId, manual);
+    } finally {
+      this.pushing.delete(feedId);
+    }
+  }
+
+  isPushing(feedId: number): boolean {
+    return this.pushing.has(feedId);
+  }
+
+  /** Manual "Push now": same delta push as the cron, started in the background. */
+  async pushNow(platformId: number): Promise<void> {
+    const p = await this.platformRow(platformId);
+    const f = this.toFeed(p, await this.feedRow(platformId, 'products'));
+    if (!f.tested)
+      throw AppException.validation('Run a successful test request with the current settings first.', {
+        rule: 'custom_platform_untested',
+      });
+    if (this.pushing.has(f.id)) throw AppException.conflict('A push is already running for this store.');
+    void this.pushAll(f.id, true).catch((e) =>
+      this.logger.error(`custom platform feed ${f.id} manual push crashed: ${(e as Error).message}`),
+    );
+  }
+
+  private async doPush(feedId: number, manual: boolean): Promise<Run | null> {
     const rows = await this.db.$queryRaw<(FeedRow & { deleted_at: Date | null })[]>`
       SELECT f.id, f.platform_id, f.kind, f.method, f.path, f.mapping_json, f.tested_hash,
              f.tested_at, f.enabled, f.last_run_at, f.last_run_ok, p.deleted_at
         FROM custom_platform_feeds f JOIN custom_platforms p ON p.id = f.platform_id
        WHERE f.id = ${feedId}`;
     const row = rows[0];
-    if (!row || row.deleted_at || !truthy(row.enabled)) return null;
+    if (!row || row.deleted_at || (!manual && !truthy(row.enabled))) return null;
     const p = await this.platformRow(Number(row.platform_id));
     const f = this.toFeed(p, row);
     if (!f.tested) {

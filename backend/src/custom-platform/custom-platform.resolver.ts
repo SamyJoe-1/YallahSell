@@ -173,6 +173,18 @@ export class CustomPlatformResolver {
     return { run: runModel(r.run), feed: feedModel(r.feed) };
   }
 
+  /** Manual bulk push of everything that changed (50 per request), runs in the background. */
+  @Mutation(() => Boolean)
+  async customPlatformPushProductsNow(@Args() a: CustomPlatformIdArgs): Promise<boolean> {
+    await this.svc.pushNow(a.platformId);
+    return true;
+  }
+
+  @Query(() => Boolean)
+  async customPlatformProductsPushing(@Args() a: CustomPlatformIdArgs): Promise<boolean> {
+    return this.svc.isPushing((await this.svc.feed(a.platformId, 'products')).id);
+  }
+
   @Query(() => [CustomPlatformRunModel])
   async customPlatformProductsRuns(@Args() a: CustomPlatformRunsArgs): Promise<CustomPlatformRunModel[]> {
     const f = await this.svc.feed(a.platformId, 'products');

@@ -9,7 +9,9 @@ import { friendlyMessage } from "@/lib/useResource";
 import {
   fetchProductsFeed,
   fetchProductsPreview,
+  fetchProductsPushing,
   fetchProductsRuns,
+  pushProductsNow,
   PRODUCT_FIELDS,
   saveProductsFeed,
   setProductsEnabled,
@@ -94,6 +96,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
   const [mapping, setMapping] = React.useState<FieldMapping | null>(null);
   const [busy, setBusy] = React.useState<"save" | "test" | "toggle" | null>(null);
   const [lastTest, setLastTest] = React.useState<CpRun | null>(null);
+  const [pushing, setPushing] = React.useState(false);
   const [loadErr, setLoadErr] = React.useState<string | null>(null);
 
   const adopt = (f: CpFeed): void => {
@@ -117,6 +120,24 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
       live = false;
     };
   }, [platform.id]);
+
+  // While a manual push runs, refresh the run log every 3s until the server says it is done.
+  React.useEffect(() => {
+    if (!pushing) return;
+    const t = setInterval(() => {
+      void Promise.all([fetchProductsPushing(platform.id), fetchProductsRuns(platform.id), fetchProductsFeed(platform.id)])
+        .then(([on, r, f]) => {
+          setRuns(r);
+          setFeed(f);
+          if (!on) {
+            setPushing(false);
+            notify.success("Push finished — see the run log below.");
+          }
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => clearInterval(t);
+  }, [pushing, platform.id]);
 
   if (loadErr) return <p className="text-sm text-danger">{loadErr}</p>;
   if (!feed || !mapping || product === undefined) return <p className="text-sm text-[var(--text-body)]">Loading…</p>;
@@ -152,6 +173,17 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
       notify.error(friendlyMessage(e).message);
     } finally {
       setBusy(null);
+    }
+  };
+
+  const pushNow = async (): Promise<void> => {
+    if (dirty && !(await save())) return;
+    try {
+      await pushProductsNow(platform.id);
+      setPushing(true);
+      notify.success("Push started — new and changed products are sent 50 per request.");
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
     }
   };
 
@@ -256,7 +288,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
       <div className={card}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <h2 className="font-semibold">Request body</h2>
-          <span className="text-xs text-[var(--text-body)]">test = this one product · daily push = ONE request with only the products that changed since the last push (everything on the first run)</span>
+          <span className="text-xs text-[var(--text-body)]">test = this one product · daily push / Push now = only the products that changed since the last push, 50 per request (everything on the first run)</span>
         </div>
         <pre className="max-h-80 overflow-auto rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-xs" dir="ltr">
           {product ? JSON.stringify(previewBody(product, mapping), null, 2) : "—"}
@@ -277,6 +309,16 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
             onClick={() => void toggle()}
           >
             {feed.enabled ? "Disable daily push" : "Enable daily push"}
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!feed.tested || dirty || pushing || busy !== null}
+            loading={pushing}
+            title={!feed.tested ? "A successful test with the current settings is required" : undefined}
+            onClick={() => void pushNow()}
+          >
+            Push now (new &amp; changed)
           </Button>
         </div>
         {lastTest && (

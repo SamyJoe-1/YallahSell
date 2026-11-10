@@ -159,6 +159,19 @@ export async function testProducts(platformId: number): Promise<{ run: CpRun; fe
   return { run: r.customPlatformTestProducts.run, feed: feed(r.customPlatformTestProducts.feed) };
 }
 
+export async function pushProductsNow(platformId: number): Promise<void> {
+  await gql(`mutation($platformId: Int!) { customPlatformPushProductsNow(platformId: $platformId) }`, { platformId }, A);
+}
+
+export async function fetchProductsPushing(platformId: number): Promise<boolean> {
+  const r = await gql<{ customPlatformProductsPushing: boolean }>(
+    `query($platformId: Int!) { customPlatformProductsPushing(platformId: $platformId) }`,
+    { platformId },
+    A,
+  );
+  return r.customPlatformProductsPushing;
+}
+
 export async function fetchProductsRuns(platformId: number): Promise<CpRun[]> {
   const r = await gql<{ customPlatformProductsRuns: CpRun[] }>(
     `query($platformId: Int!) { customPlatformProductsRuns(platformId: $platformId, limit: 30) { ${R} } }`,
