@@ -52,8 +52,13 @@ export class CustomPlatformSource {
 
   /** First pushable product — the preview and the test request. */
   async first(locale: Locale): Promise<CanonicalProduct | null> {
-    const page = await this.page(0, 1, locale);
-    return page[0] ?? null;
+    let after = 0;
+    for (;;) {
+      const pg = await this.page(after, 50, locale);
+      if (pg.items[0]) return pg.items[0];
+      if (pg.scanned < 50) return null;
+      after = pg.lastId;
+    }
   }
 
   /** Every pushable product, in id order. */
@@ -61,27 +66,20 @@ export class CustomPlatformSource {
     const out: CanonicalProduct[] = [];
     let after = 0;
     for (;;) {
-      const batch = await this.page(after, CustomPlatformSource.BATCH, locale, true);
-      out.push(...batch.map((b) => b.product));
-      if (batch.length < CustomPlatformSource.BATCH) break;
-      after = batch[batch.length - 1].id;
+      const pg = await this.page(after, CustomPlatformSource.BATCH, locale);
+      out.push(...pg.items);
+      if (pg.scanned < CustomPlatformSource.BATCH) break;
+      after = pg.lastId;
     }
     return out;
   }
 
-  private async page(after: number, limit: number, locale: Locale): Promise<CanonicalProduct[]>;
+  /** `scanned` / `lastId` count every row read (cursor), `items` only the sellable ones. */
   private async page(
     after: number,
     limit: number,
     locale: Locale,
-    withId: true,
-  ): Promise<{ id: number; product: CanonicalProduct }[]>;
-  private async page(
-    after: number,
-    limit: number,
-    locale: Locale,
-    withId?: true,
-  ): Promise<CanonicalProduct[] | { id: number; product: CanonicalProduct }[]> {
+  ): Promise<{ scanned: number; lastId: number; items: CanonicalProduct[] }> {
     const rows = await this.db.$queryRaw<ProductRow[]>`
       SELECT p.id, p.title_ar, p.title_en, p.title_ru,
              p.description_ar, p.description_en, p.description_ru,
@@ -90,7 +88,7 @@ export class CustomPlatformSource {
        WHERE ${publicProductSql('p')} AND p.is_dropshipping = 1 AND p.id > ${after}
        ORDER BY p.id
        LIMIT ${limit}`;
-    if (rows.length === 0) return [];
+    if (rows.length === 0) return { scanned: 0, lastId: after, items: [] };
 
     const ids = rows.map((r) => Number(r.id));
     const skus = await this.db.$queryRaw<SkuRow[]>`
@@ -118,6 +116,8 @@ export class CustomPlatformSource {
       byProduct.set(k, list);
     }
 
+    // Cursor must advance past EVERY row read, including ones dropped below.
+    const lastId = Number(rows[rows.length - 1].id);
     const mapped = rows.map((r) => {
       const id = Number(r.id);
       const props: Record<string, string> = {};
@@ -140,7 +140,13 @@ export class CustomPlatformSource {
       };
       return { id, product };
     });
-    return withId ? mapped : mapped.map((m) => m.product);
+    // A product with no active drop-shipping SKU (no offer in any country, SKU
+    // inactive, ...) has nothing to sell: pushing it gives receivers `skus: []`.
+    return {
+      scanned: rows.length,
+      lastId,
+      items: mapped.map((m) => m.product).filter((p) => p.skus.length > 0),
+    };
   }
 
   /** Stored media is `/uploads/...` on our API host; the other side needs a full link. */

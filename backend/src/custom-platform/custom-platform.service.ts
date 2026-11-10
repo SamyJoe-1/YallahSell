@@ -130,6 +130,10 @@ export class CustomPlatformService {
   /** Readable copy of every pushed body: logs/custom-platform/feed-<id>/<day>/. */
   static readonly PAYLOAD_DIR = process.env.CUSTOM_PLATFORM_PAYLOAD_DIR ?? join(process.cwd(), 'logs', 'custom-platform');
   static readonly MAX_ATTEMPTS = 3;
+  /** Max products per request — what the receiving platforms accept. */
+  static readonly BATCH_SIZE = 50;
+  /** Pause between two batches to the same platform (rate-limit friendly). */
+  static readonly BATCH_GAP_MS = 1_000;
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -423,7 +427,7 @@ export class CustomPlatformService {
     return { run, feed: await this.feed(platformId, 'products') };
   }
 
-  /** The daily push: ONE request with every product that changed since the last accepted push. */
+  /** The daily push: every product that changed since the last accepted push, 50 per request. */
   async pushAll(feedId: number): Promise<Run | null> {
     const rows = await this.db.$queryRaw<(FeedRow & { deleted_at: Date | null })[]>`
       SELECT f.id, f.platform_id, f.kind, f.method, f.path, f.mapping_json, f.tested_hash,
@@ -453,11 +457,22 @@ export class CustomPlatformService {
         ok: true, status: null, attempts: 0, durationMs: 0, excerpt: null, error: null,
       });
     }
-    const body = JSON.stringify(buildBody(changed, f.mapping));
-    const res = await this.send(p, f, body, CustomPlatformService.PUSH_TIMEOUT_MS, CustomPlatformService.MAX_ATTEMPTS);
-    // Remember only what they accepted; a failed push retries the same delta next time.
-    if (res.ok) await this.rememberPushed(f.id, changed.map((c) => [Number(c.id), hashes.get(Number(c.id))!]));
-    return this.logRun(f.id, 'cron', changed, Buffer.byteLength(body), res, body);
+    // Receivers cap a call at BATCH_SIZE products: send the delta in sequential
+    // batches (never parallel — this loop plus the cron's one-feed-at-a-time loop is
+    // the queue, so two stores integrating in the same second never fan out at once).
+    // Each accepted batch is remembered immediately; the first rejected batch stops
+    // the run and the rest of the delta goes out on the next push.
+    let last: Run | null = null;
+    for (let i = 0; i < changed.length; i += CustomPlatformService.BATCH_SIZE) {
+      if (i > 0) await new Promise((r) => setTimeout(r, CustomPlatformService.BATCH_GAP_MS));
+      const batch = changed.slice(i, i + CustomPlatformService.BATCH_SIZE);
+      const body = JSON.stringify(buildBody(batch, f.mapping));
+      const res = await this.send(p, f, body, CustomPlatformService.PUSH_TIMEOUT_MS, CustomPlatformService.MAX_ATTEMPTS);
+      if (res.ok) await this.rememberPushed(f.id, batch.map((c) => [Number(c.id), hashes.get(Number(c.id))!]));
+      last = await this.logRun(f.id, 'cron', batch, Buffer.byteLength(body), res, body);
+      if (!res.ok) break;
+    }
+    return last;
   }
 
   private async pushedHashes(feedId: number): Promise<Map<number, string>> {
