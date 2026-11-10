@@ -65,6 +65,8 @@
     "media:localize": "node dist/src/cli/localize-product-media.js",
     "media:localize:dev": "ts-node -r tsconfig-paths/register src/cli/localize-product-media.ts",
     "sku:seed": "node dist/src/cli/sku-seeder.js",
+    "products:import-services": "node dist/src/cli/import-service-products.js",
+    "products:import-services:dev": "ts-node -r tsconfig-paths/register src/cli/import-service-products.ts",
     "sku:seed:dev": "ts-node -r tsconfig-paths/register src/cli/sku-seeder.ts",
     "catalog:backfill-price":"ts-node -r tsconfig-paths/register src/cli/backfill-product-price.ts",
     "mail:test": "ts-node -r tsconfig-paths/register src/cli/mail-test.ts",

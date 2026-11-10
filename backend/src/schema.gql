@@ -2628,6 +2628,11 @@ input LandingPaymentInput {
   value: String!
 }
 
+type LandingPickerFiltersModel {
+  categories: [LandingProductCard!]!
+  countries: [LandingProductCard!]!
+}
+
 type LandingPixel {
   id: String!
   label: String
@@ -2641,6 +2646,11 @@ input LandingPixelInput {
 }
 
 type LandingProductCard {
+  id: Int!
+  name: String!
+}
+
+type LandingProductCardModel {
   badge: String
   commission: Money
   countryCode: String!
@@ -5167,7 +5177,8 @@ type Query {
   landingPageDetail(id: ID!): LandingPageDetail!
   landingPageSeed(countryId: Int!, locale: LandingLocale!, market: LandingMarket!, merchantId: String, productId: Int!, template: LandingTemplate!): LandingSeed!
   landingPages(countryId: Int, market: LandingMarket, page: Int! = 1, perPage: Int! = 25, search: String, status: LandingStatus, template: LandingTemplate, userId: String): LandingPageList!
-  landingProductPicker(categoryId: Int, countryId: Int, market: LandingMarket!, merchantId: String, search: String): [LandingProductCard!]!
+  landingPickerFilters: LandingPickerFiltersModel!
+  landingProductPicker(categoryId: Int, countryId: Int, market: LandingMarket!, merchantId: String, search: String): [LandingProductCardModel!]!
   marginProfile(id: ID!): MarginProfile!
   marginProfiles(countryId: Int, search: String): [MarginProfile!]!
   me: AuthUser!
@@ -6393,15 +6404,18 @@ input StoreCategoriesInput {
 
 type StoreCategory {
   count: Int!
+  customName: String
   id: Int!
   image: String
   name: String!
+  originalName: String!
   slug: String!
   visible: Boolean!
 }
 
 input StoreCategoryPrefInput {
   id: Int!
+  name: String
   visible: Boolean!
 }
 
