@@ -150,7 +150,12 @@ async function main(): Promise<void> {
     if (!Array.isArray(parsed)) throw new Error('top level must be a JSON array');
     rows = parsed as RawRow[];
   } catch (e) {
-    throw new Error(`Cannot read ${opts.file}: ${(e as Error).message}`);
+    throw new Error(
+      `Cannot read ${opts.file}: ${(e as Error).message}\n` +
+        `Copy the JSON into the container first:\n` +
+        `  docker compose exec backend mkdir -p /app/storage/imports\n` +
+        `  docker compose cp ./service-products.json backend:/app/storage/imports/service-products.json`,
+    );
   }
   if (opts.limit) rows = rows.slice(0, opts.limit);
   console.log(`\n=== Import services products — ${mode} — ${rows.length} row(s) — merchant #${opts.merchant} ===`);
