@@ -12,7 +12,7 @@ import { HttpAuthGuard, type AuthedRequest } from '../auth/guards/http-auth.guar
 import { AuthzService } from '../authz/authz.service';
 import { AppException } from '../common/errors/app.exception';
 import { OrderSheetService } from '../orders/order-sheet.service';
-import { BULK_ACTIONS, BULK_PERMISSION, type BulkAction } from './bulk-actions.constants';
+import { BULK_ACTIONS, BULK_GATE_PERMISSION, BULK_PERMISSION, type BulkAction } from './bulk-actions.constants';
 
 @Controller('products/bulk')
 @UseGuards(HttpAuthGuard)
@@ -31,7 +31,7 @@ export class BulkActionsController {
     if (!action || !(BULK_ACTIONS as readonly string[]).includes(action)) {
       throw AppException.validation('Unknown bulk action.');
     }
-    if (!(await this.authz.hasAll(req.user.id, [BULK_PERMISSION[action as BulkAction]]))) {
+    if (!(await this.authz.hasAll(req.user.id, [BULK_GATE_PERMISSION, BULK_PERMISSION[action as BulkAction]]))) {
       throw AppException.forbidden('You do not have permission for this bulk action.');
     }
     const body: unknown = req.body;

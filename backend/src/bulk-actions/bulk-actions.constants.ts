@@ -21,6 +21,9 @@ export const BULK_MARKETS: readonly BulkMarket[] = ['dropshipping', 'services'];
 /** Sheet rows per mutation. Mirrors the wizard's chunk size. */
 export const BULK_CHUNK_MAX = 200;
 
+/** The door: required for EVERY bulk action, on top of the per-action grant. */
+export const BULK_GATE_PERMISSION = 'products.bulk';
+
 /** The permission each action needs — the same grants the product pages use. */
 export const BULK_PERMISSION: Record<BulkAction, string> = {
   price: 'products.pricing',

@@ -18,6 +18,7 @@ import { AppException } from '../common/errors/app.exception';
 import { BulkActionsService } from './bulk-actions.service';
 import {
   BULK_ACTIONS,
+  BULK_GATE_PERMISSION,
   BULK_PERMISSION,
   bulkColumns,
   type BulkAction,
@@ -43,7 +44,7 @@ export class BulkActionsResolver {
       throw AppException.validation('Unknown bulk action.');
     }
     const a = action as BulkAction;
-    if (!(await this.authz.hasAll(me.id, [BULK_PERMISSION[a]]))) {
+    if (!(await this.authz.hasAll(me.id, [BULK_GATE_PERMISSION, BULK_PERMISSION[a]]))) {
       throw AppException.forbidden(
         `You do not have permission to bulk-update ${a === 'price' ? 'prices' : 'stock'}.`,
       );

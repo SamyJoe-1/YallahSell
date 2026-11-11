@@ -300,6 +300,10 @@ export const PERMISSIONS = [
   // batch). Editing a product and retiring one are not the same decision, and
   // until now both rode `products.manage`.
   ['products.delete', 'products'],
+  // Products > Bulk actions (price / stock from a sheet). Needed IN ADDITION to
+  // the per-action grant (`products.pricing` for prices, `products.stock` for
+  // stock): this opens the door, the other decides what may be done inside it.
+  ['products.bulk', 'products'],
   // ── QS stock sync + allocation — ADMIN-ONLY, in no seller set ───────────────
   //   stock.sync        scan QS inventory against ours and read the report (and
   //                     the single-row Syncing button). The scan writes NOTHING.

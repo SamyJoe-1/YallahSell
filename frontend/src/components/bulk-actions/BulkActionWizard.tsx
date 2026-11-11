@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import type { ImportColumn, ParsedSheet } from "@/lib/api/order-intake";
 import {
   BULK_CHUNK_ROWS,
@@ -49,6 +50,11 @@ const UPLOAD_SHARE = 0.6;
 export function BulkActionWizard() {
   const { t } = useI18n();
   const router = useAppRouter();
+  const me = useDashboardUser();
+  const perms = me?.permissions ?? [];
+  // `products.bulk` opens the page; the per-action grant decides what runs.
+  const canPrice = perms.includes("products.pricing");
+  const canStock = perms.includes("products.stock");
 
   const [step, setStep] = React.useState(0);
   const [action, setAction] = React.useState<BulkAction>("price");
@@ -302,6 +308,22 @@ export function BulkActionWizard() {
     }
   };
 
+  // Page gate. The API enforces the same grants; this just stops a user who
+  // typed the URL from walking a wizard whose every call would be a 403.
+  if (me && !perms.includes("products.bulk")) {
+    return (
+      <div className="mx-auto max-w-md pt-16 text-center">
+        <h1 className="text-xl font-semibold">{t("bulk.title")}</h1>
+        <p className="mt-2 text-sm text-[var(--text-muted)]">
+          You do not have permission to use bulk actions.
+        </p>
+        <Link href="/products" className="mt-4 inline-block text-sm underline">
+          {t("bulk.goProducts")}
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -327,11 +349,14 @@ export function BulkActionWizard() {
             <div className="grid w-full max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
               {(["price", "stock"] as const).map((a) => {
                 const on = a === action;
+                const allowed = a === "price" ? canPrice : canStock;
                 return (
                   <button
                     key={a}
                     type="button"
                     aria-pressed={on}
+                    disabled={!allowed}
+                    title={allowed ? undefined : "You do not have permission for this action."}
                     onClick={() => {
                       if (a !== action) {
                         setAction(a);
@@ -341,7 +366,7 @@ export function BulkActionWizard() {
                       }
                       setStep(1);
                     }}
-                    className={`flex flex-col items-center justify-center gap-2 rounded-2xl border-2 bg-[var(--surface)] p-6 text-center shadow-sm transition-all duration-200 ${
+                    className={`flex flex-col items-center justify-center gap-2 rounded-2xl border-2 bg-[var(--surface)] p-6 text-center shadow-sm transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
                       on
                         ? "border-[var(--accent)] bg-[var(--surface-2)]"
                         : "border-[var(--border)] hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md"
