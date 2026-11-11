@@ -114,6 +114,15 @@ describe('payment edit — the balance arithmetic the owner asked for', () => {
     );
     expect(w.balance()).toBe('850.00');
 
+    // notes are verbatim: reason on the old one, the typed note on the new one
+    const pays = [...w.payments.values()];
+    expect(pays.find((p) => p.status === 'rejected')!.note).toBe('typed the wrong number');
+    expect(pays.find((p) => p.status === 'approved')!.note).toBe('fixed');
+    // and the new txn points back at the rejected one
+    const newTxn = [...w.txns.values()].find((t) => t.status === 'approved') as { replacesTxnId?: bigint };
+    const oldTxn = [...w.txns.values()].find((t) => t.status === 'rejected')!;
+    expect(newTxn.replacesTxnId).toBe(oldTxn.id);
+
     // exactly one live withdrawal of 150 remains; the 200 is rejected
     const live = [...w.txns.values()].filter((t) => t.status === 'approved');
     const dead = [...w.txns.values()].filter((t) => t.status === 'rejected');

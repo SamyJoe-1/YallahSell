@@ -4,7 +4,7 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Request } from 'express';
 import { BridgeClient } from '../bridge/bridge.client';
-import { Needs } from '../security/api-key.guard';
+import { Errors } from '../security/errors';
 
 class LookupQuery {
   @ApiProperty({ description: 'Exact SKU code.', maxLength: 64 })
@@ -24,6 +24,22 @@ class PageQuery {
   @ApiPropertyOptional({ minimum: 1, default: 1 })
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(5000)
   page?: number;
+
+  @ApiPropertyOptional({
+    enum: ['marketplace', 'own'],
+    default: 'marketplace',
+    description: '`marketplace` = shared drop-shipping catalogue (needs catalogue access); `own` = your own products.',
+  })
+  @IsOptional() @IsIn(['marketplace', 'own'])
+  source?: 'marketplace' | 'own';
+
+  @ApiPropertyOptional({ description: 'ISO-3166 alpha-2 country code, e.g. `EG`. Filters products and their SKUs.', example: 'EG' })
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{2}$/)
+  country?: string;
+
+  @ApiPropertyOptional({ description: 'Matches product title (EN/AR) or SKU code prefix.', maxLength: 64 })
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(64)
+  search?: string;
 }
 
 @ApiTags('Products')
@@ -53,18 +69,26 @@ export class ProductsController {
   }
 
   @Get()
-  @Needs('marketplace')
   @ApiOperation({
-    summary: 'Marketplace catalogue',
+    summary: 'Product catalogue (marketplace or own)',
     description:
-      'All drop-shipping products with their SKUs and virtual stock, 20 per page, most recently stock-updated first. ' +
-      'Only available to keys that have been granted catalogue access.',
+      'Products with their SKUs, 20 per page, most recently stock-updated first. Default `source=marketplace`: ' +
+      'drop-shipping products with **virtual** stock (keys need catalogue access). `source=own`: your own products. ' +
+      'Optional `country` (e.g. `EG`) and `search` (title or SKU prefix) filters.',
   })
   @ApiResponse({ status: 200, description: '`{ data: Product[], meta: { page, perPage, total, totalPages } }`' })
   @ApiResponse({ status: 401, description: 'Missing, malformed or unknown API key.' })
   @ApiResponse({ status: 403, description: 'Key disabled, or catalogue access not granted.' })
   @ApiResponse({ status: 429, description: 'Too many requests. Please try again later.' })
-  marketplace(@Query() q: PageQuery) {
-    return this.bridge.post('products/marketplace', { page: q.page ?? 1 });
+  marketplace(@Req() req: Request, @Query() q: PageQuery) {
+    const source = q.source ?? 'marketplace';
+    if (source === 'marketplace' && !req.apiKey!.canMarketplace) throw Errors.forbidden();
+    return this.bridge.post('products/marketplace', {
+      merchantId: req.apiKey!.merchantId,
+      source,
+      page: q.page ?? 1,
+      ...(q.country ? { country: q.country } : {}),
+      ...(q.search?.trim() ? { search: q.search.trim() } : {}),
+    });
   }
 }

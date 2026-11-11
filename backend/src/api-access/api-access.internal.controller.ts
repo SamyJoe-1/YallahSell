@@ -102,7 +102,12 @@ export class ApiAccessInternalController {
   @Post('products/marketplace')
   @HttpCode(200)
   marketplace(@Body() b: unknown) {
-    const page = isObj(b) && Number.isInteger(b.page) ? (b.page as number) : 1;
-    return this.data.marketplace(page);
+    if (!isObj(b)) throw new BadRequestException();
+    const page = Number.isInteger(b.page) ? (b.page as number) : 1;
+    const country = typeof b.country === 'string' && /^[A-Za-z]{2}$/.test(b.country) ? b.country : undefined;
+    if (b.country !== undefined && !country) throw new BadRequestException();
+    const search = typeof b.search === 'string' ? b.search : undefined;
+    const source = b.source === 'own' ? 'own' : 'marketplace';
+    return this.data.marketplace(id(b.merchantId), { source, country, search, page });
   }
 }

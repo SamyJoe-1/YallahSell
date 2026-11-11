@@ -150,7 +150,25 @@ describe('InvoicesWriteService.editPayment', () => {
       status: 'approved',
       walletTxnId: 99n,
     });
-    expect(String(t.calls.paymentCreates[0].note)).toContain('Replaces #5');
+    // NOTES are exactly what the admin typed — nothing appended:
+    expect(t.calls.paymentCreates[0].note).toBe('right note');
+    expect(t.calls.paymentUpdates[0]).toMatchObject({
+      data: { note: 'Wrong amount and note' },
+    });
+    expect(t.calls.txnUpdates[0]).toMatchObject({
+      data: { note: 'Wrong amount and note' },
+    });
+    // the old → new link is a column, not text in the note
+    expect(t.calls.txnUpdates[1]).toMatchObject({
+      where: { id: 99n },
+      data: { replacesTxnId: 50n },
+    });
+  });
+
+  it('an empty new note stays empty (no system text is put in it)', async () => {
+    const t = makeService();
+    await t.svc.editPayment(input({ note: '   ' }) as never, 1n);
+    expect(t.calls.paymentCreates[0].note).toBeNull();
   });
 
   it('invalidates both list caches and logs the edit', async () => {

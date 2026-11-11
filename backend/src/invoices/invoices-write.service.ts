@@ -810,19 +810,23 @@ export class InvoicesWriteService {
     source: 'admin' | 'merchant',
     existingId: bigint | null,
   ): Promise<bigint> {
-    return this.db.$transaction((tx) =>
+    const done = await this.db.$transaction((tx) =>
       this.commitApprovedTx(tx, prepared, actorId, source, existingId),
     );
+    return done.id;
   }
 
-  /** The body of {@link commitApproved}, runnable inside a caller's transaction. */
+  /**
+   * The body of {@link commitApproved}, runnable inside a caller's transaction.
+   * Returns the payment id AND the wallet txn it wrote (the edit links it).
+   */
   private async commitApprovedTx(
     tx: Prisma.TransactionClient,
     prepared: Prepared,
     actorId: bigint,
     source: 'admin' | 'merchant',
     existingId: bigint | null,
-  ): Promise<bigint> {
+  ): Promise<{ id: bigint; txnId: bigint }> {
     const isInvoice = prepared.direction === 'invoice';
     {
       const locked = await tx.$queryRaw<{ withdrawn_base: string }[]>`
@@ -896,7 +900,7 @@ export class InvoicesWriteService {
             proofPath: prepared.proofPath,
           },
         });
-        return existingId;
+        return { id: existingId, txnId };
       }
 
       const created = await tx.walletInvoicePayment.create({
@@ -923,7 +927,7 @@ export class InvoicesWriteService {
         },
         select: { id: true },
       });
-      return created.id;
+      return { id: created.id, txnId };
     }
   }
 
@@ -988,13 +992,14 @@ export class InvoicesWriteService {
 
       // 1 + 2. Reject the old pair and back its balance move out.
       const stamp = { decidedBy: actorId, decidedAt: new Date() };
+      // The rejection note is EXACTLY what the admin typed — nothing added.
       await tx.walletTxn.update({
         where: { id: oldTxn.id },
-        data: { status: 'rejected', note: `Edited: ${reason}`.slice(0, 500), ...stamp },
+        data: { status: 'rejected', note: reason.slice(0, 500), ...stamp },
       });
       await tx.walletInvoicePayment.update({
         where: { id: old.id },
-        data: { status: 'rejected', note: `Edited: ${reason}`.slice(0, 500), ...stamp },
+        data: { status: 'rejected', note: reason.slice(0, 500), ...stamp },
       });
       await this.wallet.applyRollupDelta(
         tx,
@@ -1029,10 +1034,14 @@ export class InvoicesWriteService {
         },
         tx,
       );
-      prepared.note = (
-        `${prepared.note ? prepared.note + ' · ' : ''}Replaces #${old.id}: ${reason}`
-      ).slice(0, 500);
-      const newId = await this.commitApprovedTx(tx, prepared, actorId, 'admin', null);
+      // The new payment's note is EXACTLY what the admin typed — nothing added.
+      // The old → new link lives in `wallet_txn.replaces_txn_id`, not in the text.
+      const made = await this.commitApprovedTx(tx, prepared, actorId, 'admin', null);
+      await tx.walletTxn.update({
+        where: { id: made.txnId },
+        data: { replacesTxnId: oldTxn.id },
+      });
+      const newId = made.id;
       return { newId, old, direction };
     });
 

@@ -369,17 +369,46 @@ export class ApiAccessDataService {
 
   // ── 4. Marketplace catalogue ───────────────────────────────────────────────
 
-  async marketplace(page: number) {
-    const p = Math.max(1, Math.min(page, 5000));
-    return this.cache.getOrLoad(`apiacc:mkt:${p}`, MKT_TTL, async () => {
+  /**
+   * Cache policy: key = source + (merchant for `own`) + country + search + page;
+   * TTL 60s (combinatorial keyspace, bounded by TTL; no write-side invalidation —
+   * the catalogue is a read-only API view and 60s staleness is the contract).
+   */
+  async marketplace(
+    merchantId: bigint,
+    f: { source: 'marketplace' | 'own'; country?: string; search?: string; page: number },
+  ) {
+    const p = Math.max(1, Math.min(f.page, 5000));
+    const own = f.source === 'own';
+    const country = f.country?.toUpperCase();
+    const search = f.search?.trim().toLowerCase().slice(0, 64) || undefined;
+    const key = `apiacc:mkt:${own ? `own:${merchantId}` : 'mp'}:${country ?? '*'}:${search ?? ''}:${p}`;
+    return this.cache.getOrLoad(key, MKT_TTL, async () => {
+      const skuScope = own
+        ? Prisma.sql`s.sale_type = 'wholesale' AND s.merchant_id = ${merchantId} AND s.deleted_at IS NULL`
+        : Prisma.sql`s.sale_type = 'dropshipping' AND s.owner_key = 0 AND s.merchant_key = 0
+                     AND s.active = 1 AND s.deleted_at IS NULL`;
+      const offerJoin = own
+        ? Prisma.empty
+        : Prisma.sql`JOIN product_country_offers o ON o.product_id = s.product_id AND o.country_id = s.country_id
+                      AND o.active = 1 AND o.deleted_at IS NULL`;
+      const where = own
+        ? Prisma.sql`p.deleted_at IS NULL`
+        : Prisma.sql`${publicProductSql('p')} AND p.is_dropshipping = 1`;
+      const countryCond = country ? Prisma.sql`AND c.code = ${country}` : Prisma.empty;
+      let searchCond = Prisma.empty;
+      if (search) {
+        const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+        const pre = `${search.replace(/[\\%_]/g, '\\$&')}%`;
+        searchCond = Prisma.sql`AND (LOWER(p.title_en) LIKE ${like} OR p.title_ar LIKE ${like} OR LOWER(l.code) LIKE ${pre})`;
+      }
       const base = Prisma.sql`
         FROM products p
-        JOIN product_skus s ON s.product_id = p.id
-         AND s.sale_type = 'dropshipping' AND s.owner_key = 0 AND s.merchant_key = 0
-         AND s.active = 1 AND s.deleted_at IS NULL
-        JOIN product_country_offers o ON o.product_id = s.product_id AND o.country_id = s.country_id
-         AND o.active = 1 AND o.deleted_at IS NULL
-       WHERE ${publicProductSql('p')} AND p.is_dropshipping = 1`;
+        JOIN product_skus s ON s.product_id = p.id AND ${skuScope}
+        JOIN sku_list l ON l.id = s.sku_list_id
+        JOIN countries c ON c.id = s.country_id
+        ${offerJoin}
+       WHERE ${where} ${countryCond} ${searchCond}`;
       const [{ n }] = await this.db.$queryRaw<{ n: bigint }[]>`SELECT COUNT(DISTINCT p.id) AS n ${base}`;
       const total = Number(n);
       const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -396,15 +425,13 @@ export class ApiAccessDataService {
         : [];
       const skus = ids.length
         ? await this.db.$queryRaw<SkuRow[]>`
-            SELECT s.product_id, l.code, c.code AS country, s.trader_price, s.virtual_stock, s.updated_at
+            SELECT s.product_id, l.code, c.code AS country, s.trader_price, s.stock, s.virtual_stock, s.updated_at
               FROM product_skus s
               JOIN sku_list l ON l.id = s.sku_list_id
               JOIN countries c ON c.id = s.country_id
-              JOIN product_country_offers o ON o.product_id = s.product_id AND o.country_id = s.country_id
-               AND o.active = 1 AND o.deleted_at IS NULL
+              ${offerJoin}
              WHERE s.product_id IN (${Prisma.join(ids)})
-               AND s.sale_type = 'dropshipping' AND s.owner_key = 0 AND s.merchant_key = 0
-               AND s.active = 1 AND s.deleted_at IS NULL
+               AND ${skuScope} ${countryCond}
              ORDER BY s.product_id, c.code, l.code`
         : [];
       const byProd = new Map(prods.map((r) => [Number(r.id), r]));
@@ -432,8 +459,8 @@ export class ApiAccessDataService {
                 sku: s.code,
                 country: s.country,
                 price: s.trader_price == null ? null : Number(s.trader_price).toFixed(2),
-                // Virtual stock only — see productBySku.
-                stock: Number(s.virtual_stock),
+                // Marketplace: virtual stock only — see productBySku.
+                stock: own ? Number(s.stock) : Number(s.virtual_stock),
                 updatedAt: iso(s.updated_at),
               })),
             },
@@ -478,6 +505,7 @@ interface SkuRow {
   code: string;
   country: string;
   trader_price: Prisma.Decimal | string | null;
+  stock: number;
   virtual_stock: number;
   updated_at: Date;
 }
