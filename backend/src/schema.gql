@@ -1339,6 +1339,54 @@ input BlogTranslationInput {
   title: String!
 }
 
+type BulkActionColumn {
+  aliases: [String!]!
+  hint: String!
+  key: String!
+  label: String!
+  required: Boolean!
+}
+
+type BulkActionMerchant {
+  id: String!
+  label: String!
+}
+
+type BulkActionOutcome {
+  """SKU rows this sheet row changed."""
+  changed: Int!
+  message: String
+  row: Int!
+
+  """SKU rows it matched that already held these values."""
+  same: Int!
+  status: String!
+}
+
+type BulkActionResult {
+  failed: Int!
+  outcomes: [BulkActionOutcome!]!
+  unchanged: Int!
+  updated: Int!
+}
+
+input BulkActionRowInput {
+  productId: String
+  productPrice: String
+  row: Int!
+  sellingPrice: String
+  sku: String
+  stock: String
+  upsellPrice: String
+}
+
+input BulkActionRunInput {
+  action: String!
+  markets: [String!]!
+  merchantId: String
+  rows: [BulkActionRowInput!]!
+}
+
 type BulkArchiveOpResultModel {
   batchId: String!
   drift: [String!]!
@@ -3073,6 +3121,7 @@ type Mutation {
   """
   backToPending(orderId: ID!): Boolean!
   blockPhone(input: BlockPhoneInput!): Boolean!
+  bulkActionRun(input: BulkActionRunInput!): BulkActionResult!
 
   """
   "Refund" — BULK ONLY. For delivered, PAID orders: posts a negative `refund` wallet transaction mirroring the payout (the payout itself is untouched), moves the order to `returned` and puts its stock back — one transaction per order, all or nothing. Per-order: `moved` (refunded), `skipped` (not delivered / not paid / already refunded), `failed`.
@@ -3112,6 +3161,7 @@ type Mutation {
   """
   createOrder(input: CreateOrderInputGql!): CreatedOrder!
   customPlatformDelete(platformId: Int!): Boolean!
+  customPlatformPushProductsNow(platformId: Int!): Boolean!
   customPlatformSave(input: CustomPlatformInput!): CustomPlatform!
   customPlatformSaveHook(input: CustomPlatformHookInput!): CustomPlatformHook!
   customPlatformSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
@@ -5096,6 +5146,8 @@ type Query {
   blogRecent(limit: Int! = 20, locale: String!): [BlogPostCardModel!]!
   blogSearch(locale: String!, q: String!): [BlogPostCardModel!]!
   blogSitemap(page: Int! = 0): BlogSitemapPageModel!
+  bulkActionColumns(action: String!): [BulkActionColumn!]!
+  bulkActionMerchants(action: String!, search: String): [BulkActionMerchant!]!
 
   """
   Dry run — resolves the full blast radius (cascades, patterns, storefront tags) without flushing anything.
@@ -5131,6 +5183,7 @@ type Query {
   customPlatformHookDeliveries(limit: Int, platformId: Int!): [CustomPlatformDelivery!]!
   customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!
   customPlatformProductsPreview(platformId: Int!): CustomPlatformPreview!
+  customPlatformProductsPushing(platformId: Int!): Boolean!
   customPlatformProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
   customPlatformSigningSecret(platformId: Int!): String!
   customPlatforms: [CustomPlatform!]!

@@ -600,6 +600,11 @@ export default function ProductsPage() {
       ]
     : [
         { key: "add", label: t("act.addProduct"), href: "/products/create", permission: "products.manage" },
+        // Bulk price / stock from a sheet. Either grant opens the page; the
+        // wizard's API enforces the one the chosen action needs.
+        ...((me?.permissions ?? []).some((p) => p === "products.pricing" || p === "products.stock")
+          ? [{ key: "bulk", label: t("act.bulkActions"), href: "/products/bulk-actions", variant: "outline" as const }]
+          : []),
         // Editing a product is now THREE pages behind three grants (see
         // ProductNav). The row action lands on the first of them, so it is
         // gated on that page's grant and the nav hides whichever of the other

@@ -267,12 +267,14 @@ export interface ParsedSheet {
 export function parseSheet(
   file: File,
   onProgress?: (fraction: number) => void,
+  /** Another sheet door (Products ▸ Bulk actions) — same wire format. */
+  endpoint: { path: string; query?: string } = { path: "/orders/import/parse" },
 ): Promise<ParsedSheet> {
   return new Promise<ParsedSheet>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(
       "POST",
-      `${downloadUrl("/orders/import/parse")}?name=${encodeURIComponent(file.name)}`,
+      `${downloadUrl(endpoint.path)}?name=${encodeURIComponent(file.name)}${endpoint.query ? `&${endpoint.query}` : ""}`,
     );
     xhr.setRequestHeader("Authorization", `Bearer ${authStore.access ?? ""}`);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");

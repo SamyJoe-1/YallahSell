@@ -148,6 +148,11 @@ async function bootstrap() {
     '/orders/import/parse',
     express.raw({ type: '*/*', limit: '25mb' }),
   );
+  // Products ▸ Bulk actions: same raw-body upload, same limit and guards.
+  app.use(
+    '/products/bulk/parse',
+    express.raw({ type: '*/*', limit: '25mb' }),
+  );
 
   // Blog analytics beacon: navigator.sendBeacon posts text/plain. 4kb is ten
   // events with room to spare; anything larger is not ours and is refused by

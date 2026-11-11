@@ -138,6 +138,8 @@ import { DispatchGateRegistry } from './dispatch-gate';
     // through the SAME mutation path a human's button uses.
     OrderMutationsService,
     DispatchGateRegistry,
+    // Reused by Products ▸ Bulk actions for its sheet upload.
+    OrderSheetService,
   ],
 })
 export class OrdersModule {}
