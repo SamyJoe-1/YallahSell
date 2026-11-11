@@ -398,18 +398,19 @@ export class IntegrationsService {
       case 'createdAt':
         return [{ createdAt: dir }, { id: 'asc' }];
       default:
-        // Live first, then the most recently MODIFIED.
-        return [{ status: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }];
+        // Most recently MODIFIED first — nothing else (status no longer leads).
+        return [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }];
     }
   }
 
   /** The same ordering for the merchant's cached in-memory list. */
   private sortInMemory(rows: IntegrationModel[], args: IntegrationListArgs): IntegrationModel[] {
-    if (!args.sort || !['state', 'updatedAt', 'createdAt'].includes(args.sort)) return rows;
-    const dir = args.dir === 'asc' ? 1 : -1;
+    // No/unknown sort → default: modified-at, newest first.
+    const sort = args.sort && ['state', 'updatedAt', 'createdAt'].includes(args.sort) ? args.sort : 'updatedAt';
+    const dir = sort === 'updatedAt' && sort !== args.sort ? -1 : args.dir === 'asc' ? 1 : -1;
     const rank: Record<string, number> = { live: 0, paused: 1, pending: 2, disabled: 3 };
     const key = (r: IntegrationModel): string | number =>
-      args.sort === 'state' ? (rank[r.state] ?? 9) : args.sort === 'updatedAt' ? (r.updatedAt ?? r.createdAt) : r.createdAt;
+      sort === 'state' ? (rank[r.state] ?? 9) : sort === 'updatedAt' ? (r.updatedAt ?? r.createdAt) : r.createdAt;
     return [...rows].sort((a, b) => (key(a) < key(b) ? -dir : key(a) > key(b) ? dir : 0));
   }
 
