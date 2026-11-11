@@ -1864,6 +1864,16 @@ enum DatePreset {
 """A date-time string at UTC, compliant with ISO-8601."""
 scalar DateTime
 
+input EditInvoicePaymentInput {
+  amountSrc: String!
+  bankAccountId: ID
+  direction: String
+  id: ID!
+  note: String
+  proofPath: String
+  reason: String!
+}
+
 input DecideInvoicePaymentInput {
   decision: InvoiceDecision!
   id: ID!
@@ -3174,6 +3184,11 @@ type Mutation {
   Admin approves (moves the balance) or rejects (moves nothing) a merchant request.
   """
   decideInvoicePayment(input: DecideInvoicePaymentInput!): InvoicePaymentModel!
+
+  """
+  Edit an approved withdrawal / payment within 7 days: the old one is rejected and its balance move undone, then the new figures are applied as a fresh payment. One transaction.
+  """
+  editInvoicePayment(input: EditInvoicePaymentInput!): InvoicePaymentModel!
   deleteBlogAdCreative(id: Int!): [BlogAdminSlotModel!]!
   deleteBlogCategory(id: Int!): Boolean!
   deleteBlogPost(id: ID!): Boolean!
@@ -3339,6 +3354,7 @@ type Mutation {
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
   registerIdentity(input: IdentityInput!): OkResult!
   removeOrderItem(itemId: ID!): Boolean!
+  deleteStore(merchantId: String): Boolean!
   removeStoreDomain(merchantId: String): StoreDomainInfo!
   reopenLandingPage(id: ID!): LandingRow!
 
@@ -7202,11 +7218,23 @@ type WalletTxnPage {
 type WalletTxnPayment {
   amountBase: String!
   amountSrc: String!
+  bankAccountId: ID
+
+  """
+  True for a caller who may edit it: approved, inside the window, settle grant.
+  """
+  canEdit: Boolean!
   currencyCode: String!
   decidedAt: DateTime
   decidedByLabel: String
   direction: String!
+
+  """When the edit window closes; null once the payment is not live."""
+  editableUntil: DateTime
   note: String
+
+  """The invoice-payment row behind this txn (the id the edit mutation takes)."""
+  paymentId: ID!
   proofUrl: String
   requestedAt: DateTime!
   source: String!

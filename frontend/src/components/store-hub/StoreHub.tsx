@@ -179,6 +179,10 @@ export function StoreHub({
               isStaff={isStaff}
               mayReview={mayReview}
               onSaved={saved}
+              onDeleted={() => {
+                go("overview");
+                load();
+              }}
             />
           ) : null}
         </>

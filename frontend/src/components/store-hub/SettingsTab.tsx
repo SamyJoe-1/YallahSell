@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Ban, Phone, Power, Radar, ShieldCheck, Store as StoreIcon } from "lucide-react";
+import { Ban, Phone, Power, Radar, ShieldCheck, Store as StoreIcon, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { SelectField, TextField } from "@/components/form/Field";
 import { MediaInput } from "@/components/form/MediaInput";
@@ -9,7 +9,8 @@ import { PixelEditor, pixelError } from "@/components/landing/PixelEditor";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
-import { saveStore, setStoreActive, type StoreSettings } from "@/lib/api/landing";
+import { deleteStore, saveStore, setStoreActive, type StoreSettings } from "@/lib/api/landing";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { FormGrid, HubTabs, Panel, SaveBar } from "./hub-ui";
 import { BrandPreview } from "./StoreOnboarding";
 import { BlockedPhonesPanel } from "./BlockedPhonesPanel";
@@ -17,7 +18,7 @@ import { AbuseBlocksPanel } from "./AbuseBlocksPanel";
 import { ProtectionPanel } from "./ProtectionPanel";
 import { draftFrom, saveInput, SLUG_OK, whatsappOk, type StoreDraft } from "./store-draft";
 
-type Sub = "brand" | "contact" | "tracking" | "protection" | "blocked" | "status";
+type Sub = "brand" | "contact" | "tracking" | "protection" | "blocked" | "status" | "danger";
 
 /** Store identity in four short groups; one Save for all of them. */
 export function SettingsTab({
@@ -27,6 +28,7 @@ export function SettingsTab({
   isStaff,
   mayReview,
   onSaved,
+  onDeleted,
 }: {
   s: StoreSettings;
   merchantId?: string;
@@ -34,10 +36,12 @@ export function SettingsTab({
   isStaff: boolean;
   mayReview: boolean;
   onSaved: (s: StoreSettings) => void;
+  onDeleted: () => void;
 }) {
   const { t } = useI18n();
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [sub, setSub] = React.useState<Sub>(
-    (["brand", "contact", "tracking", "protection", "blocked", "status"] as const).includes(initial as Sub) ? (initial as Sub) : "brand",
+    (["brand", "contact", "tracking", "protection", "blocked", "status", "danger"] as const).includes(initial as Sub) ? (initial as Sub) : "brand",
   );
   const [d, setD] = React.useState<StoreDraft>(() => draftFrom(s));
   const [dirty, setDirty] = React.useState(false);
@@ -71,6 +75,7 @@ export function SettingsTab({
     { key: "protection" as const, label: t("hub.prot.tab"), icon: ShieldCheck },
     { key: "blocked" as const, label: t("hub.block.tab"), icon: Ban },
     ...(isStaff && mayReview ? [{ key: "status" as const, label: t("hub.set.status"), icon: Power }] : []),
+    { key: "danger" as const, label: t("hub.set.danger"), icon: Trash2 },
   ];
 
   return (
@@ -148,6 +153,29 @@ export function SettingsTab({
         <Panel title={t("hub.pixels.title")} hint={t("hub.pixels.hint")}>
           <PixelEditor value={d.pixels} onChange={(v) => set("pixels", v)} />
         </Panel>
+      ) : sub === "danger" ? (
+        <Panel title={t("hub.set.danger")} hint={t("hub.del.hint")}>
+          <Button size="sm" variant="danger" onClick={() => setConfirmDelete(true)}>
+            {t("hub.set.danger")}
+          </Button>
+          <ConfirmDialog
+            open={confirmDelete}
+            onClose={() => setConfirmDelete(false)}
+            title={t("hub.del.confirmTitle")}
+            body={t("hub.del.confirmBody")}
+            confirmLabel={t("hub.set.danger")}
+            t={t}
+            onConfirm={async () => {
+              try {
+                await deleteStore(merchantId);
+                notify.success(t("hub.del.done"));
+                onDeleted();
+              } catch (e) {
+                notify.error(friendlyMessage(e).message);
+              }
+            }}
+          />
+        </Panel>
       ) : (
         <Panel title={t("hub.set.status")} hint={t("hub.set.statusHint")}>
           <div className="flex items-center justify-between gap-3">
@@ -171,7 +199,7 @@ export function SettingsTab({
         </Panel>
       )}
 
-      {sub !== "status" && sub !== "blocked" && sub !== "protection" ? (
+      {sub !== "status" && sub !== "blocked" && sub !== "protection" && sub !== "danger" ? (
         <SaveBar dirty={dirty}>
           <Button size="sm" loading={busy} disabled={!dirty || !valid} onClick={() => void save()}>
             {t("store.save")}

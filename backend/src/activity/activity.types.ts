@@ -125,6 +125,7 @@ export type ActivityAction =
   | 'invoice_payment.recorded'
   | 'invoice_payment.approved'
   | 'invoice_payment.rejected'
+  | 'invoice_payment.edited'
   // Wallets (052). The fleet-wide "Reset all wallets" — one line for the whole
   // batch, carrying the affected count and the batch id. Its own verb because
   // it zeroes every balance at once, which no other event does.
@@ -155,6 +156,7 @@ export type ActivityAction =
   | 'store.updated'
   | 'store.enabled'
   | 'store.disabled'
+  | 'store.deleted'
   | 'store.trusted'
   | 'store.untrusted'
   | 'store.domain.connected'

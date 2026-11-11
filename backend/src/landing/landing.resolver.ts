@@ -156,6 +156,17 @@ export class LandingResolver {
     return this.stores.save(input, me.id);
   }
 
+  /** Delete the store. The custom domain (if any) is released at Cloudflare first. */
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.manage')
+  async deleteStore(
+    @Args() args: StoreSettingsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.domains.remove(me.id, args.merchantId);
+    return this.stores.deleteStore(me.id, args.merchantId);
+  }
+
   /* ── 090 — My Store → Domain ──────────────────────────────────────────── */
 
   @Query(() => StoreDomainInfoModel)

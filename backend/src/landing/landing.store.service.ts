@@ -806,6 +806,35 @@ export class LandingStoreService {
   }
 
   /**
+   * Delete a store. Owner (or staff acting on a merchant) only — `ownerFor`
+   * enforces who may touch whose. One atomic DELETE: the FKs cascade the
+   * domain row and abuse reports. Landing pages, leads, orders, wallet and fee
+   * history are NOT touched (they stand on their own); the pages simply stop
+   * being listed because the store is gone. The caller removes the Cloudflare
+   * hostname FIRST (LandingStoreDomainService.remove) so none is orphaned.
+   * Cache: `afterWrite` bumps the store namespace + republishes the storefront.
+   */
+  async deleteStore(actorId: bigint, merchantId?: string): Promise<boolean> {
+    const owner = await this.landing.ownerFor(actorId, merchantId);
+    const store = await this.db.merchantStore.findUnique({
+      where: { merchantId: owner },
+      select: { id: true, slug: true },
+    });
+    if (!store) throw AppException.notFound('That merchant has no store.');
+    await this.db.merchantStore.deleteMany({ where: { id: store.id } });
+    await this.afterWrite();
+    this.activity.record({
+      action: 'store.deleted',
+      entityType: 'store',
+      entityId: String(owner),
+      entityLabel: store.slug,
+      summary: `Deleted store ${store.slug} of merchant ${owner}`,
+      actorId,
+    });
+    return true;
+  }
+
+  /**
    * 114 — staff: give a store "full access" (its merchant's saves publish
    * without review) or take it back. Permission-gated at the resolver; the
    * landing service re-reads the flag on every save, so a revoke bites at once.
