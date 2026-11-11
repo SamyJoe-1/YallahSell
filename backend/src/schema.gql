@@ -3917,6 +3917,10 @@ type OrderFeeProfileOption {
 }
 
 type OrderFeeProfileScope {
+  """
+  Cold Orders only: the profile NAME (env COLD_FEE_PROFILE_NAME, default "Cold Sales") looked up in whichever country the agent switches to.
+  """
+  coldName: String
   countryId: Int!
   id: Int!
 
@@ -5188,6 +5192,7 @@ type Query {
   cities(countryId: Int!): [City!]!
   clientConfig: ClientConfig!
   coldOrderFeeProfile: OrderFeeProfileScope
+  coldOrderMerchant: OrderMarketerOption
 
   """
   Every country we operate in — the market picker for any dashboard form (integrations, landing pages). Authenticated, not permission-gated: same class of reference data as the city list. Cached 30 days.

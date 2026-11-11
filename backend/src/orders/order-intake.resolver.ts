@@ -115,7 +115,11 @@ export class OrderIntakeResolver {
     ).trim();
     const id = Number(raw);
     if (!Number.isInteger(id) || id <= 0) return Promise.resolve(null);
-    return this.creates.feeProfileScope(id);
+    return this.creates.feeProfileScope(id).then((s) =>
+      s
+        ? { ...s, coldName: (process.env.COLD_FEE_PROFILE_NAME ?? '').trim() || 'Cold Sales' }
+        : null,
+    );
   }
 
   /** Country + operation of one fee profile (for the Cold Orders preset). */

@@ -48,11 +48,17 @@ export function fetchColdFeeProfile(): Promise<{
   id: number;
   countryId: number;
   operation: OrderType;
+  coldName: string | null;
 } | null> {
   return gql<{
-    coldOrderFeeProfile: { id: number; countryId: number; operation: OrderType } | null;
+    coldOrderFeeProfile: {
+      id: number;
+      countryId: number;
+      operation: OrderType;
+      coldName: string | null;
+    } | null;
   }>(
-    `query ColdOrderFeeProfile { coldOrderFeeProfile { id countryId operation } }`,
+    `query ColdOrderFeeProfile { coldOrderFeeProfile { id countryId operation coldName } }`,
     {},
     { auth: true },
   ).then((r) => r.coldOrderFeeProfile);

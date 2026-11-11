@@ -109,6 +109,7 @@ export default function CreateOrderPage() {
 
   const needsProfile = type !== "drop_shipping";
   const presetProfile = React.useRef("");
+  const coldProfileName = React.useRef("");
 
   /* ── Country list. Reuses the dial-code document: it already carries every
         active country with a prefix, which is exactly the set an order may be
@@ -187,8 +188,15 @@ export default function CreateOrderPage() {
       .then((rows) => {
         setProfiles(rows);
         const want = presetProfile.current;
-        if (want && rows.some((p) => String(p.id) === want)) {
+        const hit = want ? rows.find((p) => String(p.id) === want) : undefined;
+        if (hit) {
           setFeeProfileId(want);
+        } else if (coldProfileName.current) {
+          // Cold country switch: same-named profile of the new country.
+          const same = rows.find(
+            (p) => p.name.trim().toLowerCase() === coldProfileName.current,
+          );
+          if (same) setFeeProfileId(String(same.id));
         }
         presetProfile.current = "";
       })
@@ -225,6 +233,7 @@ export default function CreateOrderPage() {
           return;
         }
         presetProfile.current = String(scope.id);
+        coldProfileName.current = (scope.coldName ?? "Cold Sales").trim().toLowerCase();
         setCountryId(String(scope.countryId));
         setType(scope.operation);
       } catch (e) {
@@ -327,6 +336,7 @@ export default function CreateOrderPage() {
                 question instead of two screens the eye has to reconnect. */}
             <Field label={t("intake.sec.type")} required>
               <Select
+                isDisabled={cold}
                 placeholder={t("intake.typeQuestion")}
                 value={{ value: type, label: TYPE_LABEL[type] }}
                 onChange={(o) => o && setType(o.value as OrderType)}
@@ -361,7 +371,6 @@ export default function CreateOrderPage() {
 
             <Field label={t("field.country")} required>
               <Select
-                isDisabled={cold}
                 placeholder={t("intake.pickCountry")}
                 value={
                   countryOptions.find((o) => o.value === countryId) ?? null

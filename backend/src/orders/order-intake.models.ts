@@ -162,6 +162,12 @@ export class OrderFeeProfileScopeModel {
   @Field(() => Int) countryId!: number;
   @Field({ description: 'call_center | logistic | full_operation' })
   operation!: string;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Cold Orders only: the profile NAME (env COLD_FEE_PROFILE_NAME, default "Cold Sales") looked up in whichever country the agent switches to.',
+  })
+  coldName?: string;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
