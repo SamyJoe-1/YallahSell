@@ -312,6 +312,50 @@ export class DecideInvoicePaymentInput {
   proofPath?: string | null;
 }
 
+/**
+ * Edit an approved payment (clone + replace, within 7 days). Every field is the
+ * NEW value; `reason` is mandatory and lands on the audit trail.
+ */
+@InputType()
+export class EditInvoicePaymentInput {
+  @Field(() => ID) @IsString() @MaxLength(20) id!: string;
+
+  @Field()
+  @IsString()
+  @Matches(MONEY, { message: 'amount must be like 1200.00' })
+  amountSrc!: string;
+
+  /** `withdrawal` or `invoice`. Absent = keep the original side. */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsIn(['withdrawal', 'invoice'])
+  direction?: string | null;
+
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  bankAccountId?: string | null;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  proofPath?: string | null;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  note?: string | null;
+
+  /** Why the original was wrong. Required, 3+ chars. */
+  @Field()
+  @IsString()
+  @MaxLength(300)
+  reason!: string;
+}
+
 @InputType()
 export class BankAccountInput {
   /** Absent = create. */

@@ -11,9 +11,11 @@ import { WalletWriteService } from '../wallet/wallet-write.service';
 import { WalletService } from '../wallet/wallet.service';
 import { walletOverviewKey } from '../wallet/wallet.cache';
 import { InvoicesService } from './invoices.service';
+import { PAYMENT_EDIT_WINDOW_DAYS, paymentEditDeadline } from './payment-edit';
 import {
   BankAccountInput,
   DecideInvoicePaymentInput,
+  EditInvoicePaymentInput,
   InvoiceDecision,
   RecordInvoicePaymentInput,
   RequestInvoicePaymentInput,
@@ -709,8 +711,11 @@ export class InvoicesWriteService {
       proofPath: string | null;
       note: string | null;
     },
+    /** `editPayment` passes its open transaction so the cap is checked against
+     *  the balance AFTER the old payment was backed out. */
+    client: Pick<Prisma.TransactionClient, 'walletRollup'> = this.db,
   ): Promise<Prepared> {
-    const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
+    const rollup = await client.walletRollup.findUnique({ where: { userId } });
     const balance = rollup?.withdrawnBase ?? new D(0);
     // The cap is the balance magnitude. `invoice` needs it below zero (he owes
     // us), `withdrawal` needs it above (we owe him). The authoritative re-check
@@ -805,8 +810,21 @@ export class InvoicesWriteService {
     source: 'admin' | 'merchant',
     existingId: bigint | null,
   ): Promise<bigint> {
+    return this.db.$transaction((tx) =>
+      this.commitApprovedTx(tx, prepared, actorId, source, existingId),
+    );
+  }
+
+  /** The body of {@link commitApproved}, runnable inside a caller's transaction. */
+  private async commitApprovedTx(
+    tx: Prisma.TransactionClient,
+    prepared: Prepared,
+    actorId: bigint,
+    source: 'admin' | 'merchant',
+    existingId: bigint | null,
+  ): Promise<bigint> {
     const isInvoice = prepared.direction === 'invoice';
-    return this.db.$transaction(async (tx) => {
+    {
       const locked = await tx.$queryRaw<{ withdrawn_base: string }[]>`
         SELECT withdrawn_base FROM wallet_rollup WHERE user_id = ${prepared.userId} FOR UPDATE`;
       if (locked.length === 0) {
@@ -906,7 +924,129 @@ export class InvoicesWriteService {
         select: { id: true },
       });
       return created.id;
+    }
+  }
+
+  // ── Admin: edit an approved payment (replace it) ─────────────────────────
+
+  /**
+   * Edit an already-APPROVED withdrawal / invoice payment, within
+   * {@link PAYMENT_EDIT_WINDOW_DAYS} of it being approved.
+   *
+   * "Edit" = clone and replace, never an in-place update of a ledger row. In
+   * ONE transaction, under the merchant's rollup row lock:
+   *   1. the old payment → `rejected`, its `payout` wallet_txn → `rejected`;
+   *   2. the old balance move is backed out (journal event `txn_corrected`);
+   *   3. the new figures are validated against the balance AFTER that
+   *      back-out and committed through the same money path as a fresh
+   *      payment (`commitApprovedTx`) — new txn, new balance move, new journal.
+   * A second edit finds the old row already rejected and is refused, so two
+   * admins can't both replace it. Nothing else (orders, other rows) is touched.
+   */
+  async editPayment(
+    input: EditInvoicePaymentInput,
+    actorId: bigint,
+  ): Promise<bigint> {
+    const reason = (input.reason ?? '').trim();
+    if (reason.length < 3) {
+      throw AppException.validation(
+        'Write the reason for the edit (at least 3 characters).',
+      );
+    }
+    const id = this.parseId(input.id, 'payment');
+    const pre = await this.db.walletInvoicePayment.findUnique({
+      where: { id },
+      select: { userId: true },
     });
+    if (!pre) throw AppException.notFound('That payment no longer exists.');
+
+    const result = await this.db.$transaction(async (tx) => {
+      // Lock order: rollup, then the payment row — same order every money path
+      // uses, so none can deadlock against this one.
+      await tx.$queryRaw`SELECT user_id FROM wallet_rollup WHERE user_id = ${pre.userId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM wallet_invoice_payment WHERE id = ${id} FOR UPDATE`;
+      const old = await tx.walletInvoicePayment.findUnique({ where: { id } });
+      if (!old) throw AppException.notFound('That payment no longer exists.');
+      if (old.status !== 'approved' || !old.walletTxnId) {
+        throw AppException.conflict(
+          'Only an approved payment can be edited — this one is ' +
+            `${old.status}. If it was already edited, reload to see the new one.`,
+        );
+      }
+      const since = old.decidedAt ?? old.createdAt;
+      if (Date.now() > paymentEditDeadline(since).getTime()) {
+        throw AppException.validation(
+          `This payment is older than ${PAYMENT_EDIT_WINDOW_DAYS} days and can no longer be edited.`,
+        );
+      }
+      const oldTxn = await tx.walletTxn.findUnique({
+        where: { id: old.walletTxnId },
+      });
+      if (!oldTxn || oldTxn.status !== 'approved') {
+        throw AppException.conflict('The transaction behind this payment is no longer live.');
+      }
+
+      // 1 + 2. Reject the old pair and back its balance move out.
+      const stamp = { decidedBy: actorId, decidedAt: new Date() };
+      await tx.walletTxn.update({
+        where: { id: oldTxn.id },
+        data: { status: 'rejected', note: `Edited: ${reason}`.slice(0, 500), ...stamp },
+      });
+      await tx.walletInvoicePayment.update({
+        where: { id: old.id },
+        data: { status: 'rejected', note: `Edited: ${reason}`.slice(0, 500), ...stamp },
+      });
+      await this.wallet.applyRollupDelta(
+        tx,
+        old.userId,
+        { withdrawn: oldTxn.grossBase.negated() },
+        {
+          event: 'txn_corrected',
+          walletTxnId: oldTxn.id,
+          deltaSrc: oldTxn.grossSrc?.negated() ?? null,
+          currencyCode: oldTxn.currencyCode,
+          note: `Edit: payment #${old.id} rejected`,
+          actorId,
+        },
+      );
+
+      // 3. The replacement, validated against the restored balance.
+      const direction: Direction = input.direction
+        ? (input.direction as Direction)
+        : old.direction === 'withdrawal'
+          ? 'withdrawal'
+          : 'invoice';
+      const keep = <T>(v: T | null | undefined, fallback: T): T =>
+        v === undefined || v === null ? fallback : v;
+      const prepared = await this.prepare(
+        old.userId,
+        direction,
+        {
+          amountSrc: input.amountSrc,
+          bankAccountId: keep(input.bankAccountId, old.bankAccountId?.toString() ?? null),
+          proofPath: keep(input.proofPath, old.proofPath),
+          note: `${input.note ?? ''}`.trim() || null,
+        },
+        tx,
+      );
+      prepared.note = (
+        `${prepared.note ? prepared.note + ' · ' : ''}Replaces #${old.id}: ${reason}`
+      ).slice(0, 500);
+      const newId = await this.commitApprovedTx(tx, prepared, actorId, 'admin', null);
+      return { newId, old, direction };
+    });
+
+    await this.cache.del(walletOverviewKey(result.old.userId));
+    await this.walletRead.invalidateLists();
+    await this.invoices.invalidateLists();
+    this.activity.record({
+      action: 'invoice_payment.edited',
+      entityType: 'invoice-payment',
+      entityId: result.old.id,
+      summary: `Payment #${result.old.id} edited → #${result.newId} (${result.old.amountSrc.toFixed(2)} ${result.old.currencyCode} → ${input.amountSrc}). Reason: ${reason}`,
+      actorId,
+    });
+    return result.newId;
   }
 
   private async afterApproved(

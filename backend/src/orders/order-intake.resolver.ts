@@ -28,7 +28,9 @@ import type { AuthContextUser } from '../auth/auth.types';
 import { OrderCreateService } from './order-create.service';
 import { OrderImportService, type ImportScope } from './order-import.service';
 import { SHEET_FIELDS } from './order-import.constants';
-import { OrderTypeGql } from './orders.models';
+import { OrderMarketerOptionModel, OrderTypeGql } from './orders.models';
+import { OrdersService } from './orders.service';
+import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import {
   CreateOrderInputGql,
   CreatedOrderModel,
@@ -49,7 +51,28 @@ export class OrderIntakeResolver {
   constructor(
     private readonly creates: OrderCreateService,
     private readonly imports: OrderImportService,
+    private readonly orders: OrdersService,
+    private readonly inHouse: InHouseMerchantsService,
   ) {}
+
+  /**
+   * The merchant Cold Orders pre-selects: the FIRST in-house account. Its own
+   * query under `orders.create` because the two existing sources are gated on
+   * `settings.manage` / `orders.viewAll`, which a cold-sale agent doesn't hold —
+   * the form silently arrived with an empty merchant. Cache: both reads are
+   * cache-first (settings.inHouse + admin marketer list); no new key.
+   */
+  @Query(() => OrderMarketerOptionModel, { nullable: true })
+  @Permissions('orders.create')
+  async coldOrderMerchant(): Promise<OrderMarketerOptionModel | null> {
+    const first = (await this.inHouse.ids())[0];
+    if (first === undefined) return null;
+    const id = String(first);
+    const hit = (await this.orders.marketerOptions(id, 5, false)).find(
+      (m) => m.id === id,
+    );
+    return hit ?? { id, label: `#${id}` };
+  }
 
   /* ══════════════════════════════════════════════════════════════════════
    * PICKERS

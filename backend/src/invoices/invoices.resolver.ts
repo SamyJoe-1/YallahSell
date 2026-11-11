@@ -15,6 +15,7 @@ import {
   BankAccountOptionModel,
   BankAccountPageModel,
   DecideInvoicePaymentInput,
+  EditInvoicePaymentInput,
   InvoiceListArgs,
   InvoicePaymentListArgs,
   InvoicePaymentModel,
@@ -212,6 +213,19 @@ export class InvoicesResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<InvoicePaymentModel> {
     const id = await this.write.decide(input, me.id);
+    return this.invoices.paymentById(id, { id: me.id, canViewAll: true });
+  }
+
+  @Mutation(() => InvoicePaymentModel, {
+    description:
+      'Edit an approved withdrawal / payment within 7 days: the old one is rejected and its balance move undone, then the new figures are applied as a fresh payment. One transaction.',
+  })
+  @Permissions('wallet.invoices.settle')
+  async editInvoicePayment(
+    @Args('input') input: EditInvoicePaymentInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<InvoicePaymentModel> {
+    const id = await this.write.editPayment(input, me.id);
     return this.invoices.paymentById(id, { id: me.id, canViewAll: true });
   }
 

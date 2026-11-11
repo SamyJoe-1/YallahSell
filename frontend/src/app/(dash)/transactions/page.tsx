@@ -31,6 +31,7 @@ import {
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
 import { BalanceDetails, PaymentDetails } from "../wallet/PaymentDetails";
+import { usePaymentEditor } from "../wallet/WalletPaymentEdit";
 
 /**
  * Transactions — the admin-only feed of EVERY user's wallet transactions
@@ -120,6 +121,14 @@ export default function TransactionsPage() {
       setDetail(null);
     };
   }, [details]);
+  // Admin "Edit" on a withdrawal / invoice payment (clone + replace, <= 7 days).
+  const pe = usePaymentEditor({
+    detail,
+    onDone: () => {
+      setDetails(null);
+      refresh();
+    },
+  });
   const [confirm, setConfirm] = React.useState<{
     rows: WalletTxnRow[];
     action: TxnAction;
@@ -402,12 +411,24 @@ export default function TransactionsPage() {
           </span>
         }
         footer={
-          <Button size="sm" variant="outline" onClick={() => setDetails(null)}>
-            {t("common.close")}
-          </Button>
+          pe.editing ? (
+            pe.footer
+          ) : (
+            <div className="flex w-full items-center justify-between gap-2">
+              <Button size="sm" variant="outline" onClick={() => setDetails(null)}>
+                {t("common.close")}
+              </Button>
+              {payment?.canEdit && (
+                <Button size="sm" onClick={pe.start}>
+                  Edit
+                </Button>
+              )}
+            </div>
+          )
         }
       >
-        {details && (
+        {details && pe.editing && pe.body}
+        {details && !pe.editing && (
           // Two sides, always: the transaction's own facts on the left; the
           // wallet balance before/after (and a withdrawal / invoice payment's
           // details, when it is one) on the right.

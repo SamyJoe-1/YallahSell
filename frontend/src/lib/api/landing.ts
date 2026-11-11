@@ -1069,6 +1069,14 @@ export async function checkStoreDomain(merchantId?: string): Promise<StoreDomain
   return res.checkStoreDomain;
 }
 
+export async function deleteStore(merchantId?: string): Promise<void> {
+  await gql<{ deleteStore: boolean }>(
+    `mutation DeleteStore($merchantId: String) { deleteStore(merchantId: $merchantId) }`,
+    { merchantId: merchantId || undefined },
+    { auth: true },
+  );
+}
+
 export async function removeStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
   const res = await gql<{ removeStoreDomain: StoreDomainInfo }>(
     `mutation RemoveStoreDomain($merchantId: String) { removeStoreDomain(merchantId: $merchantId) { ${DOMAIN_FIELDS} } }`,

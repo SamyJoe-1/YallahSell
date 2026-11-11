@@ -324,6 +324,13 @@ export class WalletTxnPaymentModel {
   @Field(() => Date) requestedAt!: Date;
   @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
   @Field(() => String, { nullable: true }) decidedByLabel!: string | null;
+  /** The invoice-payment row behind this txn (the id the edit mutation takes). */
+  @Field(() => ID) paymentId!: string;
+  @Field(() => ID, { nullable: true }) bankAccountId!: string | null;
+  /** True for a caller who may edit it: approved, inside the window, settle grant. */
+  @Field() canEdit!: boolean;
+  /** When the edit window closes; null once the payment is not live. */
+  @Field(() => Date, { nullable: true }) editableUntil!: Date | null;
 }
 
 /**

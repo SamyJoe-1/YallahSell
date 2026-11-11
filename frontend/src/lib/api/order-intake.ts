@@ -58,6 +58,15 @@ export function fetchColdFeeProfile(): Promise<{
   ).then((r) => r.coldOrderFeeProfile);
 }
 
+/** First in-house merchant (Cold Orders preset); gated on orders.create only. */
+export function fetchColdMerchant(): Promise<{ id: string; label: string } | null> {
+  return gql<{ coldOrderMerchant: { id: string; label: string } | null }>(
+    `query ColdOrderMerchant { coldOrderMerchant { id label } }`,
+    {},
+    { auth: true },
+  ).then((r) => r.coldOrderMerchant);
+}
+
 export interface CreateOrderPayload {
   type: OrderType;
   merchantId: string;

@@ -253,6 +253,12 @@ export interface WalletTxnPayment {
   requestedAt: string;
   decidedAt: string | null;
   decidedByLabel: string | null;
+  /** The invoice-payment row behind this txn — what the edit mutation takes. */
+  paymentId: string;
+  bankAccountId: string | null;
+  /** Server-decided: approved, inside the 7-day window, caller may settle. */
+  canEdit: boolean;
+  editableUntil: string | null;
 }
 
 const ROW_FIELDS = `
@@ -427,7 +433,7 @@ export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {
          }
          payment {
            direction source note proofUrl currencyCode amountSrc amountBase
-           requestedAt decidedAt decidedByLabel
+           requestedAt decidedAt decidedByLabel paymentId bankAccountId canEdit editableUntil
          }
          balance {
            beforeBase afterBase changeBase beforeSrc afterSrc changeSrc currencyCode

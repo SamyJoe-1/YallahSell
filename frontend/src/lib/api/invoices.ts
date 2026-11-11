@@ -308,6 +308,29 @@ export function decideInvoicePayment(input: {
   ).then((r) => r.decideInvoicePayment);
 }
 
+/**
+ * Edit an approved withdrawal / payment (≤ 7 days). The server rejects the old
+ * one, backs its balance move out and applies these figures as a fresh payment,
+ * all in one transaction. `reason` is mandatory.
+ */
+export function editInvoicePayment(input: {
+  id: string;
+  amountSrc: string;
+  direction?: "withdrawal" | "invoice";
+  bankAccountId?: string | null;
+  proofPath?: string | null;
+  note?: string | null;
+  reason: string;
+}): Promise<InvoicePaymentRow> {
+  return gql<{ editInvoicePayment: InvoicePaymentRow }>(
+    `mutation EditInvoicePayment($input: EditInvoicePaymentInput!) {
+       editInvoicePayment(input: $input) { ${PAYMENT_FIELDS} }
+     }`,
+    { input },
+    { auth: true },
+  ).then((r) => r.editInvoicePayment);
+}
+
 export function saveBankAccount(input: {
   id?: string;
   userId?: string;

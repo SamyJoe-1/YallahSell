@@ -21,7 +21,9 @@
 
 /** The three cards for one wallet. Loader = rollup row + open-orders SUM. */
 export const walletOverviewKey = (userId: bigint | string): string =>
-  `wallet:ov:v2:u${userId}`;
+  // v3: the cached cards embed Total Withdrawn, whose formula now counts only
+  // approved payouts - old v2 documents may hold the rejected-row overcount.
+  `wallet:ov:v3:u${userId}`;
 export const WALLET_OVERVIEW_TTL = 24 * 60 * 60;
 
 /**
@@ -38,7 +40,8 @@ export const walletLifetimeKey = (userId: bigint | string): string =>
   // `r5` = formula revision AND the move from a versioned key to one fixed key
   // per owner (freshness is a stamp stored INSIDE the value - see
   // `getOrLoadStamped`). Bump the revision whenever totalFees/totalWithdrawn change.
-  `wallet:life:r5:u${userId}`;
+  // r6 = Total Withdrawn counts approved payouts only.
+  `wallet:life:r6:u${userId}`;
 
 /**
  * Per-owner "his ledger fees may have changed" counter. The lifetime figures used

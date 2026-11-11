@@ -10,6 +10,7 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { BalanceDetails, PaymentDetails } from "./PaymentDetails";
 import { feeDetailLines } from "@/lib/wallet-fee-details";
 import { useCorrectionEditor } from "./WalletTxnCorrection";
+import { usePaymentEditor } from "./WalletPaymentEdit";
 import {
   fetchWalletTransaction,
   formatMoney,
@@ -174,6 +175,16 @@ export function WalletTxnDrawer({
     },
   });
 
+  // Admin "Edit" on a withdrawal / invoice payment (clone + replace, <= 7 days).
+  const pe = usePaymentEditor({
+    detail,
+    onDone: () => {
+      onChanged();
+      onClose();
+    },
+  });
+  const editing = ed.editing || pe.editing;
+
   const act = async (status: WalletTxnStatus): Promise<void> => {
     if (!txn) return;
     setBusy(true);
@@ -216,8 +227,8 @@ export function WalletTxnDrawer({
         </span>
       }
       footer={
-        ed.editing ? (
-          ed.footer
+        editing ? (
+          pe.editing ? pe.footer : ed.footer
         ) : (
         <div className="flex w-full items-center justify-between gap-2">
           <span className="flex gap-2">
@@ -226,6 +237,11 @@ export function WalletTxnDrawer({
             </Button>
             {canReview && detail?.correctionDraft && (
               <Button size="sm" variant="outline" onClick={ed.start}>
+                Edit
+              </Button>
+            )}
+            {detail?.payment?.canEdit && (
+              <Button size="sm" variant="outline" onClick={pe.start}>
                 Edit
               </Button>
             )}
@@ -278,8 +294,9 @@ export function WalletTxnDrawer({
         )
       }
     >
+      {detail && pe.editing && pe.body}
       {detail && ed.editing && ed.body}
-      {detail && !ed.editing && (
+      {detail && !editing && (
         <div className="space-y-2">
           {/* One header strip replaces the two Transaction / Order cards. */}
           {/* Phone: only what matters as pills (order, status, note); the rest is

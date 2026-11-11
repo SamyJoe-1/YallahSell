@@ -33,6 +33,7 @@ import {
   type WalletTxnCorrectionDraftModel,
 } from './wallet.models';
 import { buildOrderDraft } from './wallet-correction.calc';
+import { paymentEditDeadline } from '../invoices/payment-edit';
 
 /** The slice of a withdrawal / invoice payment the GRID needs per row. */
 interface RowPayment {
@@ -944,7 +945,21 @@ export class WalletService {
       decidedByLabel = u ? merchantRef(u.id, u.username, canViewPii) : null;
     }
 
+    const since = p.decidedAt ?? p.createdAt;
+    const live = p.status === 'approved';
+    const deadline = live ? paymentEditDeadline(since) : null;
+    const canEdit =
+      live &&
+      viewer.canViewAll &&
+      deadline != null &&
+      Date.now() <= deadline.getTime() &&
+      (await this.authz.hasAll(viewer.id, ['wallet.invoices.settle']));
+
     return {
+      paymentId: p.id.toString(),
+      bankAccountId: p.bankAccountId?.toString() ?? null,
+      canEdit,
+      editableUntil: deadline,
       direction: p.direction,
       source: p.source,
       note: p.note ?? null,
@@ -1100,7 +1115,10 @@ export class WalletService {
   }> {
     const groups = await this.db.walletTxn.groupBy({
       by: ['currencyCode'],
-      where: { userId, kind: 'payout', grossBase: { lt: 0 } },
+      // `approved` only: an EDITED withdrawal leaves its old row `rejected`, and
+      // a rejected row never moved the balance, so it must not count here either
+      // (Available Balance is derived from this figure).
+      where: { userId, kind: 'payout', status: 'approved', grossBase: { lt: 0 } },
       _sum: { grossBase: true, grossSrc: true },
     });
     const base = groups

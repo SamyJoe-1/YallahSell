@@ -25,10 +25,10 @@ import {
   TYPE_LABEL,
   type OrderType,
 } from "@/lib/api/orders";
-import { fetchInHouseMerchants } from "@/lib/api/settings";
 import {
   createOrder,
   fetchColdFeeProfile,
+  fetchColdMerchant,
   fetchFeeProfiles,
   type FeeProfileOption,
 } from "@/lib/api/order-intake";
@@ -208,15 +208,15 @@ export default function CreateOrderPage() {
     coldApplied.current = true;
     void (async () => {
       try {
-        const ids = await fetchInHouseMerchants();
-        const first = ids[0];
-        if (first) {
-          setMerchantId(first);
-          const hit = (await fetchOrderMarketers(first)).find((m) => m.id === first);
-          setMerchantLabel(hit?.label ?? `#${first}`);
+        const m = await fetchColdMerchant();
+        if (m) {
+          setMerchantId(m.id);
+          setMerchantLabel(m.label);
+        } else {
+          notify.error("No in-house merchant is configured (Settings → YallahSell Merchants).");
         }
-      } catch {
-        /* no settings access — agent picks the merchant */
+      } catch (e) {
+        notify.error(friendlyMessage(e).message);
       }
       try {
         const scope = await fetchColdFeeProfile();
@@ -340,6 +340,7 @@ export default function CreateOrderPage() {
 
             <Field label={t("field.merchant")} required>
               <Select
+                isDisabled={cold}
                 placeholder={t("intake.pickMerchant")}
                 onInputChange={(q, meta) => {
                   if (meta.action === "input-change") searchMerchants(q);
@@ -360,6 +361,7 @@ export default function CreateOrderPage() {
 
             <Field label={t("field.country")} required>
               <Select
+                isDisabled={cold}
                 placeholder={t("intake.pickCountry")}
                 value={
                   countryOptions.find((o) => o.value === countryId) ?? null
@@ -447,7 +449,7 @@ export default function CreateOrderPage() {
               <Field label={t("field.feeProfile")} required={needsProfile}>
                 <Select
                   placeholder={t("intake.pickProfile")}
-                  isDisabled={!countryId}
+                  isDisabled={cold || !countryId}
                   noOptionsMessage={() => t("intake.noProfiles")}
                   value={
                     profiles
