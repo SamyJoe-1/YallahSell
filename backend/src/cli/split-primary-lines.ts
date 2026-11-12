@@ -101,6 +101,38 @@ async function main(): Promise<void> {
 
   try {
     console.log('split-primary v3 (returned/cancelled included, rollup sync, diagnostics)');
+
+    // --order <id>: print that order's real lines + totals from the DB and stop.
+    const oi = process.argv.indexOf('--order');
+    if (oi >= 0 && /^\d+$/.test(process.argv[oi + 1] ?? '')) {
+      const id = BigInt(process.argv[oi + 1]);
+      const o = await db.order.findFirst({
+        where: { id },
+        select: {
+          id: true,
+          merchantId: true,
+          status: true,
+          type: true,
+          financeManaged: true,
+          feeProfileId: true,
+          primaryTotal: true,
+          liftTotal: true,
+          grandTotal: true,
+          finalTotal: true,
+          deletedAt: true,
+        },
+      });
+      console.log(o ?? `order #${id} not found`);
+      const lines = await db.orderItem.findMany({
+        where: { orderId: id },
+        orderBy: { id: 'asc' },
+        select: { id: true, kind: true, skuId: true, qty: true, unitCost: true, unitPrice: true },
+      });
+      for (const l of lines) {
+        console.log(`  line ${l.id} ${l.kind} sku ${l.skuId} x${l.qty} cost ${l.unitCost} price ${l.unitPrice}`);
+      }
+      return;
+    }
     const orders = await db.order.findMany({
       where: {
         merchantId,
