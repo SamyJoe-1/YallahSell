@@ -62,6 +62,8 @@ interface OrderRow {
   accountId: number;
   stock_managed: number | bigint | boolean;
   stock_applied_at: Date | null;
+  /** 119 — the order's fee profile's ID prefix (sent to QS in front of the id). */
+  id_prefix: string | null;
 }
 interface ItemRow {
   order_id: bigint;
@@ -329,6 +331,7 @@ export class QsShipmentService {
 
     const input: QsOrderInput = {
       id: o.id,
+      idPrefix: o.id_prefix,
       epoch: Number(o.epoch),
       clientName: o.client_name,
       clientPhone: o.client_phone,
@@ -1025,11 +1028,12 @@ export class QsShipmentService {
              COALESCE(ci.name_en, o.client_city) AS city, ar.name_en AS area,
              o.client_address, o.client_national_address, o.client_lat, o.client_lng,
              COALESCE(o.final_total, o.grand_total) AS cod, co.code AS country_code,
-             o.stock_managed, o.stock_applied_at
+             o.stock_managed, o.stock_applied_at, pf.id_prefix
         FROM orders o
         JOIN countries co ON co.id = o.country_id
         LEFT JOIN cities ci ON ci.id = o.client_city_id
         LEFT JOIN areas ar ON ar.id = o.client_area_id
+        LEFT JOIN profile_fees pf ON pf.id = COALESCE(o.fee_profile_id, o.drop_profile_id)
        WHERE o.id IN (${Prisma.join(ids)}) AND o.deleted_at IS NULL`);
     return new Map(rows.map((r) => [r.id.toString(), r]));
   }

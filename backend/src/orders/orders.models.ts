@@ -194,6 +194,12 @@ export class OrderListItemModel {
       'When the operator was set. NULL when unassigned or never assigned.',
   })
   assignedAt!: Date | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      '119: the fee profile\'s ID prefix, shown before the id in the queue table. NULL = none.',
+  })
+  idPrefix!: string | null;
   @Field() clientName!: string;
   /** The NATIONAL part only — the dial prefix is `clientPhoneCode`. */
   @Field() clientPhone!: string;
@@ -711,6 +717,12 @@ export class OrderDetailModel {
   merchantLabel!: string | null;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
   @Field(() => Int, { nullable: true }) feeProfileId!: number | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      '119: the fee profile\'s ID prefix, shown before the id in the quick-view pop-up. NULL = none.',
+  })
+  idPrefix!: string | null;
 
   @Field() stockManaged!: boolean;
   @Field() financeManaged!: boolean;

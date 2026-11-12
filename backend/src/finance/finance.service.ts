@@ -3,6 +3,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ORDER_FIN_NS } from '../orders/orders.cache';
+import { normalizePrefix, prefixProblem } from '../orders/order-prefix';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import {
@@ -54,7 +55,8 @@ export class FinanceService {
   private static readonly logger = new Logger(FinanceService.name);
   // v2 (117): rows gained `deductCost`. A document cached under the old key lacks
   // it, and a non-null GraphQL field returning undefined fails the whole list.
-  private static readonly KEY = 'finance:pfees:all:v2';
+  // v3 (119): rows gained `idPrefix`.
+  private static readonly KEY = 'finance:pfees:all:v3';
   /**
    * 30d. Reference tier: fee price lists change monthly at most, every write
    * in this file deletes the key explicitly, and it is a SINGLE key holding
@@ -139,6 +141,7 @@ export class FinanceService {
       operation: r.operation as ProfileOperation,
       payment: r.payment,
       deductCost: r.deductCost,
+      idPrefix: r.idPrefix,
       inventory: r.inventory,
       public: r.public,
       callCenterOn: r.callCenterOn,
@@ -219,6 +222,14 @@ export class FinanceService {
     // on later never resurrects a stale "off".
     const deductCost = payment ? (input.deductCost ?? true) : true;
 
+    // 119 — blank clears it. Same rules as the form (order-prefix.ts); a stale
+    // client or hand-rolled request gets the friendly message, not a DB error.
+    const idPrefix = normalizePrefix(input.idPrefix);
+    if (idPrefix !== null) {
+      const problem = prefixProblem(idPrefix);
+      if (problem) throw AppException.validation(problem);
+    }
+
     const details = this.buildDetails(input.lines, allowed);
 
     const country = await this.db.country.findFirst({
@@ -248,6 +259,7 @@ export class FinanceService {
       operation,
       payment,
       deductCost,
+      idPrefix,
       inventory,
       callCenterOn,
       logisticOn,

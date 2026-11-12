@@ -5,6 +5,7 @@ import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 import { QsTrackingService } from './qs-tracking.service';
 import { OrdersService } from '../orders/orders.service';
+import { splitPrefixedId } from '../orders/order-prefix';
 
 /** The header QS must send the token in (HTTP header names are case-insensitive). */
 export const QS_WEBHOOK_HEADER = 'x-webhook-token';
@@ -49,6 +50,20 @@ export function extractReference(body: unknown): string | null {
       ? (body as Record<string, unknown>).referenceNumber
       : undefined;
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, 64) : null;
+}
+
+/**
+ * 119 — QS echoes the reference we SENT, which may carry the profile's ID prefix
+ * ("C8000003"), while `qs_reference` (the lookup key) is the bare id / id-epoch.
+ * So a reference is looked up as itself AND with any prefix dropped (any, not just
+ * the current one: the profile may have been renamed since the push). The raw
+ * form is always tried too, so a reference that only LOOKS prefixed ("sbx-170…")
+ * still matches exactly as before.
+ */
+export function referenceKeys(reference: string | null): [string | null, string | null] {
+  if (!reference) return [null, null];
+  const split = splitPrefixedId(reference);
+  return [reference, split ? String(split.id) : reference];
 }
 
 /** The event QS reports, for the log only. */
@@ -165,10 +180,11 @@ export class QsWebhookService {
    * read, done BEFORE answering so the response can say so honestly.
    */
   async knows(awb: string, reference: string | null): Promise<boolean> {
+    const [ref, bare] = referenceKeys(reference);
     const [r] = await this.db.$queryRaw<{ n: bigint }[]>`
       SELECT COUNT(*) AS n FROM qs_shipments
        WHERE awb = ${awb}
-          OR (${reference} IS NOT NULL AND qs_reference = ${reference} AND awb IS NULL)`;
+          OR (${ref} IS NOT NULL AND qs_reference IN (${ref}, ${bare}) AND awb IS NULL)`;
     return Number(r?.n ?? 0) > 0;
   }
 
@@ -181,9 +197,10 @@ export class QsWebhookService {
       if (!s && reference) {
         // QS knows the parcel under our reference but we never recorded its AWB
         // (e.g. the create answer was lost). Adopt the AWB onto that shipment.
+        const [ref, bare] = referenceKeys(reference);
         [s] = await this.db.$queryRaw<{ id: bigint; state: string }[]>`
           SELECT id, state FROM qs_shipments
-           WHERE qs_reference = ${reference} AND awb IS NULL LIMIT 1`;
+           WHERE qs_reference IN (${ref}, ${bare}) AND awb IS NULL LIMIT 1`;
         if (s) {
           await this.db.$executeRaw`
             UPDATE qs_shipments SET awb = ${awb} WHERE id = ${s.id} AND awb IS NULL`;

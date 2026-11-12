@@ -297,6 +297,8 @@ export class OrdersMapper {
       merchantLabel: d.merchantLabel,
       agentId: o.agentId?.toString() ?? null,
       feeProfileId: o.feeProfileId,
+      // A document cached before 119 has no prefix — null, not undefined.
+      idPrefix: (o as { idPrefix?: string | null }).idPrefix ?? null,
 
       stockManaged: o.stockManaged,
       financeManaged: o.financeManaged,

@@ -90,6 +90,8 @@ export class ProfileFeeModel {
   @Field() payment!: boolean;
   /** 117. Payment ON only: deduct product cost from the COD profit. */
   @Field() deductCost!: boolean;
+  /** 119. Optional ID prefix shown before an order's id (table, pop-up, export, QS). */
+  @Field(() => String, { nullable: true }) idPrefix!: string | null;
   @Field() inventory!: boolean;
   @Field() public!: boolean;
   /** 098. Phase switches (true/true on everything but private drop-shipping). */
@@ -143,6 +145,16 @@ export class SaveProfileFeeInput {
   @Field({ nullable: true }) @IsOptional() @IsBoolean() inventory?: boolean;
   /** 117. Ignored (stored true) unless `payment` is on. Default true. */
   @Field({ nullable: true }) @IsOptional() @IsBoolean() deductCost?: boolean;
+
+  /**
+   * 119. Optional ID prefix. Blank/null = none. Rules live in `order-prefix.ts`
+   * (re-checked by the service; the DB has ck_pfees_id_prefix as the backstop).
+   */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  idPrefix?: string | null;
 
   @Field({ nullable: true }) @IsOptional() @IsBoolean() public?: boolean;
 

@@ -738,10 +738,6 @@ type AgentPerfTrendBucketModel {
 
 type ApiAccessKey {
   blocked: Boolean!
-
-  """
-  Allowed to call the bulk order endpoints (orders/bulk/import, orders/bulk/find).
-  """
   canBulkOrders: Boolean!
   canMarketplace: Boolean!
   createdAt: String!
@@ -3850,6 +3846,11 @@ type OrderDetail {
   financeManaged: Boolean!
   financeSettledAt: DateTime
   id: ID!
+
+  """
+  119: the fee profile's ID prefix, shown before the id in the quick-view pop-up. NULL = none.
+  """
+  idPrefix: String
   items: [OrderItem!]!
 
   """
@@ -4099,6 +4100,11 @@ type OrderListItem {
   grandTotal: String!
   hasAwb: Boolean!
   id: ID!
+
+  """
+  119: the fee profile's ID prefix, shown before the id in the queue table. NULL = none.
+  """
+  idPrefix: String
 
   """The storefront this order came from. NULL for in-house orders."""
   integrationId: ID
@@ -4804,6 +4810,7 @@ type ProfileFee {
   deductCost: Boolean!
   flagSvg: String
   id: ID!
+  idPrefix: String
   inventory: Boolean!
   lineCount: Int!
   lines: [ProfileFeeLine!]!
@@ -5982,6 +5989,7 @@ input SaveProfileFeeInput {
   countryId: Int!
   deductCost: Boolean
   id: ID
+  idPrefix: String
   inventory: Boolean
   lines: [ProfileFeeLineInput!]!
   logisticOn: Boolean

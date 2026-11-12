@@ -68,6 +68,8 @@ interface FeeValues extends Record<string, unknown> {
   payment: boolean;
   /** 117 — only meaningful (and editable) while Payment is on. */
   deductCost: boolean;
+  /** 119 — optional; blank = no prefix. */
+  idPrefix: string;
   inventory: boolean;
   isPublic: boolean;
   /** 098 — phase switches, honoured only on a PRIVATE dropshipping profile. */
@@ -83,6 +85,7 @@ const EMPTY_FEE: FeeValues = {
   operation: "full_operation",
   payment: true,
   deductCost: true,
+  idPrefix: "",
   inventory: true,
   isPublic: true,
   callCenterOn: true,
@@ -128,6 +131,22 @@ function buildFeeSchema(
     operation: { label: t("col.operation"), rules: [required()] },
     payment: { label: t("cell.payment"), rules: [] },
     deductCost: { label: t("cell.deductCost"), rules: [] },
+    idPrefix: {
+      label: t("form.idPrefix"),
+      rules: [
+        // Mirrors backend/src/orders/order-prefix.ts (prefixProblem).
+        custom((value) => {
+          const p = String(value ?? "").trim();
+          if (p === "") return null;
+          const ok =
+            /^[A-Za-z0-9-]{1,5}$/.test(p) &&
+            /[A-Za-z]/.test(p) &&
+            !/\d$/.test(p) &&
+            !Number.isFinite(Number(`${p}1`));
+          return ok ? null : t("form.idPrefixInvalid");
+        }),
+      ],
+    },
     inventory: { label: t("cell.inventory"), rules: [] },
     isPublic: { label: t("cell.publicProfile"), rules: [] },
     callCenterOn: { label: t("op.callCenter"), rules: [] },
@@ -210,6 +229,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
           (v.operation === "logistic" || v.operation === "full_operation")
             ? v.deductCost
             : true,
+        idPrefix: v.idPrefix.trim() === "" ? null : v.idPrefix.trim(),
         inventory: v.operation === "call_center" ? false : v.inventory,
         public: v.isPublic,
         // Server forces both on unless this is a PRIVATE dropshipping profile.
@@ -244,6 +264,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             operation: row.operation,
             payment: row.payment,
             deductCost: row.deductCost,
+            idPrefix: row.idPrefix ?? "",
             inventory: row.inventory,
             isPublic: row.public,
             callCenterOn: row.callCenterOn,
@@ -342,12 +363,17 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             {...form.field("name")}
-            wide
             autoFocus
             value={form.values.name}
             onChange={(v) => form.setValue("name", v)}
             maxLength={120}
-            hint={t("form.profileNameHint")}
+          />
+
+          <TextField
+            {...form.field("idPrefix")}
+            value={form.values.idPrefix}
+            onChange={(v) => form.setValue("idPrefix", v)}
+            maxLength={5}
           />
 
           <SearchSelectField

@@ -95,6 +95,8 @@ export interface OrderRow {
   agentId: string | null;
   /** When the operator was set. NULL when unassigned / never assigned. */
   assignedAt: string | null;
+  /** 119 — the fee profile's ID prefix, shown before the id. NULL = none. */
+  idPrefix: string | null;
   clientName: string;
   /** The NATIONAL part only — the dial prefix is `clientPhoneCode`. */
   clientPhone: string;
@@ -337,6 +339,8 @@ export interface OrderDetail {
   merchantLabel: string | null;
   agentId: string | null;
   feeProfileId: number | null;
+  /** 119 — shown before the id in the quick-view pop-up. NULL = none. */
+  idPrefix: string | null;
   stockManaged: boolean;
   financeManaged: boolean;
   /** 094: COD payment state. */
@@ -486,7 +490,7 @@ const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
   merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
-  grandTotal payableTotal profitKind profitAmount integrationId firstProductEn firstProductAr
+  idPrefix grandTotal payableTotal profitKind profitAmount integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged payment createdAt updatedAt
 `;
 
@@ -709,7 +713,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
        order(id: $id) {
          id type status statusLabelKey dispatchStage dispatchStageLabelKey
          epoch countryId countryName qsAwb qsSubstatus currencyCode currencySymbol
-         merchantId merchantLabel agentId feeProfileId stockManaged financeManaged payment awaitingPayment
+         merchantId merchantLabel agentId feeProfileId idPrefix stockManaged financeManaged payment awaitingPayment
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng
          clientNote clientId
