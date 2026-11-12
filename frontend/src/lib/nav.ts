@@ -192,7 +192,7 @@ export const NAV_SECTIONS: NavSection[] = [
         // by `?view=`, exactly like Users' `?group=`. "My Orders" is the
         // caller's assigned queue (agent_id = me); the status views are the
         // coarse groups (Processing = processing + no_answer, Shipping = wfd +
-        // dip). A call-centre agent without `orders.viewAll` is already scoped
+        // dip). A call-center agent without `orders.viewAll` is already scoped
         // to their own rows server-side, so for them every view reads as
         // "…of mine".
         key: "orders",
@@ -579,7 +579,7 @@ const MERCHANT_SECTIONS: NavSection[] = [
         // Management, and Insights. All three are force-scoped to this
         // merchant server-side (`reports.viewOwn`) — his orders, his SKUs
         // only — and hide the "Merchant"/"Agent" filters and the (staff-only)
-        // call-centre leaderboard for him. Analytics / Agent performance stay
+        // call-center leaderboard for him. Analytics / Agent performance stay
         // staff-only.
         key: "reports",
         labelKey: "nav.reports",

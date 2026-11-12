@@ -3,7 +3,7 @@
  * profile safe to ship:
  *
  *   1. A drop-shipping order WITHOUT a private profile resolves its delivery /
- *      RTO / call-centre legs from `country_fees` exactly as before.
+ *      RTO / call-center legs from `country_fees` exactly as before.
  *   2. One WITH a private profile gets the PROFILE's amounts instead (replaced,
  *      never added), a switched-off phase is 0, and the service-fee accrual
  *      (`accrueFee`, keyed on fee_profile_id) charges it NOTHING extra.
@@ -90,7 +90,7 @@ describe('resolveShipmentFees — private profile REPLACES the country legs', ()
     expect(t.countryFee.findUnique).not.toHaveBeenCalled();
   });
 
-  it('a switched-off call centre charges no call-centre leg', async () => {
+  it('a switched-off call centre charges no call-center leg', async () => {
     const t = tx();
     const r = await legs(
       t,

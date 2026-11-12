@@ -12,7 +12,7 @@
  *   Revenue  = Σ grand_total of every order that is not cancelled / duplicated /
  *              returned.
  *   Earnings = NET: Σ margin of DELIVERED orders − return fees (2026-11: matches wallet); — the exact `MARGIN_LOCAL_EXPR` of
- *              reports.sql.ts (grand_total − costs − delivery/call-centre/RTO
+ *              reports.sql.ts (grand_total − costs − delivery/call-center/RTO
  *              fees − itemised fees). Rate = delivered / (wfd+dip+delivered+
  *              returned), the Insights `SHIPPED_STATUSES` denominator.
  *   Returns  = fees owed on RETURNED orders (`rto_fee + fees_total`) — a

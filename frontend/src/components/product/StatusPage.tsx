@@ -236,7 +236,7 @@ export function StatusPage({ productId }: { productId: number }) {
           <p className="text-sm font-semibold">Publish this product?</p>
           <p className="mt-1 text-xs text-[var(--text-body)]">
             It goes live on the public marketplace immediately, skipping the
-            moderator, call-centre and admin reviews.
+            moderator, call-center and admin reviews.
           </p>
           <div className="mt-3 flex items-center gap-2">
             <Button size="sm" onClick={() => void publish()}>

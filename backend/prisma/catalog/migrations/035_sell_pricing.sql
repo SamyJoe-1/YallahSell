@@ -102,7 +102,7 @@ ALTER TABLE `product_sell_prices`
 --
 -- ▲ NOT a cost. On wholesale we hold none of the money and none of the stock;
 --   this is the merchant telling us what he intends to sell his own goods for,
---   so the call-centre quotes his number and not a guess. Optional, and read
+--   so the call-center quotes his number and not a guess. Optional, and read
 --   by nothing that settles money.
 --
 -- Refused on platform rows: on drop-shipping the selling price of a primary

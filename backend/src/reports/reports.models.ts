@@ -160,7 +160,7 @@ export class ReportTrendBucketModel {
   @Field(() => Int) mixProcessing!: number;
   /**
    * `delayed` ONLY. Everywhere else in Reports it folds into "processing"
-   * like every other call-centre working state, but this widget is the one
+   * like every other call-center working state, but this widget is the one
    * place the owner wants a call-back parked order visibly distinct from one
    * actively being worked.
    */

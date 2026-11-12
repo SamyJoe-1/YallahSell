@@ -67,7 +67,7 @@ export class ProductStatusService {
    *
    * The permission check is not "can this user manage products" — it is "does
    * the transition they asked for appear in the set their gates allow from the
-   * status the row is ACTUALLY in". Anything else lets a call-centre reviewer
+   * status the row is ACTUALLY in". Anything else lets a call-center reviewer
    * post a status change for a product sitting at the moderator gate by calling
    * the API directly.
    */

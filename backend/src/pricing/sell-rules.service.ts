@@ -149,7 +149,7 @@ export class SellRulesService {
       // Two small tables, merged by country_id:
       //   • margin_profiles (037/043) — one row per country (`uq_margin_country`)
       //   • country_fees   (005)     — one row per country, `operation` = the
-      //                                sum of delivery + call-centre
+      //                                sum of delivery + call-center
       // A country may have EITHER, NEITHER or BOTH. Absent halves stay null and
       // every `derive*` treats null as "not configured" — never as zero.
       const [profiles, fees] = await Promise.all([

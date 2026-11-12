@@ -31,7 +31,7 @@ describe('machineType', () => {
     expect(isBillingPoint(m, 'delivered')).toBe(true);
   });
 
-  it('call-centre-only ends at confirmed and moves no goods', () => {
+  it('call-center-only ends at confirmed and moves no goods', () => {
     const m = machineType('drop_shipping', { callCenterOn: true, logisticOn: false });
     expect(canTransition(m, 'confirmed', 'wfd')).toBe(false);
     expect(stockAppliesAt(m)).toBeNull();
@@ -75,7 +75,7 @@ describe('profileLegs', () => {
     expect(legs.callcenterFee).toBe('0');
   });
 
-  it('adds call-centre handling to the confirmed fee, exactly (no float drift)', () => {
+  it('adds call-center handling to the confirmed fee, exactly (no float drift)', () => {
     const d = { call_center: { 'order.confirmed': '0.1', 'order.handling': '0.2' } };
     expect(profileLegs(d, BOTH_ON).callcenterFee).toBe('0.3');
   });

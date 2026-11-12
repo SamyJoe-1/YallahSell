@@ -5,7 +5,7 @@
 -- ═════════════════════════════════════════════════════════════════════════════
 --
 --     A `logistic` order is BORN in `wfd`. It has no `pending`, no `processing`
---     — the call-centre phase does not exist for it. So a brand-new logistic
+--     — the call-center phase does not exist for it. So a brand-new logistic
 --     order nobody has picked up yet, and one the warehouse has half-packed,
 --     were the SAME state on screen and in the queue. A logistics operator
 --     could not tell "untouched" from "in progress".

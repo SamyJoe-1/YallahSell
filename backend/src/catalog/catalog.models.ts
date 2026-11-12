@@ -387,7 +387,7 @@ export class CountryOfferModel {
   @Field({ nullable: true }) usdRate?: string;
 
   /**
-   * Call-centre + delivery, ALREADY SUMMED. The split is real in the database
+   * Call-center + delivery, ALREADY SUMMED. The split is real in the database
    * and is used for internal margin accounting; it deliberately does not exist
    * in this payload, so no client can render it and no tooltip can leak it.
    */

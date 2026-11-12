@@ -489,7 +489,7 @@ export class UpdateCountryCurrencyInput {
 }
 
 /**
- * The Shipping Lanes screen's own fee fields — delivery and call-centre, the
+ * The Shipping Lanes screen's own fee fields — delivery and call-center, the
  * two the owner asked to sit "below the lane rows" on that page rather than on
  * the country identity form. `country_fees` also carries a markup band, but no
  * screen currently edits it here, so it is left untouched by this input the

@@ -11,7 +11,7 @@
 --   sell_auto_uplift                         = what a drop-shipping add-on line
 --                                              auto-fills at (cost + this)
 --
--- Edited on the Shipping-Lanes fee form, beside delivery / RTO / call-centre.
+-- Edited on the Shipping-Lanes fee form, beside delivery / RTO / call-center.
 -- That was the wrong home: they are not a fulfilment fee, they are a MARGIN
 -- POLICY, and they belong on their own Finance page — add / edit / delete — the
 -- way `profile_fees` is.

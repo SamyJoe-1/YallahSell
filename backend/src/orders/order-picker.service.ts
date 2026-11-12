@@ -79,7 +79,7 @@ export interface PickerOption {
    * all — the same NULL the order table renders as a dash.
    *
    * ▲ THE COST BASIS IS DELIBERATELY NOT IN THIS PAYLOAD. `trader_price` is
-   *   what WE pay, and this dialog is open in front of a call-centre agent who
+   *   what WE pay, and this dialog is open in front of a call-center agent who
    *   is on the phone to the customer. Same reasoning that took the unit-cost
    *   column off the products table.
    */

@@ -145,7 +145,7 @@ async function inspect(kind, id) {
   if (!terminal) {
     check('operationFee is 0.00 before delivered/returned', m.operationFee === '0.00');
   } else if (o.type === 'drop_shipping') {
-    // Delivered = delivery leg + call-centre leg; returned = RTO leg only.
+    // Delivered = delivery leg + call-center leg; returned = RTO leg only.
     const expect =
       o.status === 'returned'
         ? m.rtoFee

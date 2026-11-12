@@ -3,7 +3,7 @@
 -- ═════════════════════════════════════════════════════════════════════════════
 -- WHY
 -- ═════════════════════════════════════════════════════════════════════════════
--- A call-centre agent who reaches the customer but cannot commit them yet
+-- A call-center agent who reaches the customer but cannot commit them yet
 -- ("call me back next Tuesday") today has nowhere to put the order except
 -- leaving it in `processing` with no record of when to try again, or parking
 -- it in `no_answer`, which is a lie — the customer WAS reached.
@@ -55,7 +55,7 @@ PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- 2. ck_orders_status_type — let the call-centre phase reach `delayed`
+-- 2. ck_orders_status_type — let the call-center phase reach `delayed`
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Guarded DROP, same reasoning as 032: `DROP CONSTRAINT` (not `DROP CHECK`,
 -- which is MySQL-only) so this file applies unchanged on either engine, and it

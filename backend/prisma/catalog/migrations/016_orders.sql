@@ -215,7 +215,7 @@ CREATE TABLE IF NOT EXISTS `product_links` (
 --
 -- Cache policy: the ORDER LIST IS NOT CACHED ON THE COMBINATORIAL TIER.
 -- Doctrine §5.1 puts filtered lists at 6h, and that is correct for a catalog
--- whose rows change weekly. This queue is worked live by call-centre agents;
+-- whose rows change weekly. This queue is worked live by call-center agents;
 -- a six-hour document means two agents ring the same customer. The list is
 -- served from idx_orders_queue with a 30s TTL at most; the COUNTS are cached
 -- separately (5m) because they are the expensive half and tolerate lag.
@@ -254,7 +254,7 @@ CREATE TABLE `orders` (
   --
   -- Held honest by ck_orders_merchant_key.
   `merchant_key`   BIGINT          NOT NULL DEFAULT 0,
-  -- The call-centre agent working it. Ours, not the client's.
+  -- The call-center agent working it. Ours, not the client's.
   `agent_id`       BIGINT          DEFAULT NULL,
 
   -- NULL only for drop_shipping, where we ARE the operation and there is no
@@ -412,12 +412,12 @@ CREATE TABLE `orders` (
   CONSTRAINT `ck_orders_profile` CHECK (
     `type` = 'drop_shipping' OR `fee_profile_id` IS NOT NULL
   ),
-  -- A call-centre-only engagement never touches goods or money.
+  -- A call-center-only engagement never touches goods or money.
   CONSTRAINT `ck_orders_callcenter` CHECK (
     `type` <> 'call_center' OR (`stock_managed` = 0 AND `finance_managed` = 0)
   ),
   -- The status machine, by phase. `logistic` starts at wfd and never sees the
-  -- call-centre states; `call_center` ends at confirmed and never ships.
+  -- call-center states; `call_center` ends at confirmed and never ships.
   CONSTRAINT `ck_orders_status_type` CHECK (
     (`type` = 'call_center' AND `status` IN
         ('pending','processing','no_answer','duplicated','cancelled','confirmed'))

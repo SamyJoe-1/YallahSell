@@ -205,7 +205,7 @@ async function main(): Promise<void> {
   /**
    * Walk the order to `target` along the REAL transition rules for its type
    * (shortest path through `nextStatuses`), never a hard-coded path — a
-   * logistic order skips the call-centre statuses, for instance.
+   * logistic order skips the call-center statuses, for instance.
    */
   const move = async (oid: bigint, target: string): Promise<void> => {
     const from = (

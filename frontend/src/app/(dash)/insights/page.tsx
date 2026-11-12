@@ -49,7 +49,7 @@ export default function InsightsPage() {
   // A merchant (`reports.viewOwn`) reads his own numbers only — the "Merchant"
   // and "Agent" filters are already hidden for him by `ReportFilterBar`
   // (shared with `/reports`). Here it additionally hides the staff-only
-  // call-centre leaderboard and swaps card 1 for his own product count.
+  // call-center leaderboard and swaps card 1 for his own product count.
   const user = useDashboardUser();
   const isMerchant = user?.roleKey === "merchant";
 
@@ -448,7 +448,7 @@ export default function InsightsPage() {
           {/* Staff only — a merchant has no agents to rank. */}
           {!isMerchant && (
           <ChartCard
-            title="Call-centre leaderboard"
+            title="Call-center leaderboard"
           >
             <RankTable
               ranked

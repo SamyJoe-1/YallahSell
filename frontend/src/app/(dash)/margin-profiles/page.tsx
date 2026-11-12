@@ -568,7 +568,7 @@ function MarginProfileDialog({
 /**
  * The PRIMARY (drop-shipping) policy editor (043).
  *
- * `base = product cost + operation`, where `operation = delivery + call-centre`
+ * `base = product cost + operation`, where `operation = delivery + call-center`
  * for the country (read-only here — it is set on the Country fees form). The
  * policy is applied to `base`:
  *   • none  → a primary line's price is just `base`

@@ -174,7 +174,7 @@ export class AdminMutationsService {
   }
 
   /**
-   * Delivery + call-centre fee — the Shipping Lanes screen's own write.
+   * Delivery + call-center fee — the Shipping Lanes screen's own write.
    *
    * Fees live in a separate table (`country_fees`) with its own history row,
    * written in the SAME transaction: a fee change whose history row failed to
@@ -252,7 +252,7 @@ export class AdminMutationsService {
     });
 
     await this.invalidateCatalog();
-    // `delivery + call-centre` is the `operation` half of the PRIMARY base
+    // `delivery + call-center` is the `operation` half of the PRIMARY base
     // (043), carried in SellRulesService's own fixed-key document — the catalog
     // version bump above does not reach it.
     await this.sellRules.invalidate();

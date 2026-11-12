@@ -23,7 +23,7 @@ import {
 } from './order-status';
 
 describe('phases by type', () => {
-  it('stops a call-centre order at confirmed — it never ships', () => {
+  it('stops a call-center order at confirmed — it never ships', () => {
     expect(canTransition('call_center', 'processing', 'confirmed')).toBe(true);
     expect(canTransition('call_center', 'confirmed', 'wfd')).toBe(false);
     expect(nextStatuses('call_center', 'confirmed')).toEqual([]);
@@ -33,8 +33,8 @@ describe('phases by type', () => {
     expect(canTransition('full_operation', 'confirmed', 'wfd')).toBe(true);
   });
 
-  it('never lets a logistic order see a call-centre WORKING status', () => {
-    // `pending` is the exception, and since 032 it is not a call-centre status
+  it('never lets a logistic order see a call-center WORKING status', () => {
+    // `pending` is the exception, and since 032 it is not a call-center status
     // at all — it is the intake state every type is born in. The states that
     // mean "an agent is working the phone" stay unreachable.
     expect(statusAllowedForType('logistic', 'processing')).toBe(false);
@@ -104,11 +104,11 @@ describe('delayed — a pure clone of processing', () => {
     expect(canTransition(type, 'delayed', 'duplicated')).toBe(true);
     expect(canTransition(type, 'delayed', 'cancelled')).toBe(true);
     expect(canTransition(type, 'delayed', 'confirmed')).toBe(true);
-    // Still illegal to jump straight into logistics from a call-centre park.
+    // Still illegal to jump straight into logistics from a call-center park.
     expect(canTransition(type, 'delayed', 'wfd')).toBe(false);
   });
 
-  it('is a call-centre status, so the items editor and permission match processing', () => {
+  it('is a call-center status, so the items editor and permission match processing', () => {
     expect(itemsEditable('delayed')).toBe(true);
     expect(canGoBackToPending('drop_shipping', 'delayed')).toBe(true);
     expect(transitionPermission('delayed')).toBe('orders.status.advance');
@@ -134,7 +134,7 @@ describe('the items editor', () => {
 });
 
 describe('back to pending', () => {
-  it('is available inside the call-centre phase', () => {
+  it('is available inside the call-center phase', () => {
     expect(canGoBackToPending('drop_shipping', 'processing')).toBe(true);
     expect(canGoBackToPending('drop_shipping', 'confirmed')).toBe(true);
     expect(canGoBackToPending('drop_shipping', 'no_answer')).toBe(true);
@@ -162,7 +162,7 @@ describe('where stock moves', () => {
     expect(stockAppliesAt('logistic')).toBe('wfd');
   });
 
-  it('never touches goods for a call-centre-only order', () => {
+  it('never touches goods for a call-center-only order', () => {
     expect(stockAppliesAt('call_center')).toBeNull();
   });
 });
@@ -172,7 +172,7 @@ describe('logistic starts at pending (032)', () => {
     expect(INITIAL_STATUS.logistic).toBe('pending');
   });
 
-  it('walks pending → wfd, with no call-centre states in between', () => {
+  it('walks pending → wfd, with no call-center states in between', () => {
     expect(nextStatuses('logistic', 'pending')).toEqual(['wfd', 'cancelled']);
     expect(canTransition('logistic', 'pending', 'wfd')).toBe(true);
     expect(canTransition('logistic', 'pending', 'processing')).toBe(false);
@@ -199,7 +199,7 @@ describe('logistic starts at pending (032)', () => {
 });
 
 describe('billing points', () => {
-  it('bills a call-centre order on confirmation OR cancellation — the work happened either way', () => {
+  it('bills a call-center order on confirmation OR cancellation — the work happened either way', () => {
     expect(isBillingPoint('call_center', 'confirmed')).toBe(true);
     expect(isBillingPoint('call_center', 'cancelled')).toBe(true);
     expect(isBillingPoint('call_center', 'processing')).toBe(false);

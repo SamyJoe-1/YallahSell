@@ -1,7 +1,7 @@
 /**
  * Auto-dispatch decides which fresh orders walk pending → wfd → dip with no
  * human click. Wrong here = goods shipped (and a QS parcel created) that a
- * call-centre agent was supposed to confirm first, so the SHAPE filter is
+ * call-center agent was supposed to confirm first, so the SHAPE filter is
  * pinned: logistic orders and LOGISTICS-ONLY private-profile drop orders, and
  * nothing else.
  */

@@ -431,7 +431,7 @@ function ResultTile({
         "flex h-24 items-center justify-center rounded-[var(--radius-lg)] border-2 text-base font-bold transition",
         selected ? skins[tone].on : skins[tone].off,
         // Scale on selection so the choice is obvious at a glance from across a
-        // call-centre desk, not just by hue.
+        // call-center desk, not just by hue.
         selected ? "scale-[1.02]" : "",
         className,
       )}

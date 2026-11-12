@@ -23,7 +23,7 @@ export type WalletTxnKind = "order" | "adjustment" | "payout" | "refund" | "comm
 export type WalletTxnStatus = "approved" | "pending" | "rejected";
 /**
  * What the settled order produced. `payout` = we owe the merchant; `invoice` =
- * he owes us (fees exceeded profit — always the case for a call-centre order,
+ * he owes us (fees exceeded profit — always the case for a call-center order,
  * and for any order whose fee profile leaves finance with the client).
  *
  * Derived server-side from the sign of `grossBase`, never re-derived here — the

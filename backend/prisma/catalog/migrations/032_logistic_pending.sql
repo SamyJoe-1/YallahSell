@@ -62,8 +62,8 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 -- The status machine, by phase — `pending` is now the intake state of EVERY
--- type rather than a call-centre state. `logistic` still never sees the
--- call-centre working statuses (processing / no_answer / duplicated /
+-- type rather than a call-center state. `logistic` still never sees the
+-- call-center working statuses (processing / no_answer / duplicated /
 -- confirmed): it has no call centre, it has an inbox.
 ALTER TABLE `orders`
   ADD CONSTRAINT `ck_orders_status_type` CHECK (

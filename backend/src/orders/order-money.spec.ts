@@ -175,10 +175,10 @@ describe('settle — the RTO fee (returned drop-shipping)', () => {
   });
 });
 
-describe('settle — the call-centre fee (delivered drop-shipping)', () => {
-  it('subtracts the call-centre fee from primaryNet ALONGSIDE the delivery fee', () => {
+describe('settle — the call-center fee (delivered drop-shipping)', () => {
+  it('subtracts the call-center fee from primaryNet ALONGSIDE the delivery fee', () => {
     // Owner: a delivered drop-shipping order pays the delivery leg AND the
-    // call-centre leg that confirmed it. 200 gross − 25 delivery − 8 callcentre.
+    // call-center leg that confirmed it. 200 gross − 25 delivery − 8 callcentre.
     const s = settle({
       primaryTotal: D(1000),
       primaryCostTotal: D(800),

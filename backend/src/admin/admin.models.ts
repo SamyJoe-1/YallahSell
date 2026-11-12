@@ -329,7 +329,7 @@ export class AdminCountryRowModel {
   /** Live cities / areas under this country — the Cities and Areas columns. */
   @Field(() => Int) citiesCount!: number;
   @Field(() => Int) areasCount!: number;
-  /** Delivery + call-centre fee, summed. Null when country_fees is unconfigured. */
+  /** Delivery + call-center fee, summed. Null when country_fees is unconfigured. */
   @Field({ nullable: true }) fulfillmentFee?: string;
   /** The three fees split apart — carried for the export. Null = no fee row. */
   @Field({ nullable: true }) deliveryFee?: string;

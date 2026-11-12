@@ -8,7 +8,7 @@
  * for; the list already shows its price. WRITING is `products.pricing`, which
  * already exists and already means exactly this ("the money fields", split off
  * `products.manage` so that whoever may fix a typo in a description does not
- * thereby decide margins). Call-centre agents do not hold it; supervisors and
+ * thereby decide margins). Call-center agents do not hold it; supervisors and
  * above do.
  *
  * The cross-sell board's "Add" mode is a WRITE-SIDE tool — it enumerates the

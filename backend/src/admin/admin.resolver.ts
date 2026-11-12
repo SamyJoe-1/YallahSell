@@ -572,7 +572,7 @@ export class AdminResolver {
     return this.rateSync.history(countryId, limit);
   }
 
-  /** The Shipping Lanes screen's own write — delivery + call-centre fee. */
+  /** The Shipping Lanes screen's own write — delivery + call-center fee. */
   @Mutation(() => Boolean)
   @Permissions('shippingLanes.manage')
   async adminUpdateCountryFees(
@@ -1347,7 +1347,7 @@ export class AdminResolver {
       { key: 'rtoFee', label: 'RTO fee', type: 'number', width: 12 },
       {
         key: 'callcenterFee',
-        label: 'Call-centre fee',
+        label: 'Call-center fee',
         type: 'number',
         width: 15,
       },
@@ -1419,7 +1419,7 @@ export class AdminResolver {
       { key: 'status', label: 'Status', width: 12 },
       { key: 'codAmount', label: 'COD Amount', type: 'number', width: 14, sumIf: APPROVED_ONLY },
       { key: 'productCost', label: 'Product Cost', type: 'number', width: 14, sumIf: APPROVED_ONLY },
-      // Delivery includes the call-centre leg (same figure as the drawer).
+      // Delivery includes the call-center leg (same figure as the drawer).
       { key: 'deliveryFee', label: 'Delivery Fee', type: 'number', width: 14, sumIf: APPROVED_ONLY },
       { key: 'rtoFee', label: 'RTO Fee', type: 'number', width: 12, sumIf: APPROVED_ONLY },
       // One column per fee the platform can charge, then the total — see the

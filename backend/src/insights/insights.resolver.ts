@@ -54,7 +54,7 @@ export class InsightsResolver {
 
   @Query(() => InsightsPayloadModel, {
     description:
-      'Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-centre leaderboard and the call-load grid. Same filter input and same grants as `report`.',
+      'Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-center leaderboard and the call-load grid. Same filter input and same grants as `report`.',
   })
   async insights(
     @Args('filter') filter: ReportFilterInput,

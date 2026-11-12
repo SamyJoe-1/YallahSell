@@ -3131,7 +3131,7 @@ type Mutation {
   assignOrders(input: AssignOrdersInput!): Int!
 
   """
-  Call-centre correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.
+  Call-center correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.
   """
   backToPending(orderId: ID!): Boolean!
   blockPhone(input: BlockPhoneInput!): Boolean!
@@ -4155,14 +4155,14 @@ type OrderMarketerOption {
 
 type OrderMoney {
   """
-  Call-centre operation fee. Non-zero only on a DELIVERED drop-shipping order; 0.00 otherwise (a returned order charges RTO instead, a non-drop order itemises profile fees). Rides alongside deliveryFee — both apply to a delivered order.
+  Call-center operation fee. Non-zero only on a DELIVERED drop-shipping order; 0.00 otherwise (a returned order charges RTO instead, a non-drop order itemises profile fees). Rides alongside deliveryFee — both apply to a delivered order.
   """
   callcenterFee: String!
   companyLiftNet: String!
   deliveryFee: String!
 
   """
-  Drop-shipping only. The live country/product delivery + call-centre rate — READ-ONLY, never settled or written anywhere — shown as the Operation estimate before the order reaches its billing point (delivered/returned). Same figure `operationFee` will snapshot once delivered. Null for non-drop orders.
+  Drop-shipping only. The live country/product delivery + call-center rate — READ-ONLY, never settled or written anywhere — shown as the Operation estimate before the order reaches its billing point (delivered/returned). Same figure `operationFee` will snapshot once delivered. Null for non-drop orders.
   """
   estimatedOperationFee: String
   feesTotal: String
@@ -4377,7 +4377,7 @@ type OrderSkuFilterOption {
 }
 
 """
-Call-centre phase: pending → processing → confirmed. Logistics phase: wfd → dip → delivered/returned.
+Call-center phase: pending → processing → confirmed. Logistics phase: wfd → dip → delivered/returned.
 """
 enum OrderStatus {
   cancelled
@@ -5257,7 +5257,7 @@ type Query {
   inHouseMerchants: InHouseMerchantsModel!
 
   """
-  Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-centre leaderboard and the call-load grid. Same filter input and same grants as `report`.
+  Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-center leaderboard and the call-load grid. Same filter input and same grants as `report`.
   """
   insights(filter: ReportFilterInput!): InsightsPayloadModel!
 

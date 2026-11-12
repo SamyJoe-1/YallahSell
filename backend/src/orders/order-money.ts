@@ -21,7 +21,7 @@
  * mutually exclusive on any single order: a delivered order carries a
  * `deliveryFee` and `rtoFee = 0`; a returned drop-shipping order carries an
  * `rtoFee` and `deliveryFee = 0`. Subtracting both is safe precisely because
- * one is always zero. `callcenterFee` is the call-centre leg that rides
+ * one is always zero. `callcenterFee` is the call-center leg that rides
  * ALONGSIDE `deliveryFee` on a DELIVERED drop-shipping order (0 on a returned
  * one, 0 for every non-drop type), so it is subtracted next to it, not instead.
  *   marketerLift    = liftProfit            (the merchant keeps ALL of it)
@@ -172,9 +172,9 @@ export interface SettlementInput {
    */
   rtoFee: Dec;
   /**
-   * Drop-shipping call-centre operation fee. Non-zero only on a DELIVERED
+   * Drop-shipping call-center operation fee. Non-zero only on a DELIVERED
    * drop-shipping order (0 on a returned one, 0 for every non-drop type, whose
-   * call-centre work is priced through the fee profile instead). Rides
+   * call-center work is priced through the fee profile instead). Rides
    * ALONGSIDE `deliveryFee` — both apply to a delivered order — so it is
    * subtracted from `primaryNet` next to it, not as an alternative to it.
    */

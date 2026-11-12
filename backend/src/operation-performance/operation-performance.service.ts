@@ -37,8 +37,8 @@ const secs = (a: string, b: string): string =>
   `GREATEST(0, TIMESTAMPDIFF(SECOND, ${a}, ${b}))`;
 
 /**
- * The call-centre verdict moment for a non-logistic order: confirmed_at if it
- * was ever confirmed (a later WFD→cancel does not reopen the call-centre side),
+ * The call-center verdict moment for a non-logistic order: confirmed_at if it
+ * was ever confirmed (a later WFD→cancel does not reopen the call-center side),
  * otherwise cancelled_at when it died before confirmation.
  */
 const CC_END = `COALESCE(o.confirmed_at, CASE WHEN o.status = 'cancelled' THEN o.cancelled_at END)`;
@@ -49,7 +49,7 @@ const CC_END = `COALESCE(o.confirmed_at, CASE WHEN o.status = 'cancelled' THEN o
  */
 const LOG_END = `CASE WHEN o.status = 'returned' THEN o.returned_at WHEN o.status = 'delivered' THEN o.delivered_at END`;
 
-/** Done for its type: call_center ends at the call-centre verdict, every shipping type at the courier's. */
+/** Done for its type: call_center ends at the call-center verdict, every shipping type at the courier's. */
 const FINISHED = `(
   (o.type = 'call_center' AND o.status IN ('confirmed','cancelled','duplicated'))
   OR (o.type <> 'call_center' AND o.status IN ('delivered','returned','cancelled','duplicated'))

@@ -38,7 +38,7 @@
  * nothing, whatever its type.
  *
  * `pending` is therefore PHASE-NEUTRAL — it is the intake state every type
- * begins in, not a call-centre state — which is why `statusAllowedForType`
+ * begins in, not a call-center state — which is why `statusAllowedForType`
  * treats it the way it treats `cancelled`.
  *
  * ─────────────────────────────────────────────────────────────────────────────
@@ -93,7 +93,7 @@ export const STATUS_PHASE: Record<OrderStatus, Phase> = {
   delivered: 'logistic',
   returned: 'logistic',
   // `delayed` is a pure clone of `processing` in every derived table on this
-  // file — same phase, same editability, same permission. It is a call-centre
+  // file — same phase, same editability, same permission. It is a call-center
   // parking state ("call back on this date"), never a logistics one.
   delayed: 'call_center',
 };
@@ -185,7 +185,7 @@ export function statusAllowedForType(
   // would strand every bad row in `wfd` forever.
   //
   // `pending` is reachable for the same reason it is every type's
-  // INITIAL_STATUS — it is the intake state, not a call-centre state. Filtering
+  // INITIAL_STATUS — it is the intake state, not a call-center state. Filtering
   // it by phase would make a logistic order unable to exist in the status it is
   // created in.
   if (status === 'cancelled' || status === 'pending') return true;
@@ -195,7 +195,7 @@ export function statusAllowedForType(
 /**
  * The forward edges available from `status` for an order of `type`.
  *
- * A call-centre-only order stops at `confirmed`: there is no logistics phase to
+ * A call-center-only order stops at `confirmed`: there is no logistics phase to
  * hand it to, and `confirmed` is its billing point.
  */
 export function nextStatuses(
@@ -243,7 +243,7 @@ export function itemsEditable(status: OrderStatus): boolean {
 }
 
 /**
- * "Back to Pending" is a call-centre correction and must not be a way to walk
+ * "Back to Pending" is a call-center correction and must not be a way to walk
  * an order backwards out of logistics — that would unwind a shipment with a
  * button that never touched the stock ledger. Reset is the tool for that, and
  * it does the unwinding properly.

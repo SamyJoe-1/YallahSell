@@ -2,7 +2,7 @@
  * Phase switches of a PRIVATE drop-shipping profile. Pure — no Prisma, no I/O.
  *
  * A private (`public = 0`) profile with `operation = 'dropshipping'` may turn the
- * call-centre phase or the logistics phase off for one marketer. The order keeps
+ * call-center phase or the logistics phase off for one marketer. The order keeps
  * `type = 'drop_shipping'` (platform stock, platform settlement) — only the
  * WORKFLOW and the fee legs follow the switches.
  *
@@ -75,7 +75,7 @@ export function machineType(type: OrderType, p: DropPhases): OrderType {
   throw new Error('A drop-shipping order needs at least one phase switched on');
 }
 
-/** Does a call-centre-only drop-shipping order move goods or money? No. */
+/** Does a call-center-only drop-shipping order move goods or money? No. */
 export function holdsGoodsAndMoney(p: DropPhases): boolean {
   return p.logisticOn;
 }
@@ -105,10 +105,10 @@ function sum(group: Record<string, string>, keys: readonly string[]): string {
  * even if a stale amount is still stored in the document.
  *
  *   delivered → delivery leg    = logistic / order.delivered + order.fulfilled
- *               call-centre leg = call_center / order.confirmed + order.handling
+ *               call-center leg = call_center / order.confirmed + order.handling
  *   returned  → RTO leg         = logistic / order.returned + order.fulfilled
  *                                 + order.rto_unpacking
- *               (no call-centre leg on a return — owner: the call centre is
+ *               (no call-center leg on a return — owner: the call centre is
  *                paid on delivery only)
  *
  * Fulfillment is billed on delivered OR returned, so it sits in both legs.

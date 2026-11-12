@@ -75,10 +75,10 @@ import {
  *                          up reading a merchant's customer list.
  *   orders.status.advance  move an order forward. The ordinary agent grant.
  *   orders.status.cancel   kill an order. Separate because cancelling is a
- *                          TERMINAL, billable act — a call-centre profile
+ *                          TERMINAL, billable act — a call-center profile
  *                          charges for it — and because "cancelled" is where
  *                          fraud hides.
- *   orders.status.back     the call-centre-only correction. Not the same risk
+ *   orders.status.back     the call-center-only correction. Not the same risk
  *                          as advancing, and not available out of logistics.
  *   orders.reset           THE DANGEROUS ONE. It moves stock and money
  *                          BACKWARDS and re-opens the items editor. It is
@@ -727,7 +727,7 @@ export class OrdersResolver {
 
   @Mutation(() => Boolean, {
     description:
-      'Call-centre correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.',
+      'Call-center correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.',
   })
   @Permissions('orders.status.back')
   async backToPending(

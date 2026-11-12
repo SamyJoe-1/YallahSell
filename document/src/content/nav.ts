@@ -4,7 +4,7 @@ import type { NavSection } from "./types";
  * The sidebar tree — and the definition of this site's scope.
  *
  * SCOPE RULE: everything here is reachable by a MERCHANT. Nothing an admin,
- * an operator, a call-centre agent or a finance user sees appears anywhere in
+ * an operator, a call-center agent or a finance user sees appears anywhere in
  * this documentation. The merchant's real navigation is a fixed, curated list
  * in the platform repo (`frontend/src/lib/nav.ts`, `MERCHANT_SECTIONS`) — not a
  * permission-filtered slice of the staff tree — so that file, and only that

@@ -220,7 +220,7 @@ export interface OrderMoney {
   /** Return-to-origin fee. Non-zero only on a returned drop-shipping order. */
   rtoFee: string;
   /**
-   * Call-centre operation fee. Non-zero only on a DELIVERED drop-shipping
+   * Call-center operation fee. Non-zero only on a DELIVERED drop-shipping
    * order; rides alongside deliveryFee (both apply to a delivered order).
    */
   callcenterFee: string;
@@ -231,7 +231,7 @@ export interface OrderMoney {
    */
   operationFee: string;
   /**
-   * Drop-shipping only. The live country/product delivery + call-centre rate,
+   * Drop-shipping only. The live country/product delivery + call-center rate,
    * read-only and never settled — the Operation estimate to show BEFORE the
    * order reaches delivered/returned (`operationFee` stays "0.00" until then).
    * Same figure `operationFee` will snapshot once delivered. Null otherwise.
@@ -466,7 +466,7 @@ export const STATUS_TONE: Record<OrderStatus, OrderTone> = {
   dip: "info",
   delivered: "success",
   returned: "danger",
-  // Same rationale as `no_answer`: a call-centre parking state the agent can
+  // Same rationale as `no_answer`: a call-center parking state the agent can
   // still rescue on the call-back date, not a failure.
   delayed: "warning",
 };

@@ -63,7 +63,7 @@ export const STATUS_GROUPS: ReadonlyArray<{
     label: 'Processing',
     statuses: ['processing', 'confirmed'],
   },
-  // `delayed` gets its own group here — same call-centre parking rationale as
+  // `delayed` gets its own group here — same call-center parking rationale as
   // `pending` standing alone: folding it into "Processing" would hide orders
   // actively waiting on a scheduled call-back behind ones being worked right
   // now. Every OTHER Reports/Insights aggregate keeps delayed lumped with

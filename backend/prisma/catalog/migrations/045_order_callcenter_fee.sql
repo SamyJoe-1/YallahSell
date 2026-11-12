@@ -1,4 +1,4 @@
--- 045_order_callcenter_fee.sql — the call-centre leg of a DELIVERED
+-- 045_order_callcenter_fee.sql — the call-center leg of a DELIVERED
 -- drop-shipping order, beside the delivery fee.
 --
 -- ═════════════════════════════════════════════════════════════════════════════
@@ -7,12 +7,12 @@
 -- A drop-shipping order costs us TWO operations when it lands on the customer's
 -- door: the shipment (already priced — `orders.delivery_fee`, resolved from
 -- `country_fees.delivery_fee` at settlement) and the call centre that confirmed
--- it. Until now only the shipment leg was charged; the call-centre leg for
+-- it. Until now only the shipment leg was charged; the call-center leg for
 -- drop-shipping had no home, because drop-shipping carries no fee profile
 -- (we ARE the operation) and the only shipment column on the order was
 -- `delivery_fee`.
 --
--- The price for the call-centre leg ALREADY EXISTS: `country_fees.callcenter_fee`,
+-- The price for the call-center leg ALREADY EXISTS: `country_fees.callcenter_fee`,
 -- edited on the same Shipping Lanes form as `delivery_fee` / `rto_fee`, and
 -- already carried in `country_fee_history`. This migration adds nothing to
 -- those tables — it only gives `orders` a snapshot column so the resolved rate
@@ -27,7 +27,7 @@
 --                           fees in `order_fees` instead).
 --
 -- There is deliberately NO `product_country_offers.callcenter_fee_override`:
--- the shipment legs are negotiated per product, the call-centre rate is not —
+-- the shipment legs are negotiated per product, the call-center rate is not —
 -- it always rides the country rate. Mirroring `delivery_fee_override` here
 -- would add a column nothing writes.
 --

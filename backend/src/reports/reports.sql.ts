@@ -29,7 +29,7 @@ export const DENOM_STATUSES = [
  * The status set a delivery/return-rate DENOMINATOR is built from: orders
  * that reached a shipping outcome. `confirmed` is deliberately excluded here
  * — it has not reached logistics yet, so counting it against delivery/return
- * would report work still in the call-centre phase as a shipping failure.
+ * would report work still in the call-center phase as a shipping failure.
  */
 export const SHIPPED_STATUSES = ['wfd', 'dip', 'delivered', 'returned'] as const;
 
@@ -45,7 +45,7 @@ export const SHIPPED_IN = Prisma.raw(
  * passes through `confirmed` — see `OrderStatus`/`ck_orders_status_type`),
  * so it has no confirmation outcome of ours to measure; `call_center`,
  * `drop_shipping` and `full_operation` orders all DO pass through the
- * call-centre confirmation step and stay in this population.
+ * call-center confirmation step and stay in this population.
  */
 export const CONFIRMATION_ELIGIBLE = Prisma.raw(
   `o.status NOT IN ('duplicated','pending') AND o.type <> 'logistic'`,

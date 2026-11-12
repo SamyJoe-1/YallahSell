@@ -21,7 +21,7 @@ import { formatMoney, type OrderDetail } from "@/lib/api/orders";
  *   OPERATION   — what the fulfilment costs.
  *     drop-shipping   ONE line, and only once the journey has ended:
  *                     "Operation Fees" when the order was delivered (the
- *                     delivery leg + the call-centre leg that confirmed it),
+ *                     delivery leg + the call-center leg that confirmed it),
  *                     "RTO Fees" when it came back. Nothing before then —
  *                     the outcome that decides which fee applies has not
  *                     happened yet.
@@ -43,7 +43,7 @@ import { formatMoney, type OrderDetail } from "@/lib/api/orders";
  * ═════════════════════════════════════════════════════════════════════════════
  * THREE PERMISSIONS, NOT ONE
  * ═════════════════════════════════════════════════════════════════════════════
- * "Can see the finance card" is not a real permission — it is how a call-centre
+ * "Can see the finance card" is not a real permission — it is how a call-center
  * agent ends up reading a merchant's margin. Each block is gated on its own
  * grant, arriving from the server on `order.can`:
  *

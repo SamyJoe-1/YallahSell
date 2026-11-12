@@ -30,7 +30,7 @@ import {
  *   SKU · Product · Unit price · Qty · Total · Type · Actions
  *
  * Notably ABSENT: unit cost. It was on this table and it should not have been —
- * cost is what WE pay, it is nobody's business on a screen a call-centre agent
+ * cost is what WE pay, it is nobody's business on a screen a call-center agent
  * has open in front of a customer, and it belongs in the finance card behind
  * its own permission.
  *

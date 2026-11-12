@@ -767,7 +767,7 @@ export class OrderMutationsService {
   }
 
   /**
-   * "Back to Pending" — a call-centre correction for a mis-click.
+   * "Back to Pending" — a call-center correction for a mis-click.
    *
    * Deliberately NOT a way out of logistics. Once an order has shipped, the
    * only thing that may move it backwards is Reset, because Reset unwinds the
@@ -1299,7 +1299,7 @@ export class OrderMutationsService {
         streak = current.noAnswerStreak + 1;
 
       // STATUS IS ONLY EVER MOVED OUT OF `pending`. A call logged on an order
-      // that has already left the call-centre queue (processing, no_answer,
+      // that has already left the call-center queue (processing, no_answer,
       // confirmed, cancelled, …) records the contact and the streak and
       // nothing else — it is not this call's job to drag a moved order back.
       if (from === 'pending') {

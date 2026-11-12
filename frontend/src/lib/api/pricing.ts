@@ -42,7 +42,7 @@ export interface PricingSkuRow {
   autoPrice?: string;
   /**
    * PRIMARY (drop-shipping) only (043). The floor a configured primary selling
-   * price may not cross: `cost + operation` (delivery + call-centre). Absent
+   * price may not cross: `cost + operation` (delivery + call-center). Absent
    * when the country has no `country_fees` row.
    */
   primaryMinPrice?: string;

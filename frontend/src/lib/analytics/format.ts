@@ -134,7 +134,7 @@ export function signed(fraction: number, digits = 1): string {
   return `${fraction > 0 ? "+" : ""}${s}%`;
 }
 
-/** Minutes as `4m 12s` — call-centre handling times. */
+/** Minutes as `4m 12s` — call-center handling times. */
 export function duration(minutes: number): string {
   const total = Math.round(minutes * 60);
   const m = Math.floor(total / 60);
@@ -144,7 +144,7 @@ export function duration(minutes: number): string {
 
 /**
  * Seconds as the largest two units that matter: `45s`, `12m 30s`, `3h 12m`,
- * `2d 4h`. Operation Performance spans a 10-second call-centre handle and a
+ * `2d 4h`. Operation Performance spans a 10-second call-center handle and a
  * two-week return, so one fixed unit would read as `0.0d` or `1209600s`.
  * `null` (nothing measured) is a dash, never `0s`.
  */

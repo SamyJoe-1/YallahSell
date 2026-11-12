@@ -150,7 +150,7 @@ export function simulate(world) {
       const dayStart = start.getTime() + d * DAY;
       const mProbe = dayStart + H(12);
       const m = rng.wpick(merchants.map((x) => [x, merchantWeightAt(x, mProbe)]));
-      // type: only merchants with their own (wholesale) stock run call-centre / logistic orders
+      // type: only merchants with their own (wholesale) stock run call-center / logistic orders
       let type = 'drop_shipping';
       if (m.wholesale) type = rng.wpick([['drop_shipping', 55], ['call_center', 28], ['logistic', 17]]);
       const ownStock = type !== 'drop_shipping';
@@ -226,7 +226,7 @@ export function simulate(world) {
       let stage = null; // which stock path follows ('wfd' timeline) — null = none
 
       if (type === 'logistic') {
-        // no call-centre involvement: warehouse flow straight from the merchant
+        // no call-center involvement: warehouse flow straight from the merchant
         if (rng.chance(0.08)) {
           T.cancelledAt = createdMs + H(1 + rng.next() * 24);
           cancelReasonId = reason();

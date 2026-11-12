@@ -74,7 +74,7 @@ async function main(): Promise<void> {
     for (const o of orders) {
       const snap = (o.feesTotal ?? new D(0)).add(o.deliveryFee).add(o.callcenterFee).add(o.rtoFee);
       shown = shown.add(snap);
-      // A delivered drop-shipping order carries delivery + call-centre INSIDE the
+      // A delivered drop-shipping order carries delivery + call-center INSIDE the
       // primary net (no `fees` ledger row); every other fee has a ledger row.
       const inNet = o.type === 'drop_shipping' && o.status === 'delivered' ? o.deliveryFee.add(o.callcenterFee) : new D(0);
       const expectLedger = snap.sub(inNet);

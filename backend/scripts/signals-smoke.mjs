@@ -720,7 +720,7 @@ async function main() {
   console.log('\n10. Orders — the staff-suppression rule');
   {
     await dismiss(admin.token, 'order');
-    // A country that actually has a call-centre fee profile — `createOrder`
+    // A country that actually has a call-center fee profile — `createOrder`
     // refuses without one ("Pick a fee profile — it is what prices this kind of
     // work"), and an order that never gets created proves nothing about the
     // suppression rule.

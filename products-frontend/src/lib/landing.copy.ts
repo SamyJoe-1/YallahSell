@@ -8,7 +8,7 @@ import type { LandingLocale } from "./landing";
  * lets them switch it. That is right for a catalogue and wrong here. A landing
  * page belongs to one merchant selling into one market: the Arabic page for a
  * Riyadh COD offer must stay Arabic even for a visitor who once browsed the
- * storefront in English, because the call-centre agent who will phone them
+ * storefront in English, because the call-center agent who will phone them
  * speaks Arabic and the merchant wrote the offer in Arabic. The same product
  * sold into two languages is TWO landing pages, each with its own URL, ad set
  * and phone script — not one page with a toggle.

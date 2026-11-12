@@ -5,7 +5,7 @@
 -- ═════════════════════════════════════════════════════════════════════════════
 -- A "normal" drop-shipping merchant earns profit — his wallet's Withdrawn
 -- Balance (031, `wallet_rollup.withdrawn_base`) is positive and we owe him. A
--- services-only merchant (call-centre orders, logistic-only fee profiles) never
+-- services-only merchant (call-center orders, logistic-only fee profiles) never
 -- earns: every settled order is an INVOICE against him (031 already writes
 -- negative `wallet_txn.gross_base` for those), and his Withdrawn Balance runs
 -- BELOW ZERO — that negative figure is money HE owes the platform.

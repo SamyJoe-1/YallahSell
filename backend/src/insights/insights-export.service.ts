@@ -254,7 +254,7 @@ export class InsightsExportService {
         ]),
       },
       {
-        heading: 'Call-centre leaderboard',
+        heading: 'Call-center leaderboard',
         note: 'Calls exclude `sent` (a one-way message is not a call that went unanswered). Revenue is the grand total of this agent’s delivered orders.',
         columns: [
           { header: 'Agent', width: '*' },

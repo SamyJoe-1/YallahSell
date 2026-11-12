@@ -865,7 +865,7 @@ export class LandingService {
           traderPrice = money(cheapest);
           const fee = fees.get(countryId);
           // Cost to door — what the seller is actually out per unit before he
-          // has sold anything. Delivery + call-centre, exactly as the product
+          // has sold anything. Delivery + call-center, exactly as the product
           // page computes it.
           const landed = fee ? cheapest.add(fee.total) : cheapest;
           const auto = SellRulesService.derive(rules[countryId], cheapest)

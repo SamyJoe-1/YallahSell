@@ -1923,7 +1923,7 @@ model ProductSellPrice {
   /// and read by nothing that settles money.
   ///
   ///   wholesale (key ≠ 0) — what the merchant intends to sell his own goods
-  ///                         for, so the call-centre quotes his number.
+  ///                         for, so the call-center quotes his number.
   ///   platform  (key = 0) — the PRIMARY (drop-shipping) selling price (043).
   ///                         First hit of the primary resolution: when set it is
   ///                         the suggestion a primary line pre-fills at, floored
@@ -2074,7 +2074,7 @@ model ProductSellPriceRequest {
 /// decides which of the three it does.
 ///
 /// Cache policy: the LIST IS NOT ON THE COMBINATORIAL TIER. Doctrine 5.1's 6h
-/// is right for a catalog and wrong for a queue worked live by call-centre
+/// is right for a catalog and wrong for a queue worked live by call-center
 /// agents — a stale page means two agents ring the same customer. List: 30s off
 /// `idx_orders_queue`. Counts: 5m, separately. One order document: 60s,
 /// `del`-invalidated on every write.
@@ -2105,7 +2105,7 @@ model Order {
   /// the merchant's own wholesale rows. Mirrors ProductSku.merchantKey, and
   /// OrderItem foreign-keys BOTH so a cross-merchant line is unstorable.
   merchantKey           BigInt              @default(0) @map("merchant_key")
-  /// The call-centre agent working it. Ours, not the client's.
+  /// The call-center agent working it. Ours, not the client's.
   agentId               BigInt?             @map("agent_id")
   /// When `agentId` was last set — stamped by the assign path, cleared to NULL
   /// when the operator is removed. DISPLAY ONLY (the queue's Agent column);
@@ -2206,8 +2206,8 @@ model Order {
   /// returned, never both. 0.00 on every non-returned / non-drop-shipping order.
   rtoFee                Decimal             @default(0.00) @map("rto_fee") @db.Decimal(12, 2)
   /// Snapshot of CountryFee.callcenterFee, charged ONCE on a drop-shipping order
-  /// that is DELIVERED — the call-centre leg that rides alongside deliveryFee.
-  /// No per-product override (the call-centre rate always rides the country
+  /// that is DELIVERED — the call-center leg that rides alongside deliveryFee.
+  /// No per-product override (the call-center rate always rides the country
   /// rate). 0.00 on a returned drop-shipping order and on every non-drop order
   /// (those itemise profile fees in `order_fees`). See 045.
   callcenterFee         Decimal             @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
@@ -3293,7 +3293,7 @@ enum OrderType {
 }
 
 /// The status machine. `logistic` starts at `wfd` and never sees the
-/// call-centre states; `call_center` ends at `confirmed` and never ships. The
+/// call-center states; `call_center` ends at `confirmed` and never ships. The
 /// pairing is enforced by ck_orders_status_type, not by hope.
 enum OrderStatus {
   pending
@@ -3306,7 +3306,7 @@ enum OrderStatus {
   dip
   delivered
   returned
-  /// A call-centre parking state — the agent could not commit yet and set a
+  /// A call-center parking state — the agent could not commit yet and set a
   /// call-back date (`Order.delayedTo`). Reachable only from `processing`, and
   /// its own outgoing edges mirror `processing`'s exactly. See order-status.ts.
   delayed

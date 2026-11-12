@@ -406,7 +406,7 @@ CREATE TABLE IF NOT EXISTS `landing_page_skus` (
 --
 -- The submitter is a stranger on a phone, on a flaky connection, tapping a
 -- button whose response they cannot see. Without a key held stable across
--- retries, one buyer produces three orders and a call-centre agent phones them
+-- retries, one buyer produces three orders and a call-center agent phones them
 -- three times.
 --
 -- WHY A TABLE AND NOT REDIS

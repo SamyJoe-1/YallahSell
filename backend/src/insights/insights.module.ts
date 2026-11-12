@@ -14,7 +14,7 @@ import { InsightsExportController } from './insights.export.controller';
  * Its own module beside Reports, and deliberately NOT a second resolver inside
  * ReportsModule: the two answer different questions over the same rows, they
  * cache under different namespaces (a logged call invalidates one and not the
- * other), and folding them together would make every call-centre write throw
+ * other), and folding them together would make every call-center write throw
  * away every cached money report.
  *
  * It owns no tables — read-only aggregate SQL over `orders` / `order_contacts`

@@ -63,13 +63,13 @@ export enum OrderStatusGql {
   dip = 'dip',
   delivered = 'delivered',
   returned = 'returned',
-  /** Call-centre parking state — see `delayedTo` on `TransitionOrderInput`. */
+  /** Call-center parking state — see `delayedTo` on `TransitionOrderInput`. */
   delayed = 'delayed',
 }
 registerEnumType(OrderStatusGql, {
   name: 'OrderStatus',
   description:
-    'Call-centre phase: pending → processing → confirmed. Logistics phase: wfd → dip → delivered/returned.',
+    'Call-center phase: pending → processing → confirmed. Logistics phase: wfd → dip → delivered/returned.',
 });
 
 export enum OrderItemKindGql {
@@ -514,7 +514,7 @@ export class OrderMoneyModel {
   rtoFee!: string;
   @Field({
     description:
-      'Call-centre operation fee. Non-zero only on a DELIVERED drop-shipping order; 0.00 otherwise (a returned order charges RTO instead, a non-drop order itemises profile fees). Rides alongside deliveryFee — both apply to a delivered order.',
+      'Call-center operation fee. Non-zero only on a DELIVERED drop-shipping order; 0.00 otherwise (a returned order charges RTO instead, a non-drop order itemises profile fees). Rides alongside deliveryFee — both apply to a delivered order.',
   })
   callcenterFee!: string;
   @Field({
@@ -525,7 +525,7 @@ export class OrderMoneyModel {
   @Field(() => String, {
     nullable: true,
     description:
-      'Drop-shipping only. The live country/product delivery + call-centre rate — READ-ONLY, never settled or written anywhere — shown as the Operation estimate before the order reaches its billing point (delivered/returned). Same figure `operationFee` will snapshot once delivered. Null for non-drop orders.',
+      'Drop-shipping only. The live country/product delivery + call-center rate — READ-ONLY, never settled or written anywhere — shown as the Operation estimate before the order reaches its billing point (delivered/returned). Same figure `operationFee` will snapshot once delivered. Null for non-drop orders.',
   })
   estimatedOperationFee!: string | null;
   @Field(() => Int) liftSplitBp!: number;
@@ -651,7 +651,7 @@ export class OrderExtraModel {
  *
  *   1. The answer is not the permission alone — `canEditItems` is the grant AND
  *      the status. A client combining those re-implements the state machine.
- *   2. The finance flags are SEPARATE grants on purpose. A call-centre lead
+ *   2. The finance flags are SEPARATE grants on purpose. A call-center lead
  *      may see the delivery fee and must not see the marketer's payout; an
  *      accountant sees both. Folding them into one `orders.finance.view` is
  *      how a merchant's margin ends up on an agent's screen.

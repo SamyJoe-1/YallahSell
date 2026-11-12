@@ -63,7 +63,7 @@ export interface UpdateCountryFeesInput {
   callcenterFee?: string;
 }
 
-/** The Shipping Lanes screen's own write — delivery + call-centre fee. */
+/** The Shipping Lanes screen's own write — delivery + call-center fee. */
 export async function updateCountryFees(
   input: UpdateCountryFeesInput,
 ): Promise<void> {

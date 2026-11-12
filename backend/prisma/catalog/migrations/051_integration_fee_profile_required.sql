@@ -6,7 +6,7 @@
 -- ═════════════════════════════════════════════════════════════════════════════
 -- 033 added `fee_profile_id` as a NULLABLE convenience pin. 047 then wired the
 -- intake pipeline: every order that arrives through an integration is
--- classified — drop-shipping vs call-centre vs full-operation vs logistics —
+-- classified — drop-shipping vs call-center vs full-operation vs logistics —
 -- from the connection's fee profile. A NULL there means an inbound order whose
 -- operation type cannot be determined. That is not an acceptable state, so:
 --

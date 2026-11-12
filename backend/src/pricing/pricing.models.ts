@@ -20,7 +20,7 @@
  * ▲ THE FLOOR'S TWO HALVES ARE NOT IN THIS PAYLOAD. `merchantProfit` and
  *   `systemFee` are internal margin accounting; only their sum, as the one
  *   minimum an operator may not go under, ever leaves the backend. Same rule
- *   `country_fees` already follows for delivery + call-centre.
+ *   `country_fees` already follows for delivery + call-center.
  */
 
 import { Field, ID, Int, ObjectType, InputType } from '@nestjs/graphql';
@@ -106,7 +106,7 @@ export class PricingSkuRow {
   /**
    * PRIMARY (drop-shipping) only (043). The floor a configured primary
    * `sellPrice` may not go below — `traderPrice + operation`
-   * (`delivery + call-centre`). NULL = the country has no `country_fees` row.
+   * (`delivery + call-center`). NULL = the country has no `country_fees` row.
    */
   @Field({ nullable: true }) primaryMinPrice?: string;
   /**

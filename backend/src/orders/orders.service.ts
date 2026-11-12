@@ -1664,7 +1664,7 @@ export class OrdersService {
   ): Promise<{ prevId: string | null; nextId: string | null }> {
     const base: Prisma.OrderWhereInput = {
       deletedAt: null,
-      // `delayed` is a live call-centre engagement — same status-machine phase
+      // `delayed` is a live call-center engagement — same status-machine phase
       // as `processing` (see order-status.ts) — so it stays in the queue
       // navigation exactly like `processing` does. Otherwise a delayed order
       // would silently vanish from an agent's Prev/Next.
@@ -2266,7 +2266,7 @@ export class OrdersService {
   }
 
   /**
-   * The pre-billing "would-be" delivery + call-centre fee for a drop-shipping
+   * The pre-billing "would-be" delivery + call-center fee for a drop-shipping
    * order — READ-ONLY, no side effects, never written anywhere.
    *
    * `Order.deliveryFee`/`callcenterFee` stay `0.00` until the terminal event
@@ -2590,7 +2590,7 @@ export class OrdersService {
 
       if (o.status === 'returned') {
         // A returned order owes only its real, final fees.
-        // A REFUNDED order (094) keeps the delivery + call-centre legs it was
+        // A REFUNDED order (094) keeps the delivery + call-center legs it was
         // charged; drop-shipping holds them on the order, not in order_fees.
         const kept =
           o.payment === 'refunded' && feesNow.isZero()
@@ -2901,7 +2901,7 @@ export class OrdersService {
         // WHICH BUTTONS THE PRIMARY ROWS MAY SHOW (024).
         //
         // Computed HERE, inside the cached document, rather than per request:
-        // this page is refreshed constantly by call-centre agents, and two
+        // this page is refreshed constantly by call-center agents, and two
         // extra queries per render on a hot path to decide a button's
         // visibility is exactly the cost the document cache exists to remove.
         // The 60s TTL bounds how long a just-configured price stays invisible,

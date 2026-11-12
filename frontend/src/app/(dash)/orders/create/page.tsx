@@ -61,7 +61,7 @@ import {
  * ═════════════════════════════════════════════════════════════════════════════
  * ▲ THE FEE PROFILE APPEARS AND DISAPPEARS
  * ═════════════════════════════════════════════════════════════════════════════
- * `ck_orders_profile` REFUSES to store a call-centre / logistic / full-operation
+ * `ck_orders_profile` REFUSES to store a call-center / logistic / full-operation
  * order without one, and `ck_orders_dropship` refuses to store a drop-shipping
  * order WITH one. So the field is not "optional" — it is required or forbidden,
  * and which one depends on the type picked two fields above it. Rendering it

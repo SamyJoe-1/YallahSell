@@ -71,7 +71,7 @@ check('moderator can reopen its own rejection',
   tos('rejected_moderator', MOD), ['moderator_approval']);
 check('call centre can reopen its own rejection',
   tos('rejected_callcenter', CC), ['callcenter_approval']);
-check('but the moderator CANNOT reopen a call-centre rejection',
+check('but the moderator CANNOT reopen a call-center rejection',
   tos('rejected_callcenter', MOD), []);
 check('admin can pull an approved product back down',
   tos('accepted_admin', ADMIN), ['admin_approval', 'rejected_admin']);

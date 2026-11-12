@@ -53,7 +53,7 @@ ALTER TABLE `landing_pages`
 --
 -- NOT the order table: a lead is not an order. It has no status machine, no
 -- money, no stock — and writing half-orders into `orders` would put junk in
--- every report and every call-centre queue in the system.
+-- every report and every call-center queue in the system.
 CREATE TABLE IF NOT EXISTS `landing_leads` (
   `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `session_key`      CHAR(36)        NOT NULL,

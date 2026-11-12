@@ -35,7 +35,7 @@ const c = await mariadb.createConnection({
 
 const UNDO = process.argv.includes('--undo');
 const MERCHANT = 2; // 'seller'
-const AGENT = 1;    // 'admin', standing in for a call-centre agent
+const AGENT = 1;    // 'admin', standing in for a call-center agent
 const ORDER_IDS = [90001, 90002, 90003, 90004, 90005];
 
 if (UNDO) {
@@ -57,7 +57,7 @@ if (UNDO) {
   process.exit(0);
 }
 
-// ── one profile fee for the call-centre / logistic demo orders ──────────────
+// ── one profile fee for the call-center / logistic demo orders ──────────────
 // Reuses country 1 (SA). `public=0` so it never becomes SA's default list and
 // never collides with a real one via uq_pfees_public.
 await c.query(`

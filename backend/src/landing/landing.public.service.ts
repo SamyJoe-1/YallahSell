@@ -176,7 +176,7 @@ export class LandingPublicService {
         // A SKU that has since been archived or deactivated is DROPPED, not
         // rendered as sold out: it is no longer a thing we can ship, and an
         // out-of-stock row a customer can still select is a lead the
-        // call-centre has to cancel.
+        // call-center has to cancel.
         if (!cat || !cat.active) return null;
         return {
           id: s.skuId.toString(),

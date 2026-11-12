@@ -8,7 +8,7 @@
  * Country, merchant and fee profile are the three ids a caller supplies that
  * the database will happily accept as foreign keys but that BUSINESS rules can
  * still reject: a fee profile from another country, a profile priced for
- * logistics attached to a call-centre order, a merchant id that is really a
+ * logistics attached to a call-center order, a merchant id that is really a
  * staff account. `resolveContext` answers all three in ONE round trip and both
  * the form and the 2,000-row importer call it — the importer calls it exactly
  * once for the whole sheet, which is the point.
@@ -121,7 +121,7 @@ export class OrderCreateService {
   /**
    * Cold (in-house merchant) orders are born assigned to whoever created them.
    * `ids()` is cache-first (30d, invalidated on write) — no MySQL per create.
-   * Any other order stays unassigned for the call-centre queue.
+   * Any other order stays unassigned for the call-center queue.
    */
   async coldAssignment(
     merchantId: bigint,
@@ -254,7 +254,7 @@ export class OrderCreateService {
    * Only a profile that is PRIVATE, priced for `dropshipping`, and for THIS
    * country qualifies; the public default is never attached to an order (it
    * stays the price list the country legs come from). Logistics must stay ON for
-   * now: a call-centre-only drop-shipping order has no settled meaning for the
+   * now: a call-center-only drop-shipping order has no settled meaning for the
    * platform's goods and money yet, so it is refused rather than half-built.
    */
   private async vetDropProfile(
@@ -291,7 +291,7 @@ export class OrderCreateService {
     }
     if (!p.logisticOn) {
       throw AppException.validation(
-        'Call-centre-only drop-shipping profiles are not supported yet.',
+        'Call-center-only drop-shipping profiles are not supported yet.',
       );
     }
     return { id: p.id, ...phases };

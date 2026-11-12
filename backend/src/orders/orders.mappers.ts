@@ -375,7 +375,7 @@ export class OrdersMapper {
         callcenterFee: o.callcenterFee ? o.callcenterFee.toFixed(2) : '0.00',
         // The Operation line for a drop-shipping order, chosen by the terminal
         // status it has reached. Nothing before then — the card shows "0.00".
-        // DELIVERED = the delivery leg + the call-centre leg that confirmed it
+        // DELIVERED = the delivery leg + the call-center leg that confirmed it
         // (owner: "delivery fees ... + the call center fees"); RETURNED = the
         // RTO leg only.
         operationFee:
@@ -387,7 +387,7 @@ export class OrdersMapper {
               : o.deliveryFee.add(o.callcenterFee ?? 0).toFixed(2)
             : o.status === 'returned'
               ? o.payment === 'refunded'
-                ? // Refund (094): the delivery + call-centre legs stay charged.
+                ? // Refund (094): the delivery + call-center legs stay charged.
                   o.deliveryFee.add(o.callcenterFee ?? 0).toFixed(2)
                 : o.rtoFee ? o.rtoFee.toFixed(2) : '0.00'
               : '0.00',

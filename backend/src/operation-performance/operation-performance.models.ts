@@ -13,7 +13,7 @@ import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
  * Operation Performance — HOW LONG each leg of an order takes.
  *
  * Insights reports rates and backlogs; this page reports durations: from
- * creation to the call-centre verdict, from WFD to the courier's verdict, from
+ * creation to the call-center verdict, from WFD to the courier's verdict, from
  * delivery to the cash. It reuses `ReportFilterInput` verbatim — same filter
  * bar, same window, same scope rules as the other report pages.
  *

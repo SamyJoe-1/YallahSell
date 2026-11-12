@@ -552,7 +552,7 @@ async function insertOneOrder(conn, ctx) {
     }
     if (!sku) {
       // Every SKU is out — this order just never got confirmed stock. Keep it
-      // realistic instead of skipping it: demote to a call-centre-only status.
+      // realistic instead of skipping it: demote to a call-center-only status.
       effectiveStatus = 'no_answer';
       sku = pick(skus);
     }

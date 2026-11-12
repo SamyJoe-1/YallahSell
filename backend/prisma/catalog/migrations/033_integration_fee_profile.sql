@@ -23,7 +23,7 @@
 --      price list to it the same way a services connection attaches one.
 --
 --      Fee GROUPS for `dropshipping` are the same as `full_operation` (both
---      call-centre and logistics) — see GROUPS_FOR_OPERATION in
+--      call-center and logistics) — see GROUPS_FOR_OPERATION in
 --      `src/finance/fee-options.ts`, the code half of this change.
 --
 --      `public_key` (GENERATED `IF(public=1, operation, NULL)`, VARCHAR(16)):

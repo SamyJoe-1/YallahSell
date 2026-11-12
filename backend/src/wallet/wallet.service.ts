@@ -733,7 +733,7 @@ export class WalletService {
       const feesOwed = sumAcct('fees').negated();
       const returnedShape = primaryNet.isZero() && feesOwed.gt(0);
       // The ledger stores only the NET, so the operation legs (delivery +
-      // call-centre) that were deducted inside it are recovered from settle()'s
+      // call-center) that were deducted inside it are recovered from settle()'s
       // own identity: net = total − cost − delivery − callcenter − rto. Only for
       // a delivered drop-shipping settlement (the only shape that deducts them
       // inside the net); never negative; best-effort if the lines were edited
@@ -786,7 +786,7 @@ export class WalletService {
       base.breakdown = {
         primaryTotal: order.primaryTotal.toFixed(2),
         primaryCostTotal: order.primaryCostTotal.toFixed(2),
-        // Delivery + the call-centre leg that rides with it on a delivered
+        // Delivery + the call-center leg that rides with it on a delivered
         // drop-shipping order — the two are deducted together in primaryNet
         // (order-money.ts), so the drawer/print must show them together or the
         // lines stop adding up to the net.
@@ -1162,7 +1162,7 @@ export class WalletService {
         JOIN orders o ON o.id = l.order_id
        WHERE l.user_id = ${userId} AND l.account = 'fees'
        GROUP BY o.currency_code`;
-    // A DELIVERED drop-shipping order carries its delivery + call-centre fees and
+    // A DELIVERED drop-shipping order carries its delivery + call-center fees and
     // its product cost (and, on old 50/50-split orders, our lift share) INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
     // a row), so the ledger sum above misses them. Add them from the order's
     // snapshot; a reset order has them zeroed and finance_settled_at cleared, so
@@ -1402,7 +1402,7 @@ export class WalletService {
         primaryTotal: true,
         feesTotal: true,
         // Drop-shipping carries no fee profile: its operation fees (delivery +
-        // call-centre on a delivered order, RTO on a returned one) live in these
+        // call-center on a delivered order, RTO on a returned one) live in these
         // snapshot columns, NOT in orders.fees_total (= SUM(order_fees)). Reading
         // fees_total alone showed 0.00 for every drop-shipping order.
         deliveryFee: true,

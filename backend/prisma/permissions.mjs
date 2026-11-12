@@ -27,16 +27,16 @@ export const PERMISSIONS = [
   //   (nav) merchantsOrders  SIDEBAR VISIBILITY ONLY — shows the "Merchants
   //                      Orders" row. Authorises nothing: never checked by the API.
   ['nav.merchantsOrders', 'orders'],
-  //   status.advance    move an order forward. The ordinary call-centre grant.
+  //   status.advance    move an order forward. The ordinary call-center grant.
   ['orders.status.advance', 'orders'],
   // Correct an order's carrier AWB (QS) while it is in DIP. Staff only — it is in
   // no seller set; admin tiers receive it through their "everything minus" sets.
   ['orders.awbEdit', 'orders'],
-  //   status.cancel      kill it. Terminal AND billable — a call-centre profile
+  //   status.cancel      kill it. Terminal AND billable — a call-center profile
   //                      charges for a cancellation — and it is where fraud
   //                      hides, so it is not the same grant as advancing.
   ['orders.status.cancel', 'orders'],
-  //   status.back        "Back to Pending", the call-centre mis-click fix.
+  //   status.back        "Back to Pending", the call-center mis-click fix.
   //                      Never a way out of logistics; that is Reset's job.
   ['orders.status.back', 'orders'],
   //   dispatch.advance   move a logistic order's dispatch sub-stage
@@ -71,7 +71,7 @@ export const PERMISSIONS = [
   ['orders.sellPrice.edit', 'orders'],
   //   client.edit        change the customer's name, phone and address. Split
   //                      from items.edit because they are different jobs: a
-  //                      pricing operator works the basket, a call-centre agent
+  //                      pricing operator works the basket, a call-center agent
   //                      works the address, and neither needs the other's reach.
   ['orders.client.edit', 'orders'],
   //   finalTotal.edit    what the customer pays at the door. Its own grant
@@ -81,7 +81,7 @@ export const PERMISSIONS = [
   //
   // ── Finance visibility. THREE grants, not one. ────────────────────────────
   // The finance panel shows three different people's money, and "can see the
-  // finance card" is not a real permission — it is how a call-centre agent ends
+  // finance card" is not a real permission — it is how a call-center agent ends
   // up reading a merchant's margin. Each line is gated by whose money it is:
   //
   //   finance.viewFees      the operation's own costs: delivery fee, accruals.
@@ -95,7 +95,7 @@ export const PERMISSIONS = [
   //
   // ── Intake (029). TWO grants, and deliberately not one. ───────────────────
   //   create   type ONE order into the form. The ordinary grant — this is what
-  //            a call-centre agent does with a phone lead, and its blast radius
+  //            a call-center agent does with a phone lead, and its blast radius
   //            is one row they are looking at.
   ['orders.create', 'orders'],
   //   import   push a FILE of two thousand at once, for any merchant. A

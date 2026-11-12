@@ -16,9 +16,9 @@
  *   2. Approving moves it to the NEXT stage — out of your scope. You lose
  *      access to it, deliberately.
  *   3. Your OWN rejection stays in your scope, so a mis-click is reversible:
- *      Rejected Call Center is still call-centre territory.
+ *      Rejected Call Center is still call-center territory.
  *   4. Holding two gates COLLAPSES them. Someone with both moderator and
- *      call-centre permissions can move a product at Moderator Approval
+ *      call-center permissions can move a product at Moderator Approval
  *      straight to Admin Approval, because they would be approving both gates
  *      themselves. Making them click twice would record a review that did not
  *      independently happen.

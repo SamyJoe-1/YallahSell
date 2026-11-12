@@ -35,7 +35,7 @@ import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
  * permission — one person's own orders, calls, rates and revenue. No new
  * chart/table primitives: every panel below is copy-pasted from those two
  * pages, minus the panels that only make sense when ranking MULTIPLE agents
- * (the call-centre leaderboard, the agent scorecard, the agent-by-day table).
+ * (the call-center leaderboard, the agent scorecard, the agent-by-day table).
  */
 
 const HOURS = Array.from({ length: 24 }, (_, h) => `${h}`.padStart(2, "0"));

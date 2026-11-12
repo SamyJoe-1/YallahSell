@@ -11,7 +11,7 @@ import { fetchCountry } from "@/lib/api/admin";
 import { notify } from "@/lib/notify";
 
 /**
- * Delivery + call-centre fee — the Shipping Lanes screen's OWN two fields,
+ * Delivery + call-center fee — the Shipping Lanes screen's OWN two fields,
  * shown above the lane rows for the destination the panel is already open on.
  *
  * The third of the three country forms: name/code/artwork on

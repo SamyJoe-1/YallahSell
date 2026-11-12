@@ -875,7 +875,7 @@ export class IntegrationsService {
     if (profile.operation === 'dropshipping' && !profile.public) {
       if (!profile.logisticOn) {
         throw AppException.validation(
-          'Call-centre-only drop-shipping profiles are not supported yet.',
+          'Call-center-only drop-shipping profiles are not supported yet.',
         );
       }
       if (!profile.callCenterOn && !profile.logisticOn) {

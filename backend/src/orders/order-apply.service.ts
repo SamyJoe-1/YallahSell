@@ -94,7 +94,7 @@ export interface ApplyContext {
   type: OrderType;
   status: OrderStatus;
   merchantId: bigint;
-  /** Destination country — keys the delivery / RTO / call-centre fee lookup. */
+  /** Destination country — keys the delivery / RTO / call-center fee lookup. */
   countryId: number;
   stockManaged: boolean;
   financeManaged: boolean;
@@ -945,9 +945,9 @@ export class OrderApplyService {
     // Drop-shipping carries no fee profile — WE are the operation. Its billable
     // events are the shipment itself (the delivery leg when the order arrives,
     // the return leg / RTO when it comes back — mutually exclusive on one
-    // order) and, on a DELIVERED order, the call-centre leg that confirmed it.
+    // order) and, on a DELIVERED order, the call-center leg that confirmed it.
     // Resolve the in-force rates now and snapshot them onto the order; a
-    // DELIVERED order's delivery + call-centre fees are then carried inside
+    // DELIVERED order's delivery + call-center fees are then carried inside
     // `marketerPrimaryNet` by `settle()` below, while a RETURNED order (which
     // earns no profit, so never reaches `settle()`) gets an explicit ledger
     // pair here for the RTO leg only.
@@ -960,7 +960,7 @@ export class OrderApplyService {
       if (order.status === 'returned') {
         deliveryFee = ZERO;
         rtoFee = resolved.rtoFee;
-        // RTO is the return leg only. The call-centre leg is charged on
+        // RTO is the return leg only. The call-center leg is charged on
         // delivery, not on a bounce (owner: "callcenter happens in case of
         // delivery only").
         callcenterFee = ZERO;
@@ -1122,7 +1122,7 @@ export class OrderApplyService {
 
   /**
    * The drop-shipping operation fees for this order's country: the delivery leg,
-   * the return leg (RTO), and the call-centre leg.
+   * the return leg (RTO), and the call-center leg.
    *
    * Base rate is `country_fees` keyed on destination. A negotiated per-product
    * rate on `product_country_offers` overrides the SHIPMENT legs — but only when
@@ -1131,7 +1131,7 @@ export class OrderApplyService {
    * fee resolved independently (delivery and RTO are separate line items here,
    * not a summed "fulfillment fee").
    *
-   * `callcenterFee` has NO per-product override — the call-centre rate always
+   * `callcenterFee` has NO per-product override — the call-center rate always
    * rides the country rate — so it is read from `country_fees` and never
    * touched by the offer block below.
    */
@@ -1312,7 +1312,7 @@ export class OrderApplyService {
         returnedAt: null,
         closedAt: null,
         // 095 stage clocks start over with the epoch. A logistic reset lands
-        // back in `wfd`, so its warehouse clock restarts NOW; a call-centre
+        // back in `wfd`, so its warehouse clock restarts NOW; a call-center
         // reset lands in `pending`, where nobody has touched it yet.
         handledAt: resetTo === 'pending' ? null : undefined,
         wfdAt: resetTo === 'wfd' ? new Date() : null,
@@ -1323,7 +1323,7 @@ export class OrderApplyService {
         // reversal above already took the money back, this makes the state agree.
         payment: 'unpaid',
         // A logistic order resets back to `wfd`, so it also resets to the first
-        // dispatch stage; every other type resets to a call-centre status where
+        // dispatch stage; every other type resets to a call-center status where
         // no stage applies, so this is null. ck_orders_dispatch_stage would
         // reject any other pairing.
         dispatchStage: dispatchStageOnEnter(order.type, resetTo),
@@ -1336,7 +1336,7 @@ export class OrderApplyService {
 
     // Recompute the projection against the post-reset state: a logistic order
     // reset to `wfd` is still an open finance order and belongs on card 3; a
-    // call-centre reset to `pending` is not, and the null above already stands.
+    // call-center reset to `pending` is not, and the null above already stands.
     await this.refreshProjection(tx, {
       ...order,
       status: resetTo,
@@ -1355,7 +1355,7 @@ export class OrderApplyService {
    * (the loser sees `false`). The phase claim inside `settleFinance` is the
    * second, independent guard.
    *
-   * Rates (country delivery / call-centre fee) are resolved at THIS moment, the
+   * Rates (country delivery / call-center fee) are resolved at THIS moment, the
    * same way delivery used to resolve them at its moment.
    */
   async markPaid(
@@ -1440,7 +1440,7 @@ export class OrderApplyService {
     };
 
     const rows = await this.compensationRows(tx, order, 'refund');
-    // Drop-shipping carries its delivery + call-centre legs INSIDE
+    // Drop-shipping carries its delivery + call-center legs INSIDE
     // `marketer_primary`, which was just reversed whole — so those legs would
     // quietly be handed back. They are fees for work done like any other: post
     // them as explicit `fees` rows so they stay charged.
@@ -1491,7 +1491,7 @@ export class OrderApplyService {
       where: { id: order.id },
       data: {
         // Revenue is reversed, fees stay charged: keep the fee snapshot
-        // (feesTotal / delivery / call-centre / RTO) and clear only the profit nets.
+        // (feesTotal / delivery / call-center / RTO) and clear only the profit nets.
         marketerPrimaryNet: null,
         marketerLiftNet: null,
         companyLiftNet: null,
@@ -1628,7 +1628,7 @@ export class OrderApplyService {
 
     if (!open) {
       // Cheap no-op when it was already NULL — avoids a pointless row write on
-      // every call-centre transition.
+      // every call-center transition.
       await tx.order.updateMany({
         where: { id: order.id, projectedPayoutBase: { not: null } },
         data: { projectedPayoutBase: null },
@@ -1647,7 +1647,7 @@ export class OrderApplyService {
     );
 
     // Drop-shipping carries no fee-profile column, so the delivery and
-    // call-centre legs are resolved live exactly as settlement does it for a
+    // call-center legs are resolved live exactly as settlement does it for a
     // DELIVERED outcome (the outcome this projection estimates); every other
     // type already has the snapshot on the row.
     let deliveryFee = order.deliveryFee;

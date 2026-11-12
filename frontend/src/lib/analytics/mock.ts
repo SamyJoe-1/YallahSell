@@ -416,7 +416,7 @@ const AGENT_NAMES = [
 ];
 const TEAMS = ["Maghreb", "Gulf", "Levant"];
 
-/** Call-centre leaderboard: partitions the window calls and confirmations. */
+/** Call-center leaderboard: partitions the window calls and confirmations. */
 export function agentPerformance(countries: string[], range: ResolvedRange): AgentRow[] {
   const seed = "agents|" + countries.join(",") + "|" + range.from + "|" + range.to;
   const t = totalsOf(seriesFor(countries, range.days));

@@ -1,9 +1,9 @@
 -- 098 — Private drop-shipping profiles.
 --
 -- A PRIVATE (public = 0) profile with operation = 'dropshipping' may switch the
--- call-centre phase or the logistics phase OFF for the marketer it was
+-- call-center phase or the logistics phase OFF for the marketer it was
 -- negotiated with, and carries his own fee amounts. Those amounts REPLACE the
--- country_fees legs (delivery / RTO / call-centre) inside settle() — they are
+-- country_fees legs (delivery / RTO / call-center) inside settle() — they are
 -- never charged on top.
 --
 -- ▲ WHERE THE PROFILE LIVES ON THE ORDER: `orders.drop_profile_id`, a NEW

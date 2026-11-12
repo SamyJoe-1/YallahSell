@@ -9,7 +9,7 @@ import type { CacheService } from '../cache/cache.service';
  * change weekly. It is WRONG here, and shipping it would be a real bug rather
  * than a stale label:
  *
- *     The order list is a work queue. Call-centre agents pull from it live. A
+ *     The order list is a work queue. Call-center agents pull from it live. A
  *     six-hour document means two agents ring the same customer, and the second
  *     one hears "you people already called me".
  *

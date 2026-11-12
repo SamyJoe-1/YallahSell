@@ -9,7 +9,7 @@
  * ═════════════════════════════════════════════════════════════════════════════
  * ▲ TWO PERMISSIONS, NOT ONE
  * ═════════════════════════════════════════════════════════════════════════════
- *   orders.create   type one order. Any call-centre agent taking a phone lead.
+ *   orders.create   type one order. Any call-center agent taking a phone lead.
  *   orders.import   push a file of two thousand at once, for any merchant.
  *
  * These are not the same risk and must not be the same grant. The second is a
@@ -83,7 +83,7 @@ export class OrderIntakeResolver {
    *
    * Deliberately NOT the existing `profileFees` query, which is gated on
    * `profile-fees.view` — an administrative grant for the people who WRITE
-   * price lists. An agent creating a call-centre order has to be able to pick
+   * price lists. An agent creating a call-center order has to be able to pick
    * one without also being able to read every contract in the platform, so this
    * returns the four fields the picker renders and nothing else. No `details`
    * JSON, no fee amounts.

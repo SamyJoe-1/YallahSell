@@ -212,7 +212,7 @@ async function run(app: Awaited<ReturnType<typeof NestFactory.createApplicationC
   check('every order ended in its intended status', os.every((o) => o.status === intended.get(o.id)),
     os.filter((o) => o.status !== intended.get(o.id)).map((o) => [o.id, o.status, intended.get(o.id)]));
   const byType = os.reduce<Record<string, number>>((a, o) => ((a[o.type] = (a[o.type] ?? 0) + 1), a), {});
-  check('4 order types: 12 DS / 10 logistic / 8 full-op / 10 call-centre', byType.drop_shipping === 12 && byType.logistic === 10 && byType.full_operation === 8 && byType.call_center === 10, byType);
+  check('4 order types: 12 DS / 10 logistic / 8 full-op / 10 call-center', byType.drop_shipping === 12 && byType.logistic === 10 && byType.full_operation === 8 && byType.call_center === 10, byType);
   check('fee profiles: none on DS, matching profile on the rest',
     os.every((o) => (o.type === 'drop_shipping' ? o.feeProfileId === null : o.feeProfileId === PROFILE[o.type as Exclude<OrderType, 'drop_shipping'>])));
   const holding = new Set(qsOn ? ['dip', 'delivered'] : ['wfd', 'dip', 'delivered']);

@@ -71,7 +71,7 @@ import type { ExportColumnOption } from "@/components/table/ExportDialog";
  *   returned    status = returned
  *
  * The view is injected into the loader exactly the way `/users` injects
- * `?group=` → `roleKeys`. A call-centre agent without `orders.viewAll` is
+ * `?group=` → `roleKeys`. A call-center agent without `orders.viewAll` is
  * scoped server-side to their own rows, so every view already reads as
  * "…of mine" for them.
  *

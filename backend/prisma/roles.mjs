@@ -53,7 +53,7 @@ const TOGGLER_SETTINGS_KEYS = [
  * The irreversible / archive-delete grants. `admin` = `super-admin` minus
  * these: an admin may archive-restore, but not archive-purge, and cannot
  * hard-delete an order or a product. (`orders.status.cancel` is NOT here — the
- * owner was explicit that killing an order is a call-centre act, not "delete".)
+ * owner was explicit that killing an order is a call-center act, not "delete".)
  */
 const DELETE_GRANTS_KEYS = [
   'orders.delete',
@@ -186,7 +186,7 @@ const supervisorPerms = [
 ];
 
 /**
- * Agent — a call-centre operator. Sees only their OWN orders: `orders.view`
+ * Agent — a call-center operator. Sees only their OWN orders: `orders.view`
  * WITHOUT `orders.viewAll`, so the server scopes every query to `agent_id =
  * me` (same mechanism as a merchant seeing only their own). Inside one of his
  * orders he can do everything EXCEPT the four Supervisor-and-above acts

@@ -280,9 +280,9 @@ export class WalletTxnBreakdownModel {
   /** All figures in the order's currency; this is the settle() math, echoed. */
   @Field() primaryTotal!: string;
   @Field() primaryCostTotal!: string;
-  /** Delivery leg + call-centre leg together (what primaryNet deducts). */
+  /** Delivery leg + call-center leg together (what primaryNet deducts). */
   @Field() deliveryFee!: string;
-  /** The call-centre leg on its own (already inside `deliveryFee`). */
+  /** The call-center leg on its own (already inside `deliveryFee`). */
   @Field() callcenterFee!: string;
   /** The delivery leg on its own (`deliveryFee` − `callcenterFee`). */
   @Field() deliveryLegFee!: string;

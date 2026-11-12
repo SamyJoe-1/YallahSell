@@ -5,7 +5,7 @@
 -- ═════════════════════════════════════════════════════════════════════════════
 -- WHY
 -- ═════════════════════════════════════════════════════════════════════════════
--- `delayed` (061_order_delayed_status.sql) is a call-centre callback — the
+-- `delayed` (061_order_delayed_status.sql) is a call-center callback — the
 -- customer WAS reached and the order is very much a live engagement, exactly
 -- like `processing`. Left out of the open set, a delayed order's phone number
 -- would stop counting as an open engagement for the duplicate-phone dedup

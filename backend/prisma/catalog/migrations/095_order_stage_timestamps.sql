@@ -4,7 +4,7 @@
 -- WHY
 -- ═════════════════════════════════════════════════════════════════════════════
 --   The Operation Performance page (`/operation-performance`) reports how long
---   each leg of an order took: call-centre handling, warehouse processing,
+--   each leg of an order took: call-center handling, warehouse processing,
 --   delivery, payment. `orders` already stamps the OUTCOMES (confirmed_at,
 --   delivered_at, cancelled_at, returned_at) but not the moments in between,
 --   and a duration needs both ends:
@@ -178,7 +178,7 @@ DROP TEMPORARY TABLE IF EXISTS `_op_ev`;
 --    audit rows lost). Derived from the milestone columns the order already
 --    has, only into slots still NULL — a measured value is never overwritten.
 --
---    APPROXIMATIONS, deliberately: with no first-touch event the call-centre
+--    APPROXIMATIONS, deliberately: with no first-touch event the call-center
 --    verdict moment stands in for it (handling reads ~0s), and the order's
 --    entry to WFD/DIP is taken as its confirmation (created, for logistic —
 --    born past the call centre). Better a visible estimate than a dash on a

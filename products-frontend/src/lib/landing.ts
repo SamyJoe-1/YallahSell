@@ -425,7 +425,7 @@ const ORDER_MUTATION = `
  * IDEMPOTENCY IS NOT OPTIONAL (doctrine §6). The customer is on a phone, on a
  * flaky connection, tapping a button whose response they cannot see. Without a
  * client-generated key held stable across retries, one buyer produces three
- * orders and a call-centre agent phones them three times. The key is minted
+ * orders and a call-center agent phones them three times. The key is minted
  * once per form instance, not per submit.
  *
  * PRICE IS NOT IN THE PAYLOAD. The server re-derives it from `skuCode`. A
