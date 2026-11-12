@@ -113,16 +113,32 @@ export class OrderItemsService {
    * reads the columns, and a list that disagrees with the detail page is the
    * bug users report as "the totals are wrong".
    */
-  private async recompute(tx: Tx, orderId: bigint): Promise<void> {
+  private async recompute(
+    tx: Tx,
+    orderId: bigint,
+    keepLift = false,
+  ): Promise<void> {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { primaryTotal: true, finalTotal: true, deductCost: true },
+      select: {
+        primaryTotal: true,
+        finalTotal: true,
+        deductCost: true,
+        liftTotal: true,
+      },
     });
     const lines = await tx.orderItem.findMany({
       where: { orderId },
       select: { kind: true, qty: true, unitCost: true, unitPrice: true },
     });
     const t = rollUp(lines as LineInput[], order.primaryTotal, order.deductCost);
+    // keepLift: the lift was set by hand through the Final price (final −
+    // primary) and must survive a primary-total edit — grand = primary + that
+    // lift. Costs still come from the lines.
+    if (keepLift) {
+      t.liftTotal = order.liftTotal;
+      t.grandTotal = order.primaryTotal.add(order.liftTotal);
+    }
     await tx.order.update({
       where: { id: orderId },
       data: {
@@ -840,7 +856,17 @@ export class OrderItemsService {
         where: { id: orderId },
         data: { primaryTotal: value },
       });
-      await this.recompute(tx, orderId);
+      // Payment-ON fee-profile order: the lift (possibly set through the Final
+      // price) stays; the final price follows as primary + lift.
+      const gate = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: { feeProfileId: true, financeManaged: true },
+      });
+      await this.recompute(
+        tx,
+        orderId,
+        gate.feeProfileId !== null && gate.financeManaged,
+      );
 
       this.activity.record({
         action: 'order.items_changed',
@@ -927,27 +953,28 @@ export class OrderItemsService {
         }
       }
 
-      // Fee-profile order with Payment ON: the merchant is paid COD − fees, and
-      // COD is what the driver collects. Settlement reads primaryTotal, so the
-      // final price must move it too — otherwise the door gets 149 and the
-      // wallet pays on 25. Only while the order is still open (a settled one
-      // would desync its ledger) and only when a price is actually set.
-      const syncPrimary =
-        value !== null &&
+      // Fee-profile order with Payment ON: the merchant is paid on what the
+      // driver collects. Final price above primary + lift ⇒ the difference is
+      // booked as lift (primary untouched). Settlement applies the same rule
+      // (OrderApplyService.withFinalPriceLift); the columns are kept in step
+      // here for the list / reports. Only while the order is still open.
+      const gated =
         order.feeProfileId !== null &&
         order.financeManaged &&
-        !['delivered', 'returned', 'cancelled'].includes(order.status) &&
-        value.greaterThanOrEqualTo(order.liftTotal);
+        !['delivered', 'returned', 'cancelled'].includes(order.status);
+      const syncLift = value !== null && gated;
 
       await tx.order.update({
         where: { id: orderId },
         data: {
           finalTotal: value,
-          ...(syncPrimary && value !== null
-            ? { primaryTotal: value.sub(order.liftTotal), grandTotal: value }
+          ...(syncLift && value !== null
+            ? { liftTotal: value.sub(order.primaryTotal), grandTotal: value }
             : {}),
         },
       });
+      // Final price cleared: the lift goes back to what the lines say.
+      if (value === null && gated) await this.recompute(tx, orderId);
 
       this.activity.record({
         action: 'order.final_total_changed',

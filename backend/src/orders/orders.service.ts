@@ -2896,11 +2896,27 @@ export class OrdersService {
     // money the marketer is owed. The settled figures are the columns.
     // 117 — `?? true`: a document cached before the column existed deducts, as
     // every order did until then.
-    const totals = rollUp(
+    const baseTotals = rollUp(
       doc.items as LineInput[],
       doc.primaryTotal,
       doc.deductCost ?? true,
     );
+    // Payment-ON fee-profile order: a Final price above primary + lift books the
+    // difference as lift (same rule as OrderApplyService.withFinalPriceLift).
+    const finalPrice = doc.finalTotal;
+    const totals =
+      doc.feeProfileId != null &&
+      doc.financeManaged &&
+      finalPrice != null
+        ? {
+            ...baseTotals,
+            // lift = final − primary (the Final price edit's rule).
+            liftTotal: finalPrice.gt(doc.primaryTotal)
+              ? finalPrice.sub(doc.primaryTotal)
+              : new Prisma.Decimal(0),
+            grandTotal: finalPrice,
+          }
+        : baseTotals;
     // 080/094. A document cached before the column existed carries no `payment`
     // (and, before 094, the boolean `paid`); those orders were settled under the
     // old rule, so "settled" is the right answer.

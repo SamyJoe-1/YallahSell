@@ -6,7 +6,8 @@
  *
  * For each order of --merchant (logistic / full_operation, finance_managed,
  * not cancelled/returned, final_total set) where primary + lift ≠ final:
- *   primary_total = final_total − lift_total ; grand_total = final_total
+ *   lift_total = final_total − primary_total ; grand_total = final_total
+ *   (primary stays; the extra the customer pays is booked as lift)
  *   - delivered      → reverseFinance → drop rejected txn + phase claim →
  *                      settleFinance (same epoch, one transaction, row locked)
  *   - everything else → projection refreshed
@@ -89,8 +90,8 @@ async function main(): Promise<void> {
     const orders = all.filter(
       (o) =>
         o.finalTotal !== null &&
-        !o.primaryTotal.add(o.liftTotal).equals(o.finalTotal) &&
-        o.finalTotal.greaterThanOrEqualTo(o.liftTotal),
+        o.finalTotal.greaterThanOrEqualTo(o.primaryTotal) &&
+        !o.primaryTotal.add(o.liftTotal).equals(o.finalTotal),
     );
     const delivered = orders.filter((o) => o.status === 'delivered');
     console.log(
@@ -109,7 +110,7 @@ async function main(): Promise<void> {
 
     for (const o of orders) {
       const final = o.finalTotal!;
-      const newPrimary = final.sub(o.liftTotal);
+      const newLift = final.sub(o.primaryTotal);
       await db.$transaction(
         async (tx) => {
           await tx.$queryRaw`SELECT id FROM orders WHERE id = ${o.id} FOR UPDATE`;
@@ -125,7 +126,7 @@ async function main(): Promise<void> {
           }
           await tx.order.update({
             where: { id: o.id },
-            data: { primaryTotal: newPrimary, grandTotal: final },
+            data: { liftTotal: newLift, grandTotal: final },
           });
           const fresh = await tx.order.findFirstOrThrow({ where: { id: o.id }, select: SELECT });
           if (isDelivered) {
@@ -133,7 +134,7 @@ async function main(): Promise<void> {
           } else {
             await svc.refreshProjection(tx, fresh as ApplyContext);
           }
-          console.log(`fixed #${o.id}: primary ${o.primaryTotal} → ${newPrimary}`);
+          console.log(`fixed #${o.id}: lift ${o.liftTotal} → ${newLift}`);
         },
         { timeout: 30_000 },
       );

@@ -1025,7 +1025,11 @@ export class OrderApplyService {
         where: { orderId: order.id },
         select: { kind: true, qty: true, unitCost: true, unitPrice: true },
       });
-      const totals = rollUp(lines as LineInput[], order.primaryTotal, order.deductCost);
+      const totals = await this.withFinalPriceLift(
+        tx,
+        order,
+        rollUp(lines as LineInput[], order.primaryTotal, order.deductCost),
+      );
       const s = settle({
         primaryTotal: order.primaryTotal,
         primaryCostTotal: totals.primaryCostTotal,
@@ -1588,6 +1592,30 @@ export class OrderApplyService {
    * profile fees, so the estimate lands within a rounding cent of what
    * settlement will actually post.
    */
+  /**
+   * Payment-ON fee-profile order whose FINAL price was typed above
+   * primary + lift: the merchant is paid on what the driver collects, so the
+   * difference is booked as extra LIFT revenue (primary stays untouched).
+   * Costs are unaffected. No-op for every other order.
+   */
+  private async withFinalPriceLift<
+    T extends { liftTotal: Prisma.Decimal; grandTotal: Prisma.Decimal },
+  >(tx: Tx, order: ApplyContext, totals: T): Promise<T> {
+    if (order.feeProfileId === null || !order.financeManaged) return totals;
+    const row = await tx.order.findUnique({
+      where: { id: order.id },
+      select: { finalTotal: true },
+    });
+    if (!row?.finalTotal) return totals;
+    // lift = final − primary (never below 0; the floor keeps final ≥ primary).
+    const lift = row.finalTotal.sub(order.primaryTotal);
+    return {
+      ...totals,
+      liftTotal: lift.isNegative() ? new Prisma.Decimal(0) : lift,
+      grandTotal: row.finalTotal,
+    };
+  }
+
   async refreshProjection(tx: Tx, order: ApplyContext): Promise<void> {
     // A delivered-but-unpaid order is still money we owe the merchant, so it
     // stays on the Estimated card until "Set as paid" moves it to Withdrawn.
@@ -1612,7 +1640,11 @@ export class OrderApplyService {
       where: { orderId: order.id },
       select: { kind: true, qty: true, unitCost: true, unitPrice: true },
     });
-    const totals = rollUp(lines as LineInput[], order.primaryTotal, order.deductCost);
+    const totals = await this.withFinalPriceLift(
+      tx,
+      order,
+      rollUp(lines as LineInput[], order.primaryTotal, order.deductCost),
+    );
 
     // Drop-shipping carries no fee-profile column, so the delivery and
     // call-centre legs are resolved live exactly as settlement does it for a
