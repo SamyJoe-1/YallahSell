@@ -24,6 +24,12 @@ const AMOUNT_OR_BLANK = /^(\d+(\.\d{1,2})?)?$/;
 export class MarginProfileModel {
   @Field(() => ID) id!: string;
   @Field(() => Int) countryId!: number;
+  /**
+   * 116: NULL = PUBLIC (the drop-shipping policy). Set = PRIVATE, belonging to
+   * this Services merchant only.
+   */
+  @Field(() => ID, { nullable: true }) merchantId?: string;
+  @Field({ nullable: true }) merchantLabel?: string;
   @Field() countryName!: string;
   @Field() countryCode!: string;
   @Field({ nullable: true }) flagSvg?: string;
@@ -69,6 +75,13 @@ export class SaveMarginProfileInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
 
   @Field(() => Int) @IsInt() @IsPositive() countryId!: number;
+
+  /**
+   * 116: omit / null = the PUBLIC (drop-shipping) profile. A merchant id makes
+   * it that merchant's PRIVATE (Services) profile. Part of the identity, so it
+   * is not editable on an existing row.
+   */
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() merchantId?: string;
 
   @Field({ nullable: true })
   @IsOptional()

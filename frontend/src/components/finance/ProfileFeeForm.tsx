@@ -66,6 +66,8 @@ interface FeeValues extends Record<string, unknown> {
   countryId: string;
   operation: ProfileOperation;
   payment: boolean;
+  /** 117 — only meaningful (and editable) while Payment is on. */
+  deductCost: boolean;
   inventory: boolean;
   isPublic: boolean;
   /** 098 — phase switches, honoured only on a PRIVATE dropshipping profile. */
@@ -80,6 +82,7 @@ const EMPTY_FEE: FeeValues = {
   countryId: "",
   operation: "full_operation",
   payment: true,
+  deductCost: true,
   inventory: true,
   isPublic: true,
   callCenterOn: true,
@@ -124,6 +127,7 @@ function buildFeeSchema(
     countryId: { label: t("col.country"), rules: [required()] },
     operation: { label: t("col.operation"), rules: [required()] },
     payment: { label: t("cell.payment"), rules: [] },
+    deductCost: { label: t("cell.deductCost"), rules: [] },
     inventory: { label: t("cell.inventory"), rules: [] },
     isPublic: { label: t("cell.publicProfile"), rules: [] },
     callCenterOn: { label: t("op.callCenter"), rules: [] },
@@ -199,6 +203,13 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
         // A call-center profile collects no payment and holds no stock — the
         // same rule `ck_pfees_callcenter` enforces in the database.
         payment: v.operation === "call_center" ? false : v.payment,
+        // 117 — stored true unless the contract collects the COD AND prices a
+        // profit (logistic / full operation). The server re-applies the rule.
+        deductCost:
+          v.payment &&
+          (v.operation === "logistic" || v.operation === "full_operation")
+            ? v.deductCost
+            : true,
         inventory: v.operation === "call_center" ? false : v.inventory,
         public: v.isPublic,
         // Server forces both on unless this is a PRIVATE dropshipping profile.
@@ -232,6 +243,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             countryId: String(row.countryId),
             operation: row.operation,
             payment: row.payment,
+            deductCost: row.deductCost,
             inventory: row.inventory,
             isPublic: row.public,
             callCenterOn: row.callCenterOn,
@@ -261,6 +273,13 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
   const callCenterOnly = form.values.operation === "call_center";
   const effectivePayment = callCenterOnly ? false : form.values.payment;
   const effectiveInventory = callCenterOnly ? false : form.values.inventory;
+  // 117 — a profit exists only when WE collect the COD on a logistic / full
+  // operation contract. Elsewhere the switch is hidden; with Payment off it is
+  // shown locked on, so the rule is visible instead of silently absent.
+  const showDeductCost =
+    form.values.operation === "logistic" ||
+    form.values.operation === "full_operation";
+  const effectiveDeductCost = effectivePayment ? form.values.deductCost : true;
 
   const allowedGroups = groupsFor(form.values.operation);
 
@@ -359,6 +378,19 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
               disabled={callCenterOnly}
               hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.paymentHint")}
             />
+            {showDeductCost && (
+              <SwitchField
+                label={t("cell.deductCost")}
+                value={effectiveDeductCost}
+                onChange={(v) => form.setValue("deductCost", v)}
+                disabled={!effectivePayment}
+                hint={
+                  effectivePayment
+                    ? t("form.deductCostHint")
+                    : t("form.deductCostNeedsPayment")
+                }
+              />
+            )}
             <SwitchField
               label={t("cell.inventory")}
               value={effectiveInventory}

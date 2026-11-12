@@ -216,6 +216,9 @@ export function ProductsCard({
               : undefined
           }
           currency={order.currencySymbol}
+          // Up-sell / cross-sell price is ALWAYS visible; it is editable only with
+          // `orders.sellPrice.edit`, and never on Services (the merchant owns it).
+          canEditPrice={order.can.editSellPrice && order.type === "drop_shipping"}
           // 043 — seed the COD from our calc ONLY on a MANUALLY built
           // drop-shipping order that has none yet. An order off an integration /
           // sheet / landing page arrives with its COD already set (primaryTotal
@@ -239,7 +242,7 @@ export function ProductsCard({
           // Price-per-piece is editable at add time on drop-shipping only —
           // there the stock and the margin are ours. On Services the merchant
           // owns the number and the server refuses an override anyway.
-          priceEditable={order.type === "drop_shipping"}
+          priceEditable={order.can.editSellPrice && order.type === "drop_shipping"}
           onClose={() => setUpselling(null)}
           onAdded={onChanged}
         />
@@ -254,6 +257,7 @@ export function ProductsCard({
           // per unit, so it rides on the SAME grant as the "Edit primary"
           // button on Totals.
           canEditPrimaryPrice={order.can.editPrimaryTotal}
+          canEditSellPrice={order.can.editSellPrice}
           onClose={() => setEditing(null)}
           onSaved={onChanged}
         />
@@ -388,7 +392,7 @@ function UpsellQtyDialog({
         </div>
       </div>
 
-      <div className={`mt-3 grid gap-3 ${priceEditable ? "grid-cols-2" : "grid-cols-1"}`}>
+      <div className="mt-3 grid grid-cols-2 gap-3">
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
             {t("orders.upsellQtyLabel")}
@@ -403,20 +407,27 @@ function UpsellQtyDialog({
           />
         </label>
 
-        {priceEditable && (
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-              {t("orders.unitPrice")} ({currency})
-            </span>
-            <input
-              inputMode="decimal"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-lg font-semibold tabular-nums text-[var(--text)]"
-            />
-          </label>
-        )}
+        {/* ALWAYS visible, auto-filled with the price the server would use.
+            Editable only with `orders.sellPrice.edit` (and never on Services). */}
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+            {t("orders.unitPrice")} ({currency})
+          </span>
+          <input
+            inputMode="decimal"
+            value={price}
+            readOnly={!priceEditable}
+            disabled={!priceEditable}
+            onChange={(e) => setPrice(e.target.value)}
+            className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-lg font-semibold tabular-nums text-[var(--text)] disabled:opacity-60"
+          />
+        </label>
       </div>
+      {!priceEditable && (
+        <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+          You do not have permission to change this price.
+        </p>
+      )}
     </Modal>
   );
 }
@@ -601,6 +612,7 @@ function EditLineDialog({
   currency,
   orderId,
   canEditPrimaryPrice,
+  canEditSellPrice,
   onClose,
   onSaved,
 }: {
@@ -608,6 +620,7 @@ function EditLineDialog({
   currency: string;
   orderId: string;
   canEditPrimaryPrice: boolean;
+  canEditSellPrice: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 }) {
@@ -618,7 +631,7 @@ function EditLineDialog({
   // the field is shown read-only with the reason rather than hidden — an agent
   // who cannot find the price box assumes the page is broken; one who can see
   // it greyed out with "set by the merchant" has an answer.
-  const editablePrice = priced && item.priceEditable;
+  const editablePrice = priced && item.priceEditable && canEditSellPrice;
 
   // 043 — the per-piece primary price. Only when the line already resolves to
   // one (sole primary, drop-shipping) and the user may move the order total.
@@ -735,7 +748,7 @@ function EditLineDialog({
       </div>
       {priced && !editablePrice && (
         <p className="mt-3 text-[11px] text-[var(--text-muted)]">
-          {t("orders.servicesPriceLocked")}
+          {item.priceEditable ? "You do not have permission to change this price." : t("orders.servicesPriceLocked")}
         </p>
       )}
       {!priced && !primaryPriceEditable && (

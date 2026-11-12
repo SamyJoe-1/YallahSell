@@ -43,6 +43,7 @@ function ctx(feeProfileId: number | null = 1): ApplyContext {
     countryId: 1,
     stockManaged: true,
     financeManaged: true,
+    deductCost: true,
     payment: 'paid',
     feeProfileId,
     primaryTotal: D(1000),

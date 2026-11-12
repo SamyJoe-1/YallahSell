@@ -80,7 +80,7 @@ const CACHES: Array<[string, string | null]> = [
   ['geo:dialcodes', 'geo'],
   ['geo:cities:1', 'geo'],
   ['geo:areas:245', 'geo'],
-  ['finance:pfees:all', 'finance.profileFees'],
+  ['finance:pfees:all:v2', 'finance.profileFees'],
   ['pricing:sellrules:all', 'pricing.sell'],
   ['sell:price:0:5', 'pricing.sell'],
   ['sell:primary:5', 'pricing.sell'],

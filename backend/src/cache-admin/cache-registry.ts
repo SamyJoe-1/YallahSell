@@ -319,9 +319,9 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
       // that takes a literal. NOT versioned: one key does not need a namespace
       // version to orphan, and a version would make the fee engine's hot lookup
       // pay a `ver:` GET before every read of a value that changes monthly.
-      patterns: async () => ['finance:pfees:all'],
+      patterns: async () => ['finance:pfees:all:v2'],
     },
-    inspect: async () => ['finance:pfees:all'],
+    inspect: async () => ['finance:pfees:all:v2'],
     impact: 'low',
   },
 

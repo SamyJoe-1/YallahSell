@@ -2988,6 +2988,8 @@ type MarginProfile {
   flagSvg: String
   floor: String
   id: ID!
+  merchantId: ID
+  merchantLabel: String
   merchantProfit: String
   operationFee: String
   primaryMargin: String
@@ -3709,6 +3711,7 @@ type OrderCapabilities {
   editFinalTotal: Boolean!
   editItems: Boolean!
   editPrimaryTotal: Boolean!
+  editSellPrice: Boolean!
   logContact: Boolean!
   resetOrder: Boolean!
   viewCompanyFinance: Boolean!
@@ -4516,6 +4519,7 @@ type PricingGroup {
 }
 
 input PricingRowInput {
+  crossSellMode: String!
   isFreeGift: Boolean!
   merchantKey: ID!
   sellPrice: String
@@ -4529,6 +4533,7 @@ type PricingSkuRow {
   countryCode: String!
   countryId: Int!
   crossSellCount: Int!
+  crossSellMode: String!
   currencySymbol: String!
   isFreeGift: Boolean!
   minPrice: String
@@ -4790,6 +4795,7 @@ type ProfileFee {
   countryId: Int!
   countryName: String!
   currencyCode: String!
+  deductCost: Boolean!
   flagSvg: String
   id: ID!
   inventory: Boolean!
@@ -5950,6 +5956,7 @@ input SaveMarginProfileInput {
   autoUplift: String
   countryId: Int!
   id: ID
+  merchantId: ID
   merchantProfit: String
   primaryMargin: String
   systemFee: String
@@ -5967,6 +5974,7 @@ input SaveProductPricingInput {
 input SaveProfileFeeInput {
   callCenterOn: Boolean
   countryId: Int!
+  deductCost: Boolean
   id: ID
   inventory: Boolean
   lines: [ProfileFeeLineInput!]!

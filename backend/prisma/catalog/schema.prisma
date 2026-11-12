@@ -539,6 +539,9 @@ model ProductSku {
   /// because drop-shipping and Services are separate SKU rows, it is
   /// per-channel by construction. Not indexed — see 044.
   isFreeGift                                Boolean              @default(false) @map("is_free_gift")
+  /// 116: selective (hand-picked `sku_cross_sells`) | opened (every priced
+  /// same-pool, same-country SKU is offered beside this one).
+  crossSellMode                             CrossSellMode        @default(selective) @map("cross_sell_mode")
   /// The merchant whose stock this is. REQUIRED on wholesale rows, NULL on
   /// drop-shipping rows — `ck_sku_merchant` enforces both directions, so a
   /// wholesale row can never be unattributable and a drop-shipping row can
@@ -781,7 +784,12 @@ model ExchangeRateHistory {
 /// tier), `del`-invalidated on every write here.
 model MarginProfile {
   id             Int      @id @default(autoincrement()) @db.UnsignedInt
-  countryId      Int      @unique(map: "uq_margin_country") @map("country_id") @db.UnsignedInt
+  countryId      Int      @map("country_id") @db.UnsignedInt
+  /// 116: NULL = PUBLIC (the drop-shipping policy). Set = PRIVATE (a Services
+  /// merchant's own policy). `merchantKey` = COALESCE(merchantId, 0) so the
+  /// uniqueness is a plain composite key.
+  merchantId     BigInt?  @map("merchant_id")
+  merchantKey    BigInt   @default(0) @map("merchant_key")
   merchantProfit Decimal? @map("merchant_profit") @db.Decimal(12, 2)
   systemFee      Decimal? @map("system_fee") @db.Decimal(12, 2)
   autoUplift     Decimal? @map("auto_uplift") @db.Decimal(12, 2)
@@ -797,6 +805,7 @@ model MarginProfile {
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   country        Country  @relation(fields: [countryId], references: [id], onDelete: Cascade, map: "fk_margin_country")
 
+  @@unique([countryId, merchantKey], map: "uq_margin_country_merchant")
   @@map("margin_profiles")
 }
 
@@ -919,6 +928,8 @@ model ProfileFee {
   /// that unstorable rather than merely un-rendered.
   payment   Boolean          @default(false)
   inventory Boolean          @default(false)
+  /// 117. Payment ON only: deduct the product cost from the COD profit. Default ON.
+  deductCost Boolean         @default(true) @map("deduct_cost")
   /// 098. Phase switches of a PRIVATE drop-shipping profile. 1/1 everywhere else
   /// (ck_pfees_phases). Off = that phase does not run and its fee leg is 0.
   callCenterOn Boolean       @default(true) @map("call_center_on")
@@ -2124,6 +2135,8 @@ model Order {
   /// requires a Reset first.
   stockManaged          Boolean             @map("stock_managed")
   financeManaged        Boolean             @map("finance_managed")
+  /// 117. FROZEN copy of the profile's deduct_cost (like finance_managed). 0 = the three cost totals below are stored as 0.
+  deductCost            Boolean             @default(true) @map("deduct_cost")
   /// The reset counter. Scopes every derived row, so a re-confirm after Reset
   /// writes under epoch N+1 and CANNOT collide with epoch N.
   epoch                 Int                 @default(1) @db.UnsignedInt
@@ -3741,4 +3754,9 @@ enum StoreFeePlan {
   monthly
 
   @@map("store_fee_charges_plan")
+}
+
+enum CrossSellMode {
+  selective
+  opened
 }

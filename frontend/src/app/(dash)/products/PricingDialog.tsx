@@ -58,6 +58,8 @@ interface Draft {
   upSellPrice: string;
   /** 044 — giveaway flag. A plain boolean, unrelated to the price fields. */
   isFreeGift: boolean;
+  /** 116 — selective (hand-picked, default) | opened (every priced SKU). */
+  crossSellMode: "selective" | "opened";
 }
 
 function draftOf(row: PricingSkuRow): Draft {
@@ -65,6 +67,7 @@ function draftOf(row: PricingSkuRow): Draft {
     sellPrice: row.sellPrice ?? "",
     upSellPrice: row.upSellPrice ?? "",
     isFreeGift: row.isFreeGift,
+    crossSellMode: row.crossSellMode ?? "selective",
   };
 }
 
@@ -200,7 +203,8 @@ export function PricingDialog({
         if (
           d.sellPrice !== o.sellPrice ||
           d.upSellPrice !== o.upSellPrice ||
-          d.isFreeGift !== o.isFreeGift
+          d.isFreeGift !== o.isFreeGift ||
+          d.crossSellMode !== o.crossSellMode
         )
           return true;
       }
@@ -227,7 +231,8 @@ export function PricingDialog({
               d &&
               (d.sellPrice !== o.sellPrice ||
                 d.upSellPrice !== o.upSellPrice ||
-                d.isFreeGift !== o.isFreeGift)
+                d.isFreeGift !== o.isFreeGift ||
+                d.crossSellMode !== o.crossSellMode)
             );
           })
           .map((r) => {
@@ -243,6 +248,8 @@ export function PricingDialog({
               upSellPrice: d.upSellPrice.trim(),
               // 044: giveaway flag, always sent for a submitted row.
               isFreeGift: d.isFreeGift,
+              // 116: per-SKU cross-sell mode, always sent for a submitted row.
+              crossSellMode: d.crossSellMode,
             };
           }),
       );
@@ -302,7 +309,7 @@ export function PricingDialog({
                     <table
                       className={cn(
                         "w-full text-sm",
-                        platform ? "min-w-[58rem]" : "min-w-[50rem]",
+                        platform ? "min-w-[60rem]" : "min-w-[50rem]",
                       )}
                     >
                       <thead className="bg-[var(--surface-muted)] text-start">
@@ -316,10 +323,10 @@ export function PricingDialog({
                           {platform ? (
                             <th className="p-2 text-start font-medium">Selling price</th>
                           ) : null}
-                          <th className="p-2 text-start font-medium">Up-sell price</th>
-                          {/* 044 — giveaway flag, per SKU, both groups. */}
-                          <th className="p-2 text-center font-medium">Free gift</th>
+                          <th className="p-2 text-start font-medium">Up-sell</th>
+                          {/* 116 — Opened / Selective, per SKU. */}
                           <th className="p-2 text-start font-medium">Cross-sell</th>
+                          <th className="p-2 text-start font-medium">Actions</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -329,13 +336,14 @@ export function PricingDialog({
                             sellPrice: "",
                             upSellPrice: "",
                             isFreeGift: false,
+                            crossSellMode: "selective" as const,
                           };
                           const upErr = errors[`${key}:up`];
                           const sellErr = errors[`${key}:sell`];
                           return (
                             <tr key={key} className="border-t border-[var(--border)]">
                               <td className="p-2 align-top">
-                                <div className="flex items-center gap-1.5 font-medium">
+                                <div className="flex items-center gap-1.5 whitespace-nowrap font-medium">
                                   {flags[r.countryId] ? (
                                     // eslint-disable-next-line @next/next/no-img-element -- 16px flag; next/image buys nothing.
                                     <img
@@ -415,53 +423,96 @@ export function PricingDialog({
                                   symbol={r.currencySymbol}
                                 />
                               </td>
-                              {/* 044 — giveaway flag. A ticked SKU is added to
-                                  an order as a free_gift (price 0, cost charged
-                                  to the merchant). Independent of the price
-                                  fields; no validation coupling. */}
-                              <td className="p-2 text-center align-middle">
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4 cursor-pointer accent-primary-600 disabled:cursor-not-allowed"
-                                  checked={d.isFreeGift}
-                                  disabled={!canEdit}
-                                  aria-label={`Mark ${r.code} as a free gift`}
-                                  onChange={(e) =>
-                                    set(key, { isFreeGift: e.target.checked })
-                                  }
-                                />
-                              </td>
-                              {/* Cross-sell is SKU→SKU: this row's SKU is the
-                                  source. One welded control, input-height —
-                                  View = only what THIS sku is already cross-sold
-                                  with (edit price / delete); Add = the full
-                                  same-country catalogue, selected and not. */}
+                              {/* 116 — Cross-sell MODE.
+                                  Selective (default): a hand-picked list, price
+                                  per link (View / Add in Actions).
+                                  Opened: every same-country SKU of this pool that
+                                  can be priced is offered, at its up-sell number —
+                                  one that cannot be priced is simply not shown. */}
                               <td className="p-2 align-top">
-                                <span className="inline-flex h-9 items-stretch overflow-hidden rounded-[var(--radius-md)] text-xs font-medium">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setCrossSell({ row: r, group: g, mode: "view" })
-                                    }
-                                    className="flex items-center gap-1.5 bg-primary-600 px-3 text-white transition-colors hover:bg-primary-700"
+                                <button
+                                  type="button"
+                                  disabled={!canEdit}
+                                  aria-label={`Cross-sell mode for ${r.code}`}
+                                  title={
+                                    d.crossSellMode === "opened"
+                                      ? "Opened: all priced products, at the up-sell price. Click for Selective."
+                                      : "Selective: hand-picked list. Click for Opened."
+                                  }
+                                  onClick={() =>
+                                    set(key, {
+                                      crossSellMode:
+                                        d.crossSellMode === "opened" ? "selective" : "opened",
+                                    })
+                                  }
+                                  className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <span
+                                    className={cn(
+                                      "relative inline-block h-4 w-7 rounded-full transition-colors",
+                                      d.crossSellMode === "opened"
+                                        ? "bg-primary-600"
+                                        : "bg-[var(--border)]",
+                                    )}
                                   >
-                                    <EyeIcon />
-                                    View
-                                    <span className="rounded-full bg-white/25 px-1.5 text-[10px] leading-4">
-                                      {r.crossSellCount ?? 0}
-                                    </span>
-                                  </button>
+                                    <span
+                                      className={cn(
+                                        "absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all",
+                                        d.crossSellMode === "opened" ? "start-3.5" : "start-0.5",
+                                      )}
+                                    />
+                                  </span>
+                                  {d.crossSellMode === "opened" ? "Opened" : "Selective"}
+                                </button>
+                              </td>
+                              {/* Small action buttons. Free = giveaway flag (044),
+                                  off by default. View / Add exist ONLY in Selective
+                                  mode — in Opened there is no list to manage. */}
+                              <td className="p-2 align-top">
+                                <span className="inline-flex flex-nowrap items-center gap-1 whitespace-nowrap text-xs font-medium">
                                   <button
                                     type="button"
                                     disabled={!canEdit}
-                                    onClick={() =>
-                                      setCrossSell({ row: r, group: g, mode: "add" })
-                                    }
-                                    className="flex items-center gap-1.5 border-s border-white/20 bg-emerald-600 px-3 text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                                    aria-pressed={d.isFreeGift}
+                                    aria-label={`Mark ${r.code} as a free gift`}
+                                    onClick={() => set(key, { isFreeGift: !d.isFreeGift })}
+                                    className={cn(
+                                      "flex h-7 items-center gap-1 rounded-[var(--radius-sm)] border px-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                                      d.isFreeGift
+                                        ? "border-amber-500 bg-amber-500 text-white"
+                                        : "border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]",
+                                    )}
                                   >
-                                    <PlusIcon />
-                                    Add
+                                    Free {d.isFreeGift ? "ON" : "OFF"}
                                   </button>
+                                  {d.crossSellMode === "selective" ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCrossSell({ row: r, group: g, mode: "view" })
+                                        }
+                                        className="flex h-7 items-center gap-1 rounded-[var(--radius-sm)] bg-primary-600 px-2 text-white transition-colors hover:bg-primary-700"
+                                      >
+                                        <EyeIcon />
+                                        View
+                                        <span className="rounded-full bg-white/25 px-1.5 text-[10px] leading-4">
+                                          {r.crossSellCount ?? 0}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!canEdit}
+                                        onClick={() =>
+                                          setCrossSell({ row: r, group: g, mode: "add" })
+                                        }
+                                        className="flex h-7 items-center gap-1 rounded-[var(--radius-sm)] bg-emerald-600 px-2 text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                                      >
+                                        <PlusIcon />
+                                        Add
+                                      </button>
+                                    </>
+                                  ) : null}
                                 </span>
                               </td>
                             </tr>

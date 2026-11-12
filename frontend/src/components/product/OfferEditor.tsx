@@ -452,7 +452,7 @@ export function OfferEditor({
                     </Cell>
                     )}
 
-                    <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
+                    <Cell label={`Product Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                       <div id={`price-wrap-${rowId}`} className="relative">
                         <input
                           aria-label="Product price before discount"
@@ -651,7 +651,7 @@ export function OfferEditor({
                               />
                             </Cell>
 
-                            <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
+                            <Cell label={`Product Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                               <input
                                 aria-label="Services price"
                                 className={fieldClass}

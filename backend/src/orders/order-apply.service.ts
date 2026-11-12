@@ -98,6 +98,8 @@ export interface ApplyContext {
   countryId: number;
   stockManaged: boolean;
   financeManaged: boolean;
+  /** 117 — frozen copy of the profile's "deduct product cost" switch. */
+  deductCost: boolean;
   /**
    * 094 (was the boolean `paid`): `unpaid` → `paid` (Set as paid) → `refunded`
    * (Refund). Only `unpaid` on a delivered finance-managed order is read as
@@ -1023,7 +1025,7 @@ export class OrderApplyService {
         where: { orderId: order.id },
         select: { kind: true, qty: true, unitCost: true, unitPrice: true },
       });
-      const totals = rollUp(lines as LineInput[], order.primaryTotal);
+      const totals = rollUp(lines as LineInput[], order.primaryTotal, order.deductCost);
       const s = settle({
         primaryTotal: order.primaryTotal,
         primaryCostTotal: totals.primaryCostTotal,
@@ -1610,7 +1612,7 @@ export class OrderApplyService {
       where: { orderId: order.id },
       select: { kind: true, qty: true, unitCost: true, unitPrice: true },
     });
-    const totals = rollUp(lines as LineInput[], order.primaryTotal);
+    const totals = rollUp(lines as LineInput[], order.primaryTotal, order.deductCost);
 
     // Drop-shipping carries no fee-profile column, so the delivery and
     // call-centre legs are resolved live exactly as settlement does it for a

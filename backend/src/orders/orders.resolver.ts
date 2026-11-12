@@ -183,6 +183,7 @@ export class OrdersResolver {
       editItems: has('orders.items.edit') && d.itemsEditable,
       editClient: has('orders.client.edit') && d.itemsEditable,
       editPrimaryTotal: has('orders.primaryTotal.edit') && d.itemsEditable,
+      editSellPrice: has('orders.sellPrice.edit') && d.itemsEditable,
       // NOT gated on itemsEditable: what the customer pays is still negotiable
       // after confirmation, right up until the order closes. The service checks
       // `closedAt`.
@@ -872,6 +873,9 @@ export class OrdersResolver {
         kind: input.kind,
         qty: input.qty,
         unitPrice: input.unitPrice ?? null,
+        canEditPrice: (await this.authz.getEffectivePermissions(me.id)).has(
+          'orders.sellPrice.edit',
+        ),
       },
       me.id,
     );
@@ -886,7 +890,13 @@ export class OrdersResolver {
   ): Promise<boolean> {
     await this.items.updateItem(
       BigInt(input.itemId),
-      { qty: input.qty ?? null, unitPrice: input.unitPrice ?? null },
+      {
+        qty: input.qty ?? null,
+        unitPrice: input.unitPrice ?? null,
+        canEditPrice: (await this.authz.getEffectivePermissions(me.id)).has(
+          'orders.sellPrice.edit',
+        ),
+      },
       me.id,
     );
     return true;

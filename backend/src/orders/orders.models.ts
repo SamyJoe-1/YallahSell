@@ -649,6 +649,8 @@ export class OrderCapabilitiesModel {
   @Field() editItems!: boolean;
   @Field() editClient!: boolean;
   @Field() editPrimaryTotal!: boolean;
+  /** `orders.sellPrice.edit` (low-risk; may be granted to agents) + open order. */
+  @Field() editSellPrice!: boolean;
   @Field() editFinalTotal!: boolean;
   @Field() advanceStatus!: boolean;
   @Field() cancelOrder!: boolean;

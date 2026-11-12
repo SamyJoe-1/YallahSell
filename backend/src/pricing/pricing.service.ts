@@ -65,6 +65,7 @@ const SKU_SELECT = {
   merchantKey: true,
   merchantId: true,
   isFreeGift: true,
+  crossSellMode: true,
   country: { select: { code: true, currencySymbol: true } },
 } as const;
 
@@ -195,6 +196,11 @@ export class PricingService {
     for (const s of stored) byRow.set(`${s.merchantKey}:${s.skuId}`, s);
 
     const rules = await this.rules.all();
+    // 116: each Services merchant's PRIVATE rules, for the Auto placeholders.
+    const privRules = new Map<string, Awaited<ReturnType<SellRulesService['forMerchant']>>>();
+    for (const k of new Set(skus.filter((s) => s.merchantKey !== 0n).map((s) => s.merchantKey))) {
+      privRules.set(k.toString(), await this.rules.forMerchant(k));
+    }
     const merchantLabels = await this.merchantLabels(
       [...new Set(skus.map((s) => s.merchantId).filter((m): m is bigint => m !== null))],
       canViewPii,
@@ -244,9 +250,16 @@ export class PricingService {
         : { floor: null, autoFill: null };
       // PRIMARY (043) — a separate calculation off `cost + operation`. Only the
       // platform group has a primary line.
+      const privAuto = platform
+        ? null
+        : SellRulesService.derivePrimary(privRules.get(key)?.[sku.countryId], cost).auto;
+      // Up-sell / cross-sell auto on Services = cost + Auto uplift.
+      const privUpAuto = platform
+        ? null
+        : SellRulesService.derive(privRules.get(key)?.[sku.countryId], cost).autoFill;
       const primary = platform
         ? SellRulesService.derivePrimary(rules[sku.countryId], cost)
-        : { floor: null, auto: null };
+        : { floor: null, auto: privAuto };
 
       // Reported only for the group that actually depends on the amounts. A
       // wholesale row in an unconfigured country is not broken — it never
@@ -267,10 +280,12 @@ export class PricingService {
         upSellPrice: row?.upSellPrice?.toFixed(2),
         crossSellCount: countBySku.get(sku.id.toString()) ?? 0,
         minPrice: bounds.floor?.toFixed(2),
-        autoPrice: bounds.autoFill?.toFixed(2),
+        // Services (116): the same private-profile number prices up-sell too.
+        autoPrice: (platform ? bounds.autoFill : privUpAuto)?.toFixed(2),
         primaryMinPrice: primary.floor?.toFixed(2),
         primaryAutoPrice: primary.auto?.toFixed(2),
         isFreeGift: sku.isFreeGift,
+        crossSellMode: sku.crossSellMode,
       };
       group.rows.push(out);
     }
@@ -343,6 +358,8 @@ export class PricingService {
       isFreeGift: boolean;
       /** True only when `isFreeGift` differs from what the SKU currently holds. */
       freeGiftDirty: boolean;
+      crossSellMode: 'selective' | 'opened';
+      modeDirty: boolean;
     };
     const planned: Planned[] = [];
 
@@ -357,6 +374,11 @@ export class PricingService {
       // picker follows for country and merchant.
       if (sku.merchantKey.toString() !== r.merchantKey) {
         throw AppException.validation(`SKU ${sku.skuList.code} does not belong to that account.`);
+      }
+
+      const mode = r.crossSellMode;
+      if (mode !== 'selective' && mode !== 'opened') {
+        throw AppException.validation('Cross-sell mode must be selective or opened.');
       }
 
       const platform = sku.merchantKey === 0n;
@@ -409,6 +431,8 @@ export class PricingService {
         upSellPrice,
         isFreeGift: r.isFreeGift,
         freeGiftDirty: r.isFreeGift !== sku.isFreeGift,
+        crossSellMode: mode,
+        modeDirty: mode !== sku.crossSellMode,
       });
     }
 
@@ -422,10 +446,13 @@ export class PricingService {
         // delete the row" branch below. Only touched when it actually changed,
         // so opening the dialog and pressing Save does not re-timestamp every
         // SKU.
-        if (p.freeGiftDirty) {
+        if (p.freeGiftDirty || p.modeDirty) {
           await tx.productSku.update({
             where: { id: p.skuId },
-            data: { isFreeGift: p.isFreeGift },
+            data: {
+              ...(p.freeGiftDirty ? { isFreeGift: p.isFreeGift } : {}),
+              ...(p.modeDirty ? { crossSellMode: p.crossSellMode } : {}),
+            },
           });
           touched.add(p.skuId.toString());
         }

@@ -33,6 +33,7 @@
  * hypothetical here, it is what a bulk import IS.
  */
 
+import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { OrderMoneyRollupService } from './order-money-rollup.service';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -114,7 +115,22 @@ export class OrderCreateService {
     private readonly actorLabels: ActorLabelService,
     private readonly signals: SignalsService,
     private readonly rollup: OrderMoneyRollupService,
+    private readonly inHouse: InHouseMerchantsService,
   ) {}
+
+  /**
+   * Cold (in-house merchant) orders are born assigned to whoever created them.
+   * `ids()` is cache-first (30d, invalidated on write) — no MySQL per create.
+   * Any other order stays unassigned for the call-centre queue.
+   */
+  async coldAssignment(
+    merchantId: bigint,
+    actorId: bigint,
+  ): Promise<{ agentId: bigint; assignedAt: Date } | Record<string, never>> {
+    return (await this.inHouse.includes(merchantId))
+      ? { agentId: actorId, assignedAt: new Date() }
+      : {};
+  }
 
   /* ══════════════════════════════════════════════════════════════════════
    * SHARED RESOLUTION — one round trip, both doors
@@ -175,6 +191,7 @@ export class OrderCreateService {
               operation: true,
               inventory: true,
               payment: true,
+              deductCost: true,
             },
           })
         : Promise.resolve(null),
@@ -562,6 +579,7 @@ export class OrderCreateService {
       throw AppException.validation('National address is too long (max 190)');
     }
 
+    const cold = await this.coldAssignment(ctx.merchantId, actorId);
     const created = await this.db.$transaction(async (tx) => {
       const place = await this.resolvePlace(
         tx,
@@ -591,10 +609,12 @@ export class OrderCreateService {
           exchangeRate: ctx.exchangeRate,
           merchantId: ctx.merchantId,
           merchantKey: ctx.shape.merchantKey,
+          ...cold,
           feeProfileId: ctx.feeProfileId,
           ...dropColumns(ctx.dropProfile),
           stockManaged: ctx.shape.stockManaged,
           financeManaged: ctx.shape.financeManaged,
+          deductCost: ctx.shape.deductCost,
           clientId,
           clientName: name,
           clientPhone: phone.national,

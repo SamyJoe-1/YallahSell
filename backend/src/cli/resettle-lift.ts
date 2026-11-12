@@ -47,6 +47,7 @@ const SELECT = {
   countryId: true,
   stockManaged: true,
   financeManaged: true,
+  deductCost: true,
   feeProfileId: true,
   primaryTotal: true,
   deliveryFee: true,

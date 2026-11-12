@@ -32,6 +32,8 @@ export interface PricingSkuRow {
    * and Services carry it independently.
    */
   isFreeGift: boolean;
+  /** 116: 'selective' (hand-picked list, default) | 'opened' (every priced SKU). */
+  crossSellMode: "selective" | "opened";
   /** How many SKUs THIS sku is cross-sold with (036) — the "View N" count. */
   crossSellCount: number;
   /** `cost + merchant profit + system fee`. Absent on Services rows. */
@@ -78,7 +80,7 @@ const PRICING_FIELDS = `
     rows {
       skuId code variety countryId countryCode currencySymbol
       traderPrice sellPrice upSellPrice crossSellCount minPrice autoPrice
-      primaryMinPrice primaryAutoPrice isFreeGift
+      primaryMinPrice primaryAutoPrice isFreeGift crossSellMode
     }
   }
 `;
@@ -99,6 +101,8 @@ export interface PricingRowInput {
   upSellPrice?: string;
   /** Giveaway flag (044) — sent on every submitted row. */
   isFreeGift: boolean;
+  /** 116 — sent on every submitted row. */
+  crossSellMode: "selective" | "opened";
 }
 
 export async function saveProductPricing(

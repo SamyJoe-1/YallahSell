@@ -360,10 +360,13 @@ export class OrderIngestService {
     const cod = /^\d+(\.\d{1,2})?$/.test(codRaw)
       ? new Prisma.Decimal(codRaw)
       : new Prisma.Decimal(0);
-    const primaryCost = [...merged.values()].reduce(
-      (acc, l) => acc.add(l.unitCost.mul(l.qty)),
-      new Prisma.Decimal(0),
-    );
+    // 117 — a profile that does not deduct product cost stores it as 0.
+    const primaryCost = ctx.shape.deductCost
+      ? [...merged.values()].reduce(
+          (acc, l) => acc.add(l.unitCost.mul(l.qty)),
+          new Prisma.Decimal(0),
+        )
+      : new Prisma.Decimal(0);
 
     let lat: Prisma.Decimal | null = null;
     let lng: Prisma.Decimal | null = null;
@@ -456,6 +459,7 @@ export class OrderIngestService {
             ...dropColumns(ctx.dropProfile),
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,
+            deductCost: ctx.shape.deductCost,
             integrationId: integ.id,
             extraJson: extra,
             clientId,

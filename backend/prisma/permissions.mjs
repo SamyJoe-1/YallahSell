@@ -65,6 +65,10 @@ export const PERMISSIONS = [
   //                      items.edit because it moves his profit directly without
   //                      touching a single line.
   ['orders.primaryTotal.edit', 'orders'],
+  //   sellPrice.edit     change an UP-SELL / CROSS-SELL line's unit price while
+  //                      adding or editing it (floored like always). LOW risk —
+  //                      unlike primaryTotal.edit — so it can be given to agents.
+  ['orders.sellPrice.edit', 'orders'],
   //   client.edit        change the customer's name, phone and address. Split
   //                      from items.edit because they are different jobs: a
   //                      pricing operator works the basket, a call-centre agent

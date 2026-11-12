@@ -287,6 +287,8 @@ export interface OrderCapabilities {
   editItems: boolean;
   editClient: boolean;
   editPrimaryTotal: boolean;
+  /** `orders.sellPrice.edit` — change an up-sell / cross-sell unit price. */
+  editSellPrice: boolean;
   editFinalTotal: boolean;
   advanceStatus: boolean;
   cancelOrder: boolean;
@@ -734,7 +736,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          }
          nextStatuses nextDispatchStages itemsEditable canBackToPending delayedTo
          can {
-           editItems editClient editPrimaryTotal editFinalTotal
+           editItems editClient editPrimaryTotal editSellPrice editFinalTotal
            advanceStatus cancelOrder backToPending resetOrder logContact
            advanceDispatch
            viewFees viewMarketerFinance viewCompanyFinance viewMerchant

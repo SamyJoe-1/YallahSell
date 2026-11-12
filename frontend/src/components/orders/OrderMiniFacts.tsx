@@ -370,7 +370,10 @@ export function MiniFinance({
   const feeOpen =
     !isDrop && !isVoid && !isReturned && !isDelivered && order.estimatedFees.length > 0;
   const estFees = order.estimatedFees.reduce((n, f) => n + Number(f.amount), 0);
-  const estProfit = (Number(m.payableTotal) - estFees).toFixed(2);
+  // 117 — `m.productCost` is already 0 when the order's profile does not deduct
+  // product cost, so one subtraction covers both settings.
+  const estCost = Number(m.productCost);
+  const estProfit = (Number(m.payableTotal) - estFees - estCost).toFixed(2);
   const operationLines: Line[] = feeOpen
     ? order.estimatedFees.map((f) => ({
         label: f.label,
@@ -384,6 +387,9 @@ export function MiniFinance({
       ? [
           { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
           { label: t("orders.estimatedFees"), value: `≈ ${neg(estFees.toFixed(2))}`, tone: "danger" },
+          ...(estCost > 0
+            ? [{ label: t("orders.productCost"), value: neg(estCost.toFixed(2)), tone: "danger" as const }]
+            : []),
           {
             label: t("orders.estimatedProfit"),
             value: `≈ ${money(estProfit.replace(/^-/, ""))}`,

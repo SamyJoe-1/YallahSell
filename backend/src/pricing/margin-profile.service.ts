@@ -70,6 +70,7 @@ export class MarginProfileService {
       this.rules.all(),
     ]);
     const needle = filter?.search?.trim().toLowerCase();
+    const labels = await this.labels(rows.map((r) => r.merchantId));
     return rows
       .filter(
         (r) =>
@@ -77,7 +78,11 @@ export class MarginProfileService {
           (!needle || r.country.nameEn.toLowerCase().includes(needle)),
       )
       .map((r) =>
-        MarginProfileService.toModel(r, feeMap[r.countryId]?.operationFee ?? null),
+        MarginProfileService.toModel(
+          r,
+          feeMap[r.countryId]?.operationFee ?? null,
+          r.merchantId ? labels.get(r.merchantId) : undefined,
+        ),
       );
   }
 
@@ -88,15 +93,33 @@ export class MarginProfileService {
     });
     if (!row) throw AppException.notFound('That margin profile no longer exists.');
     const feeMap = await this.rules.all();
+    const labels = await this.labels([row.merchantId]);
     return MarginProfileService.toModel(
       row,
       feeMap[row.countryId]?.operationFee ?? null,
+      row.merchantId ? labels.get(row.merchantId) : undefined,
+    );
+  }
+
+  /** `#<id> <username>` for the private profiles' merchants — one query. */
+  private async labels(
+    ids: (bigint | null)[],
+  ): Promise<Map<bigint, string>> {
+    const uniq = [...new Set(ids.filter((i): i is bigint => i !== null))];
+    if (uniq.length === 0) return new Map();
+    const users = await this.db.users.findMany({
+      where: { id: { in: uniq } },
+      select: { id: true, username: true },
+    });
+    return new Map(
+      users.map((u) => [u.id, u.username ? `#${u.id} ${u.username}` : `#${u.id}`]),
     );
   }
 
   private static toModel(
     r: Row,
     operationFee: string | null,
+    merchantLabel?: string,
   ): MarginProfileModel {
     const mp = r.merchantProfit;
     const sf = r.systemFee;
@@ -111,6 +134,8 @@ export class MarginProfileService {
     return {
       id: String(r.id),
       countryId: r.countryId,
+      merchantId: r.merchantId ? String(r.merchantId) : undefined,
+      merchantLabel,
       countryName: r.country.nameEn,
       countryCode: r.country.code,
       flagSvg: r.country.flagSvg ?? undefined,
@@ -198,13 +223,26 @@ export class MarginProfileService {
     // Keyed by country, not id — one profile per country. `upsert` on the
     // `uq_margin_country` unique key makes "add" and "edit" the same write and
     // makes a double-submit harmless.
-    const before = await this.db.marginProfile.findUnique({
-      where: { countryId: input.countryId },
-    });
+    // 116: PUBLIC (no merchant) vs PRIVATE (one specific Services merchant).
+    // The pair (country, merchant) is the identity.
+    const merchantId = input.merchantId ? BigInt(input.merchantId) : null;
+    if (merchantId !== null) {
+      const m = await this.db.users.findFirst({
+        where: { id: merchantId },
+        select: { id: true },
+      });
+      if (!m) throw AppException.validation('Pick a merchant that still exists.');
+    }
+    const merchantKey = merchantId ?? 0n;
+    const idKey = { countryId_merchantKey: { countryId: input.countryId, merchantKey } };
+
+    const before = await this.db.marginProfile.findUnique({ where: idKey });
     const row = await this.db.marginProfile.upsert({
-      where: { countryId: input.countryId },
+      where: idKey,
       create: {
         countryId: input.countryId,
+        merchantId,
+        merchantKey,
         ...amounts,
         // On create, "clear" and "not provided" are the same as omitting it
         // (column defaults to NULL); only a real policy is written.
@@ -224,7 +262,7 @@ export class MarginProfileService {
       entityType: 'margin-profile',
       entityId: row.id,
       entityLabel: country.nameEn,
-      summary: `${before ? 'Updated' : 'Created'} margin profile for ${country.nameEn}`,
+      summary: `${before ? 'Updated' : 'Created'} ${merchantId ? `private (merchant #${merchantId})` : 'public'} margin profile for ${country.nameEn}`,
       actorId,
     });
     return String(row.id);

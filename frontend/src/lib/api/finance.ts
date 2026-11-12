@@ -36,6 +36,8 @@ export interface ProfileFeeRow {
   currencyCode: string;
   operation: ProfileOperation;
   payment: boolean;
+  /** 117 — Payment ON only: deduct the product cost from the COD profit. */
+  deductCost: boolean;
   inventory: boolean;
   public: boolean;
   /** 098 — phase switches; true/true on everything but private drop-shipping. */
@@ -53,7 +55,7 @@ export interface FeeOption {
 }
 
 const ROW_FIELDS = `id name countryId countryName countryCode flagSvg currencyCode
-  operation payment inventory public callCenterOn logisticOn lineCount
+  operation payment deductCost inventory public callCenterOn logisticOn lineCount
   lines { key group label labelKey amount }`;
 
 /**
@@ -182,6 +184,8 @@ export interface SaveProfileFeeInput {
   countryId: number;
   operation: ProfileOperation;
   payment: boolean;
+  /** 117 — stored true unless Payment is on (and the operation prices a profit). */
+  deductCost: boolean;
   inventory: boolean;
   public: boolean;
   /** 098 — only honoured on a PRIVATE dropshipping profile. */

@@ -2073,6 +2073,7 @@ export class OrdersService {
         canCrossSell: boolean;
         upsellPrice: string | null;
         primaryMinPrice: string | null;
+        primaryPickerPrice: string | null;
       }
     >
   > {
@@ -2083,6 +2084,7 @@ export class OrdersService {
         canCrossSell: boolean;
         upsellPrice: string | null;
         primaryMinPrice: string | null;
+        primaryPickerPrice: string | null;
       }
     >();
     const primaries = items.filter((i) => i.kind === 'primary');
@@ -2092,6 +2094,7 @@ export class OrdersService {
         canCrossSell: false,
         upsellPrice: null,
         primaryMinPrice: null,
+        primaryPickerPrice: null,
       });
     }
     if (primaries.length === 0) return out;
@@ -2129,8 +2132,9 @@ export class OrdersService {
     // (`primaryMap` reads the platform pricing at merchantKey 0). Same source
     // the picker seed uses; the line-edit price field is checked against it and
     // the server re-checks on write.
-    const primaryFloors =
-      merchantKey === 0n ? await this.sellPrices.primaryMap(priceable) : null;
+    // Always resolved (Services too) — its `suggested` is the picker's own price,
+    // which the line table shows per line; `floor` is null off drop-shipping.
+    const primaryFloors = await this.sellPrices.primaryMap(priceable, merchantKey);
 
     for (const i of primaries) {
       out.set(i.id, {
@@ -2142,6 +2146,7 @@ export class OrdersService {
         // is "sell at the configured price", not "type a number from scratch".
         upsellPrice: upsellPrices.get(i.skuId) ?? null,
         primaryMinPrice: primaryFloors?.get(i.skuId)?.floor ?? null,
+        primaryPickerPrice: primaryFloors?.get(i.skuId)?.suggested ?? null,
       });
     }
     return out;
@@ -2287,6 +2292,7 @@ export class OrdersService {
         callCenterOn: true,
         logisticOn: true,
         financeManaged: true,
+        deductCost: true,
         payment: true,
         epoch: true,
         primaryTotal: true,
@@ -2492,15 +2498,22 @@ export class OrdersService {
         const paymentOn = paymentBy.get(o.feeProfileId) ?? o.financeManaged;
         if (paymentOn) {
           const payable = o.finalTotal ?? o.grandTotal;
+          // 117 — Payment ON + Deduct cost ON: COD − fees − product cost.
+          // Deduct cost OFF: COD − fees (rollUp returns 0 costs for it). The
+          // order's own frozen switch decides, never the profile's current one.
+          const t = rollUp(o.items as LineInput[], o.primaryTotal, o.deductCost);
+          const cost = t.primaryCostTotal
+            .add(t.liftCostTotal)
+            .add(t.freeGiftCost);
           badge = {
             kind: open || isUnpaid(o) ? 'estimated' : 'actual',
-            amount: payable.minus(fees).toFixed(2),
+            amount: payable.minus(fees).minus(cost).toFixed(2),
           };
         } else {
           badge = { kind: 'fees', amount: fees.toFixed(2) };
         }
       } else {
-        const totals = rollUp(o.items as LineInput[], o.primaryTotal);
+        const totals = rollUp(o.items as LineInput[], o.primaryTotal, o.deductCost);
         let deliveryFee = o.deliveryFee;
         let callcenterFee = o.callcenterFee ?? ZERO;
         if (needsRate.includes(o)) {
@@ -2827,6 +2840,7 @@ export class OrdersService {
               canCrossSell: false,
               upsellPrice: null,
               primaryMinPrice: null,
+              primaryPickerPrice: null,
             }),
             // WHO OWNS THE NUMBER (035). Drop-shipping is our stock and our
             // margin, so an operator may talk a priced line down — to the
@@ -2880,7 +2894,13 @@ export class OrdersService {
     // PROJECTED profit, computed per request and never stored: before the
     // billing point nothing has moved, and a stored projection would read as
     // money the marketer is owed. The settled figures are the columns.
-    const totals = rollUp(doc.items as LineInput[], doc.primaryTotal);
+    // 117 — `?? true`: a document cached before the column existed deducts, as
+    // every order did until then.
+    const totals = rollUp(
+      doc.items as LineInput[],
+      doc.primaryTotal,
+      doc.deductCost ?? true,
+    );
     // 080/094. A document cached before the column existed carries no `payment`
     // (and, before 094, the boolean `paid`); those orders were settled under the
     // old rule, so "settled" is the right answer.

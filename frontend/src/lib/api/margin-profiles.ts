@@ -17,6 +17,9 @@ import type { TablePage } from "@/components/table/types";
 export interface MarginProfileRow {
   id: string;
   countryId: number;
+  /** 116: absent = PUBLIC (drop-shipping). Set = PRIVATE to this Services merchant. */
+  merchantId?: string | null;
+  merchantLabel?: string | null;
   countryName: string;
   countryCode: string;
   flagSvg?: string | null;
@@ -44,7 +47,7 @@ export interface MarginProfileRow {
 }
 
 const FIELDS = `
-  id countryId countryName countryCode flagSvg currencyCode currencySymbol
+  id countryId merchantId merchantLabel countryName countryCode flagSvg currencyCode currencySymbol
   merchantProfit systemFee autoUplift floor primaryMargin operationFee updatedAt
 `;
 
@@ -89,6 +92,8 @@ export async function loadMarginProfiles(
 export interface SaveMarginProfileInput {
   id?: string;
   countryId: number;
+  /** 116: omit = PUBLIC (drop-shipping). A merchant id = that merchant's PRIVATE profile. */
+  merchantId?: string;
   /** "" clears the amount to NULL. */
   merchantProfit?: string;
   systemFee?: string;

@@ -98,6 +98,8 @@ export interface PrimaryBounds {
 }
 
 export const SELL_RULES_KEY = 'pricing:sellrules:all';
+/** Version namespace for every merchant's PRIVATE rules document (116). */
+export const PRIVATE_RULES_NS = 'sellrules-private';
 
 @Injectable()
 export class SellRulesService {
@@ -119,7 +121,31 @@ export class SellRulesService {
    * SellPriceService follows for the same reason.
    */
   async all(): Promise<Record<number, SellRuleRow>> {
-    return this.cache.getOrLoad(SELL_RULES_KEY, SellRulesService.TTL, async () => {
+    return this.cache.getOrLoad(SELL_RULES_KEY, SellRulesService.TTL, () =>
+      this.load(0n),
+    );
+  }
+
+  /**
+   * One owner's rules, countryId → amounts (116).
+   *   key 0  → the PUBLIC profiles (drop-shipping) == `all()`.
+   *   key M  → merchant M's PRIVATE profiles (Services). A country where he has
+   *            no private profile is simply ABSENT — there is no fallback onto
+   *            the public policy, which prices OUR goods, not his.
+   * Namespace-versioned so one `invalidate()` orphans every merchant's document.
+   */
+  async forMerchant(merchantKey: bigint): Promise<Record<number, SellRuleRow>> {
+    if (merchantKey === 0n) return this.all();
+    const v = await this.cache.version(PRIVATE_RULES_NS);
+    return this.cache.getOrLoad(
+      `pricing:sellrules:p${v}:${merchantKey.toString()}`,
+      SellRulesService.TTL,
+      () => this.load(merchantKey),
+    );
+  }
+
+  private async load(merchantKey: bigint): Promise<Record<number, SellRuleRow>> {
+    {
       // Two small tables, merged by country_id:
       //   • margin_profiles (037/043) — one row per country (`uq_margin_country`)
       //   • country_fees   (005)     — one row per country, `operation` = the
@@ -128,6 +154,7 @@ export class SellRulesService {
       // every `derive*` treats null as "not configured" — never as zero.
       const [profiles, fees] = await Promise.all([
         this.db.marginProfile.findMany({
+          where: { merchantKey },
           select: {
             countryId: true,
             merchantProfit: true,
@@ -160,12 +187,15 @@ export class SellRulesService {
         r.primaryMargin = p.primaryMargin ?? null;
       }
       for (const f of fees) {
+        // A PRIVATE document only has the countries the merchant HAS a profile
+        // for — fees alone must not conjure a policy (116).
+        if (merchantKey !== 0n && !out[f.countryId]) continue;
         row(f.countryId).operationFee = f.deliveryFee
           .plus(f.callcenterFee)
           .toFixed(2);
       }
       return out;
-    });
+    }
   }
 
   /**
@@ -258,6 +288,7 @@ export class SellRulesService {
    */
   async invalidate(): Promise<void> {
     await this.cache.del(SELL_RULES_KEY);
+    await this.cache.bumpVersion(PRIVATE_RULES_NS);
     // The order picker's 6h result cache carries none of this configuration in
     // its key; it is orphaned by the `sellcfg` version bump that a
     // `product_sell_prices` write already performs. A margin-profile or a

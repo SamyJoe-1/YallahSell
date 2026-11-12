@@ -12,6 +12,7 @@ import { decimal, required, useEntityForm, type FormSchema } from "@/lib/form";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import {
   deleteMarginProfile,
   loadMarginProfiles,
@@ -197,6 +198,17 @@ export default function MarginProfilesPage() {
         ),
       },
       {
+        key: "merchantId",
+        label: "Type",
+        // 116: PUBLIC = the drop-shipping policy; PRIVATE = one Services merchant's own.
+        render: (r) =>
+          r.merchantId ? (
+            <Pill tone="info">Private · {r.merchantLabel ?? `#${r.merchantId}`}</Pill>
+          ) : (
+            <Pill tone="success">Public · Drop-shipping</Pill>
+          ),
+      },
+      {
         key: "merchantProfit",
         label: "Profit",
         align: "end",
@@ -330,6 +342,9 @@ export default function MarginProfilesPage() {
 
 interface Values extends Record<string, unknown> {
   countryId: string;
+  /** 116: "public" (drop-shipping) | "private" (one Services merchant). */
+  profileType: string;
+  merchantId: string;
   merchantProfit: string;
   systemFee: string;
   autoUplift: string;
@@ -337,6 +352,8 @@ interface Values extends Record<string, unknown> {
 
 const SCHEMA: FormSchema<Values> = {
   countryId: { label: "Country", rules: [required()] },
+  profileType: { label: "Profile type", rules: [required()] },
+  merchantId: { label: "Merchant", rules: [] },
   // `decimal` is whenPresent — an empty amount PASSES, which is right: a
   // half-filled profile is a legitimate draft, refused only where the order
   // path needs it.
@@ -347,6 +364,8 @@ const SCHEMA: FormSchema<Values> = {
 
 const EMPTY: Values = {
   countryId: "",
+  profileType: "public",
+  merchantId: "",
   // NOT "0.00" — blank means NOT SET, and a zero floor silently sells an
   // up-sell at cost.
   merchantProfit: "",
@@ -358,6 +377,8 @@ function seed(row: MarginProfileRow | null): Values {
   if (!row) return EMPTY;
   return {
     countryId: String(row.countryId),
+    profileType: row.merchantId ? "private" : "public",
+    merchantId: row.merchantId ?? "",
     merchantProfit: row.merchantProfit ?? "",
     systemFee: row.systemFee ?? "",
     autoUplift: row.autoUplift ?? "",
@@ -399,6 +420,7 @@ function MarginProfileDialog({
       await saveMarginProfile({
         ...(row ? { id: row.id } : {}),
         countryId: Number(v.countryId),
+        ...(v.profileType === "private" && v.merchantId ? { merchantId: v.merchantId } : {}),
         merchantProfit: v.merchantProfit.trim(),
         systemFee: v.systemFee.trim(),
         autoUplift: v.autoUplift.trim(),
@@ -407,9 +429,22 @@ function MarginProfileDialog({
     },
   });
 
+  // 116: merchants are server-searched (the list is unbounded).
+  const [merchants, setMerchants] = React.useState<Array<{ id: string; label: string }>>([]);
+  const [merchantLabel, setMerchantLabel] = React.useState("");
+  const searchMerchants = React.useCallback((q: string) => {
+    fetchOrderMarketers(q)
+      .then(setMerchants)
+      .catch(() => setMerchants([]));
+  }, []);
+  React.useEffect(() => {
+    if (open) searchMerchants("");
+  }, [open, searchMerchants]);
+
   const { reset } = form;
   React.useEffect(() => {
     if (!open) return;
+    setMerchantLabel(row?.merchantLabel ?? "");
     Promise.resolve().then(() => {
       reset(seed(row));
       setPm(parsePM(row?.primaryMargin));
@@ -422,6 +457,10 @@ function MarginProfileDialog({
   // manual reload.
   const save = async (): Promise<void> => {
     if (pmErr) return;
+    if (form.values.profileType === "private" && !form.values.merchantId) {
+      notify.error("Pick the merchant this private profile belongs to.");
+      return;
+    }
     if (await form.submit()) onSaved();
   };
 
@@ -452,6 +491,36 @@ function MarginProfileDialog({
       }
     >
       <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField
+          {...form.field("profileType")}
+          label="Profile type"
+          value={form.values.profileType}
+          onChange={(v) => {
+            form.setValue("profileType", v);
+            if (v === "public") form.setValue("merchantId", "");
+          }}
+          options={[
+            { value: "public", label: "Public — Drop-shipping" },
+            { value: "private", label: "Private — one Services merchant" },
+          ]}
+          disabled={isEdit}
+        />
+        {form.values.profileType === "private" ? (
+          <SearchSelectField
+            {...form.field("merchantId")}
+            label="Merchant"
+            value={form.values.merchantId}
+            onChange={(v) => {
+              form.setValue("merchantId", v);
+              setMerchantLabel(merchants.find((m) => m.id === v)?.label ?? "");
+            }}
+            options={merchants.map((m) => ({ value: m.id, label: m.label }))}
+            onSearch={searchMerchants}
+            selectedLabel={merchantLabel}
+            placeholder="Search a merchant"
+            disabled={isEdit}
+          />
+        ) : null}
         <SearchSelectField
           {...form.field("countryId")}
           value={form.values.countryId}

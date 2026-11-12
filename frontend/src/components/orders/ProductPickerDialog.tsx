@@ -62,6 +62,7 @@ export function ProductPickerDialog({
   sourceLabel,
   currency,
   seedPrimaryTotal = false,
+  canEditPrice = false,
   onAdded,
 }: {
   open: boolean;
@@ -82,6 +83,12 @@ export function ProductPickerDialog({
    * page, where the COD is the source's number and is only displayed ÷ qty.
    */
   seedPrimaryTotal?: boolean;
+  /**
+   * Up-sell / cross-sell price box is editable (`orders.sellPrice.edit`, drop-
+   * shipping). Otherwise it is shown read-only and NOT sent — the server would
+   * refuse an override from a caller without the grant.
+   */
+  canEditPrice?: boolean;
   /** Called after a successful add so the page can refetch. */
   onAdded: () => Promise<void> | void;
 }) {
@@ -182,7 +189,7 @@ export function ProductPickerDialog({
         skuId: picked.skuId,
         kind,
         qty,
-        unitPrice: PRICED[kind] ? price : undefined,
+        unitPrice: PRICED[kind] && canEditPrice ? price : undefined,
       });
       // 043 — a manual drop-shipping order has no COD until now. Set it from the
       // confirmed per-piece price × qty. One mutation after the line, one
@@ -376,8 +383,10 @@ export function ProductPickerDialog({
               <input
                 inputMode="decimal"
                 value={price}
+                readOnly={PRICED[kind] && !canEditPrice}
+                disabled={PRICED[kind] && !canEditPrice}
                 onChange={(e) => setPrice(e.target.value)}
-                className="mt-1 block h-10 w-36 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)]"
+                className="mt-1 block h-10 w-36 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)] disabled:opacity-60"
               />
             </label>
           )}

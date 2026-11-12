@@ -107,7 +107,17 @@ export interface Totals {
  * order and never prices a primary line, which is why `unitPrice` is NULL on
  * those rows. It arrives as an argument and is only added in at the end.
  */
-export function rollUp(lines: readonly LineInput[], primaryTotal: Dec): Totals {
+/**
+ * @param deductCost 117 — `false` when the order's fee profile does not deduct
+ *   product cost from the COD profit. The three cost totals then come out as 0,
+ *   and since every downstream reader (settle(), the wallet, reports, rollups)
+ *   works from THESE figures, none of them needs a second rule.
+ */
+export function rollUp(
+  lines: readonly LineInput[],
+  primaryTotal: Dec,
+  deductCost = true,
+): Totals {
   let primaryCostTotal = ZERO;
   let liftTotal = ZERO;
   let liftCostTotal = ZERO;
@@ -133,6 +143,12 @@ export function rollUp(lines: readonly LineInput[], primaryTotal: Dec): Totals {
         freeGiftCost = freeGiftCost.add(cost);
         break;
     }
+  }
+
+  if (!deductCost) {
+    primaryCostTotal = ZERO;
+    liftCostTotal = ZERO;
+    freeGiftCost = ZERO;
   }
 
   return {

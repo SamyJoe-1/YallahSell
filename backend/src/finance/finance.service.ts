@@ -28,7 +28,7 @@ type FeeDetails = Partial<Record<FeeGroup, Record<string, string>>>;
  * ─────────────────────────────────────────────────────────────────────────────
  * CACHE POLICY (doctrine §5.1)
  * ─────────────────────────────────────────────────────────────────────────────
- *   key   `finance:pfees:all` — THE WHOLE TABLE, one document.
+ *   key   `finance:pfees:all:v2` — THE WHOLE TABLE, one document.
  *   TTL   30 days (reference tier — freshness comes from the flush below,
  *         never from expiry).
  *   flush explicit `del` at the end of every write in this file.
@@ -52,7 +52,9 @@ type FeeDetails = Partial<Record<FeeGroup, Record<string, string>>>;
 @Injectable()
 export class FinanceService {
   private static readonly logger = new Logger(FinanceService.name);
-  private static readonly KEY = 'finance:pfees:all';
+  // v2 (117): rows gained `deductCost`. A document cached under the old key lacks
+  // it, and a non-null GraphQL field returning undefined fails the whole list.
+  private static readonly KEY = 'finance:pfees:all:v2';
   /**
    * 30d. Reference tier: fee price lists change monthly at most, every write
    * in this file deletes the key explicitly, and it is a SINGLE key holding
@@ -136,6 +138,7 @@ export class FinanceService {
       currencyCode: r.country.currencyCode,
       operation: r.operation as ProfileOperation,
       payment: r.payment,
+      deductCost: r.deductCost,
       inventory: r.inventory,
       public: r.public,
       callCenterOn: r.callCenterOn,
@@ -211,6 +214,10 @@ export class FinanceService {
     const callCenterOnly = operation === ProfileOperation.call_center;
     const payment = callCenterOnly ? false : (input.payment ?? false);
     const inventory = callCenterOnly ? false : (input.inventory ?? false);
+    // 117 — the switch only has a profit to act on while Payment is ON. With
+    // Payment off it is stored as the default (true) so flipping Payment back
+    // on later never resurrects a stale "off".
+    const deductCost = payment ? (input.deductCost ?? true) : true;
 
     const details = this.buildDetails(input.lines, allowed);
 
@@ -240,6 +247,7 @@ export class FinanceService {
       countryId: input.countryId,
       operation,
       payment,
+      deductCost,
       inventory,
       callCenterOn,
       logisticOn,

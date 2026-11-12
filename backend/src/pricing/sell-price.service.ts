@@ -174,7 +174,14 @@ export class SellPriceService {
     if (stored !== null) {
       return { offered: true, unitPrice: new Prisma.Decimal(stored), configured: true };
     }
-    if (merchantKey !== 0n) return { offered: false, reason: 'no_wholesale_price' };
+    if (merchantKey !== 0n) {
+      // 116: no manual price → the merchant's PRIVATE profile may still price
+      // it. No private profile for this country → not offered (never a fallback
+      // onto our public policy: those are not our goods).
+      const auto = await this.privateAuto(merchantKey, countryId, traderPrice);
+      if (auto === null) return { offered: false, reason: 'no_wholesale_price' };
+      return { offered: true, unitPrice: auto, configured: false };
+    }
 
     const { autoFill } = await this.rules.bounds(countryId, traderPrice);
     if (autoFill === null) return { offered: false, reason: 'no_country_rule' };
@@ -206,7 +213,9 @@ export class SellPriceService {
     const seen = new Map<bigint, string | null>();
     for (const r of rows) seen.set(r.skuId, r.upSellPrice?.toFixed(2) ?? null);
 
-    const rules = merchantKey === 0n ? await this.rules.all() : null;
+    // Public rules for drop-shipping; the merchant's PRIVATE ones for Services
+    // (116) — there the auto number is the primary policy's, same for every kind.
+    const rules = await this.rules.forMerchant(merchantKey);
 
     for (const sku of skus) {
       const stored = seen.get(sku.id) ?? null;
@@ -218,7 +227,12 @@ export class SellPriceService {
         out.set(sku.id, stored);
         continue;
       }
-      if (rules === null) continue;
+      if (merchantKey !== 0n) {
+        // Up-sell on Services = cost + the merchant's Auto uplift (NOT the primary policy).
+        const { autoFill } = SellRulesService.derive(rules[sku.countryId], sku.traderPrice);
+        if (autoFill !== null) out.set(sku.id, autoFill.toFixed(2));
+        continue;
+      }
       const { autoFill } = SellRulesService.derive(rules[sku.countryId], sku.traderPrice);
       if (autoFill !== null) out.set(sku.id, autoFill.toFixed(2));
     }
@@ -229,46 +243,30 @@ export class SellPriceService {
   // PRIMARY (043) — the drop-shipping primary line's pre-fill suggestion
   // ───────────────────────────────────────────────────────────────────────────
 
-  /** The cached configured primary `sell_price` for one SKU, or null. */
-  private async primaryConfigured(skuId: bigint): Promise<string | null> {
-    return this.cache.getOrLoad(
-      SellPriceService.primaryKey(skuId),
-      SellPriceService.TTL,
-      async () => {
-        const row = await this.db.productSellPrice.findFirst({
-          where: { merchantKey: 0n, skuId, active: true, deletedAt: null },
-          select: { sellPrice: true },
-        });
-        return row?.sellPrice?.toFixed(2) ?? null;
-      },
-    );
-  }
-
-  /** One SKU's primary suggestion. `traderPrice` / `countryId` are in hand. */
+  /**
+   * One SKU's primary suggestion — THE SAME NUMBER the order picker shows.
+   *
+   * ▲ It delegates to `primaryMap` on purpose. This used to be a second,
+   *   hand-written copy of that logic that only knew the PUBLIC rules and the
+   *   platform's stored price, so a Services merchant's private margin profile
+   *   priced the picker at 46 and the line at nothing. One function decides a
+   *   primary price; every caller (picker, add line, re-price) goes through it.
+   */
   async resolvePrimary(
+    merchantKey: bigint,
     skuId: bigint,
     traderPrice: PrismaNS.Decimal,
     countryId: number,
   ): Promise<PrimaryPrice> {
-    const [configured, bounds] = await Promise.all([
-      this.primaryConfigured(skuId),
-      this.rules.primaryBounds(countryId, traderPrice),
-    ]);
-
-    if (configured !== null) {
-      return {
-        offered: true,
-        suggested: new Prisma.Decimal(configured),
-        floor: bounds.floor,
-        source: 'configured',
-      };
-    }
-    if (bounds.auto === null) return { offered: false, reason: 'no_country_rule' };
+    const hit = (
+      await this.primaryMap([{ id: skuId, traderPrice, countryId }], merchantKey)
+    ).get(skuId);
+    if (!hit) return { offered: false, reason: 'no_country_rule' };
     return {
       offered: true,
-      suggested: bounds.auto,
-      floor: bounds.floor,
-      source: 'auto',
+      suggested: new Prisma.Decimal(hit.suggested),
+      floor: hit.floor === null ? null : new Prisma.Decimal(hit.floor),
+      source: hit.source,
     };
   }
 
@@ -284,6 +282,7 @@ export class SellPriceService {
       traderPrice: PrismaNS.Decimal;
       countryId: number;
     }[],
+    merchantKey: bigint = 0n,
   ): Promise<Map<bigint, { suggested: string; floor: string | null; source: 'configured' | 'auto' }>> {
     const out = new Map<
       bigint,
@@ -293,7 +292,7 @@ export class SellPriceService {
 
     const rows = await this.db.productSellPrice.findMany({
       where: {
-        merchantKey: 0n,
+        merchantKey,
         skuId: { in: skus.map((s) => s.id) },
         active: true,
         deletedAt: null,
@@ -303,19 +302,23 @@ export class SellPriceService {
     const stored = new Map<bigint, string | null>();
     for (const r of rows) stored.set(r.skuId, r.sellPrice?.toFixed(2) ?? null);
 
-    const rules = await this.rules.all();
+    const rules = await this.rules.forMerchant(merchantKey);
 
     for (const sku of skus) {
       const cfg = stored.get(sku.id) ?? null;
-      void this.cache
-        .set(SellPriceService.primaryKey(sku.id), cfg, SellPriceService.TTL)
-        .catch(() => undefined);
+      if (merchantKey === 0n) {
+        void this.cache
+          .set(SellPriceService.primaryKey(sku.id), cfg, SellPriceService.TTL)
+          .catch(() => undefined);
+      }
 
       const b = SellRulesService.derivePrimary(rules[sku.countryId], sku.traderPrice);
+      // Services (116): the merchant owns the number, so no floor is enforced.
+      const floor = merchantKey === 0n ? (b.floor?.toFixed(2) ?? null) : null;
       if (cfg !== null) {
         out.set(sku.id, {
           suggested: cfg,
-          floor: b.floor?.toFixed(2) ?? null,
+          floor,
           source: 'configured',
         });
         continue;
@@ -323,7 +326,7 @@ export class SellPriceService {
       if (b.auto === null) continue;
       out.set(sku.id, {
         suggested: b.auto.toFixed(2),
-        floor: b.floor?.toFixed(2) ?? null,
+        floor,
         source: 'auto',
       });
     }
@@ -351,8 +354,49 @@ export class SellPriceService {
   }
 
   /**
+   * The private (Services) auto number for one SKU: the primary policy of the
+   * merchant's OWN profile for this country, applied to the product price. NULL
+   * when he has no private profile there. The same number prices the primary
+   * suggestion, the up-sell and the cross-sell (116).
+   */
+  private async privateAuto(
+    merchantKey: bigint,
+    countryId: number,
+    traderPrice: PrismaNS.Decimal,
+  ): Promise<PrismaNS.Decimal | null> {
+    const rules = await this.rules.forMerchant(merchantKey);
+    return SellRulesService.derive(rules[countryId], traderPrice).autoFill;
+  }
+
+  /** Which of these SOURCE SKUs are in OPENED cross-sell mode (116). */
+  async openedSources(sourceSkuIds: readonly bigint[]): Promise<Set<bigint>> {
+    if (sourceSkuIds.length === 0) return new Set();
+    const rows = await this.db.productSku.findMany({
+      where: { id: { in: [...sourceSkuIds] }, crossSellMode: 'opened' },
+      select: { id: true },
+    });
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /**
+   * OPENED cross-sell price of one TARGET SKU: its up-sell number (stored, else
+   * the profile auto) — "that same number we use as cross-sell". NULL = not
+   * resolvable, so the SKU is not offered. (116)
+   */
+  async openedPrice(
+    merchantKey: bigint,
+    skuId: bigint,
+    traderPrice: PrismaNS.Decimal,
+    countryId: number,
+  ): Promise<PrismaNS.Decimal | null> {
+    const r = await this.resolve(merchantKey, skuId, 'up_sell', traderPrice, countryId);
+    return r.offered ? r.unitPrice : null;
+  }
+
+  /**
    * Which of these SOURCE SKUs have at least one active cross-sell edge — the
    * question behind the Cross-sell button on an order row. One grouped read.
+   * OPENED sources (116) always qualify: their pool is the catalogue.
    */
   async crossSellSources(
     merchantKey: bigint,
@@ -369,7 +413,9 @@ export class SellPriceService {
       select: { sourceSkuId: true },
       distinct: ['sourceSkuId'],
     });
-    return new Set(rows.map((r) => r.sourceSkuId));
+    const out = new Set(rows.map((r) => r.sourceSkuId));
+    for (const id of await this.openedSources(sourceSkuIds)) out.add(id);
+    return out;
   }
 
   // ───────────────────────────────────────────────────────────────────────────

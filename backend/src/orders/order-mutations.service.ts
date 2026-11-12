@@ -90,6 +90,8 @@ const CONTEXT_SELECT = {
   agentId: true,
   stockManaged: true,
   financeManaged: true,
+  /// 117. Frozen "deduct product cost" switch — settle() reads it.
+  deductCost: true,
   payment: true,
   feeProfileId: true,
   /// 098. Private drop-shipping profile + its frozen phase switches.
@@ -97,6 +99,9 @@ const CONTEXT_SELECT = {
   callCenterOn: true,
   logisticOn: true,
   primaryTotal: true,
+  /// The confirm checkpoint refuses a zero price — see `transition`.
+  grandTotal: true,
+  finalTotal: true,
   /// Destination country — keys the delivery / RTO fee lookup at settlement.
   countryId: true,
   /// Snapshot pair. `exchangeRate` (units of local per 1 USD) converts every
@@ -364,6 +369,17 @@ export class OrderMutationsService {
               throw AppException.validation(
                 `Cannot confirm — missing: ${missing.join(', ')}`,
                 { field: missing[0], missing },
+              );
+            }
+            // ▲ A ZERO-PRICE ORDER IS NEVER CONFIRMED. What the customer pays is
+            // the agreed final total when one was set, else the grand total
+            // (primary + up-sell + cross-sell lines). Zero or less means nobody
+            // priced the basket — refuse rather than ship it free.
+            const payable = order.finalTotal ?? order.grandTotal;
+            if (!payable || payable.lessThanOrEqualTo(0)) {
+              throw AppException.validation(
+                'Cannot confirm — the order price is 0. Set the order price first.',
+                { field: 'price', rule: 'zero_price' },
               );
             }
           }

@@ -326,3 +326,30 @@ describe('unitsBySku', () => {
     expect(units.get(2n)).toBe(3);
   });
 });
+
+describe('117 — deduct product cost switch', () => {
+  const lines: LineInput[] = [
+    { kind: 'primary', qty: 2, unitCost: D(100), unitPrice: null },
+    { kind: 'up_sell', qty: 1, unitCost: D(30), unitPrice: D(80) },
+    { kind: 'free_gift', qty: 1, unitCost: D(10), unitPrice: D(0) },
+  ];
+  const fees = { rtoFee: D(0), callcenterFee: D(0), deliveryFee: D(25) };
+
+  it('ON (default): COD − fees − product cost', () => {
+    const t = rollUp(lines, D(500));
+    const s = settle({ primaryTotal: D(500), ...fees, ...t });
+    expect(s.marketerPrimaryNet.toFixed(2)).toBe('275.00'); // 500 − 200 − 25
+  });
+
+  it('OFF: the three cost totals are 0 and the profit is COD − fees', () => {
+    const t = rollUp(lines, D(500), false);
+    expect(t.primaryCostTotal.toFixed(2)).toBe('0.00');
+    expect(t.liftCostTotal.toFixed(2)).toBe('0.00');
+    expect(t.freeGiftCost.toFixed(2)).toBe('0.00');
+    // revenue is untouched
+    expect(t.liftTotal.toFixed(2)).toBe('80.00');
+    const s = settle({ primaryTotal: D(500), ...fees, ...t });
+    expect(s.marketerPrimaryNet.toFixed(2)).toBe('475.00'); // 500 − 25
+    expect(s.marketerLiftNet.toFixed(2)).toBe('80.00');
+  });
+});

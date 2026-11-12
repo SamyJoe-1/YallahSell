@@ -83,6 +83,12 @@ export interface AddItemInput {
   qty: number;
   /** Operator override. Ignored for primary (no price) and free_gift (zero). */
   unitPrice?: string | null;
+  /**
+   * The caller holds `orders.sellPrice.edit` — the grant to change an up-sell /
+   * cross-sell unit price (lower-risk than `orders.primaryTotal.edit`, so it can
+   * be handed to agents). The resolver computes it; the SERVICE enforces it.
+   */
+  canEditPrice?: boolean;
 }
 
 @Injectable()
@@ -110,13 +116,13 @@ export class OrderItemsService {
   private async recompute(tx: Tx, orderId: bigint): Promise<void> {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { primaryTotal: true, finalTotal: true },
+      select: { primaryTotal: true, finalTotal: true, deductCost: true },
     });
     const lines = await tx.orderItem.findMany({
       where: { orderId },
       select: { kind: true, qty: true, unitCost: true, unitPrice: true },
     });
-    const t = rollUp(lines as LineInput[], order.primaryTotal);
+    const t = rollUp(lines as LineInput[], order.primaryTotal, order.deductCost);
     await tx.order.update({
       where: { id: orderId },
       data: {
@@ -131,6 +137,69 @@ export class OrderItemsService {
         // `grandTotal >= primaryTotal` always, so the DB floor still holds.
         ...(order.finalTotal !== null ? { finalTotal: t.grandTotal } : {}),
       },
+    });
+  }
+
+  /**
+   * THE ONE PLACE A PRIMARY TOTAL (the order's COD) IS DECIDED FROM ITS LINES.
+   *
+   * Called after every primary add / quantity change / remove, inside the same
+   * transaction, so the total can never describe a line that is no longer there
+   * (swap product A for B and B used to inherit A's price) or stay 0 because a
+   * different code path priced the picker than priced the line.
+   *
+   *   total = Σ over primary lines of (picker price × qty)
+   *
+   * where the price is `SellPriceService.resolvePrimary` — the SAME number the
+   * picker shows (own / platform stored price, else the margin-profile auto
+   * price; the merchant's PRIVATE profile on Services). Up-sell / cross-sell
+   * lines are separate revenue and never enter this sum. Exceptions:
+   *   • no primary line left → 0
+   *   • ONE primary line with BOTH a selling and an up-sell price stored and
+   *     qty > 1 → selling + (qty − 1) × up-sell (60/55 → 1:60, 2:115), the
+   *     owner's rule — only when the order has no separate up-sell lines, which
+   *     would otherwise count those units twice
+   *   • any primary line the pricing cannot resolve → total left untouched
+   * A number typed into the total by hand holds until the next line change.
+   */
+  private async repricePrimary(
+    tx: Tx,
+    order: { id: bigint; merchantKey: bigint },
+  ): Promise<void> {
+    const primaries = await tx.orderItem.findMany({
+      where: { orderId: order.id, kind: 'primary' },
+      select: { skuId: true, qty: true, unitCost: true, sku: { select: { countryId: true } } },
+    });
+    if (primaries.length === 0) {
+      await tx.order.update({ where: { id: order.id }, data: { primaryTotal: new Prisma.Decimal(0) } });
+      return;
+    }
+    const upSells = await tx.orderItem.count({ where: { orderId: order.id, kind: 'up_sell' } });
+
+    let total = new Prisma.Decimal(0);
+    for (const line of primaries) {
+      const priced = await this.sellPrices.resolvePrimary(
+        order.merchantKey,
+        line.skuId,
+        line.unitCost,
+        line.sku.countryId,
+      );
+      if (!priced.offered) return;
+      let lineTotal = priced.suggested.mul(line.qty);
+      if (primaries.length === 1 && upSells === 0 && line.qty > 1) {
+        const cfg = await tx.productSellPrice.findFirst({
+          where: { merchantKey: order.merchantKey, skuId: line.skuId, active: true, deletedAt: null },
+          select: { sellPrice: true, upSellPrice: true },
+        });
+        if (cfg?.sellPrice && cfg.upSellPrice) {
+          lineTotal = cfg.sellPrice.add(cfg.upSellPrice.mul(line.qty - 1));
+        }
+      }
+      total = total.add(lineTotal);
+    }
+    await tx.order.update({
+      where: { id: order.id },
+      data: { primaryTotal: total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP) },
     });
   }
 
@@ -318,12 +387,39 @@ export class OrderItemsService {
               select: { unitPrice: true },
             })
           : null;
-        if (!edge) {
-          throw AppException.validation(
-            'That variant is not offered as a cross-sell for anything on this order',
-          );
+        if (edge) {
+          crossSellPrice = edge.unitPrice;
+        } else {
+          // 116 OPENED mode: ANY primary line whose SKU is `opened` offers every
+          // priced SKU of the same pool + country (resolveSku already scoped
+          // `sku` to this order's pool and country). The price is the target's
+          // up-sell number; a target that resolves none is NOT offered.
+          const opened = primarySkuIds.length
+            ? await tx.productSku.findFirst({
+                where: {
+                  id: { in: primarySkuIds },
+                  crossSellMode: 'opened',
+                  merchantKey: order.merchantKey,
+                  countryId: order.countryId,
+                },
+                select: { id: true },
+              })
+            : null;
+          const openedPrice = opened
+            ? await this.sellPrices.openedPrice(
+                order.merchantKey,
+                sku.id,
+                traderPrice,
+                sku.countryId,
+              )
+            : null;
+          if (!openedPrice) {
+            throw AppException.validation(
+              'That variant is not offered as a cross-sell for anything on this order',
+            );
+          }
+          crossSellPrice = openedPrice;
         }
-        crossSellPrice = edge.unitPrice;
       }
 
       if (input.kind === 'free_gift') {
@@ -383,6 +479,15 @@ export class OrderItemsService {
       const rateBp = 0;
       const override =
         input.unitPrice != null && input.unitPrice !== '' ? input.unitPrice : null;
+      if (
+        override !== null &&
+        (input.kind === 'up_sell' || input.kind === 'cross_sell') &&
+        !input.canEditPrice
+      ) {
+        throw AppException.forbidden(
+          'You are not allowed to change the up-sell / cross-sell price',
+        );
+      }
 
       if (input.kind === 'primary') {
         // NULL by contract — ck_items_price refuses anything else.
@@ -390,9 +495,17 @@ export class OrderItemsService {
       } else if (input.kind === 'free_gift') {
         unitPrice = new Prisma.Decimal(0);
       } else if (input.kind === 'cross_sell') {
-        // Price is fixed on the SKU→SKU edge (036); ignore any client-supplied
-        // unitPrice — the merchant has no repricing authority here.
-        unitPrice = crossSellPrice;
+        // Default: the edge price (036) or the OPENED price (116). A caller with
+        // `orders.sellPrice.edit` may override it, floored exactly like up-sell.
+        unitPrice =
+          override !== null
+            ? await this.vetOverride(
+                override,
+                order.merchantKey,
+                sku.countryId,
+                traderPrice,
+              )
+            : crossSellPrice;
       } else if (override !== null) {
         unitPrice = await this.vetOverride(
           override,
@@ -454,56 +567,11 @@ export class OrderItemsService {
         },
       });
 
-      // An order with NO declared total yet takes its COD from the configured
-      // selling price × qty the moment its first primary line lands.
-      //   • Drop-shipping (pool 0): configured primary price, else the country
-      //     auto price.
-      //   • Services (a merchant's pool): that merchant's own `sell_price` for
-      //     the SKU — the "Price" he typed in the Pricing dialog.
-      // Decided HERE, not by the page, so a price set in Pricing is never left
-      // as 0 because of which screen or permission the add came from. A total
-      // already declared is never touched.
+      // The order's COD follows its primary line — see `repricePrimary`, the ONE
+      // place a primary total is decided (add, quantity change and remove all
+      // call it).
       if (input.kind === 'primary') {
-        const current = await tx.order.findUniqueOrThrow({
-          where: { id: order.id },
-          select: { primaryTotal: true },
-        });
-        const primaries = await tx.orderItem.findMany({
-          where: { orderId: order.id, kind: 'primary' },
-          select: { qty: true },
-        });
-        if (current.primaryTotal.isZero() && primaries.length === 1) {
-          let perPiece: Prisma.Decimal | null = null;
-          if (order.merchantKey === 0n) {
-            const priced = await this.sellPrices.resolvePrimary(
-              sku.id,
-              traderPrice,
-              sku.countryId,
-            );
-            if (priced.offered) perPiece = priced.suggested;
-          } else {
-            const own = await tx.productSellPrice.findFirst({
-              where: {
-                merchantKey: order.merchantKey,
-                skuId: sku.id,
-                active: true,
-                deletedAt: null,
-              },
-              select: { sellPrice: true },
-            });
-            perPiece = own?.sellPrice ?? null;
-          }
-          if (perPiece !== null) {
-            await tx.order.update({
-              where: { id: order.id },
-              data: {
-                primaryTotal: perPiece
-                  .mul(primaries[0].qty)
-                  .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
-              },
-            });
-          }
-        }
+        await this.repricePrimary(tx, order);
       }
 
       await this.recompute(tx, order.id);
@@ -537,7 +605,11 @@ export class OrderItemsService {
   /** Change a line's quantity or price. Same editor gate. */
   async updateItem(
     itemId: bigint,
-    patch: { qty?: number | null; unitPrice?: string | null },
+    patch: {
+      qty?: number | null;
+      unitPrice?: string | null;
+      canEditPrice?: boolean;
+    },
     actorId: bigint,
   ) {
     const actorLabel = await this.actorLabels.labelFor(actorId);
@@ -598,6 +670,11 @@ export class OrderItemsService {
         if (item.kind === 'free_gift') {
           throw AppException.validation('A free gift is free');
         }
+        if (!patch.canEditPrice) {
+          throw AppException.forbidden(
+            'You are not allowed to change the up-sell / cross-sell price',
+          );
+        }
         // Same gate as `addItem` — a Services line stays the merchant's number,
         // and a drop-shipping one may not go under the floor. Editing an
         // existing line is the same act as creating one at that price, and two
@@ -620,46 +697,10 @@ export class OrderItemsService {
             : new Prisma.Decimal(0),
         },
       });
-      // Changing the PRIMARY quantity re-prices the order total from the
-      // configured Pricing — any order type, drop-shipping or Services:
-      //   qty 1        → the selling price                  (up-sell not needed)
-      //   qty N > 1    → selling price + (N − 1) × up-sell price
-      // so with 60 / 55: 1 → 60, 2 → 115, 3 → 170, and back down again. With
-      // only a selling price (no up-sell price) and N > 1 the declared total is
-      // left alone — the page just shows total ÷ qty. Nothing is touched when
-      // the order has several primary lines or separate up-sell lines (that
-      // would double-count the extra units), or when no selling price is set.
+      // Changing the PRIMARY quantity re-prices the order total — same function
+      // as adding or removing a line.
       if (item.kind === 'primary' && qty !== item.qty) {
-        const [primaryLines, upSellLines] = await Promise.all([
-          tx.orderItem.count({ where: { orderId: item.orderId, kind: 'primary' } }),
-          tx.orderItem.count({ where: { orderId: item.orderId, kind: 'up_sell' } }),
-        ]);
-        if (primaryLines === 1 && upSellLines === 0) {
-          const cfg = await tx.productSellPrice.findFirst({
-            where: {
-              merchantKey: order.merchantKey,
-              skuId: item.skuId,
-              active: true,
-              deletedAt: null,
-            },
-            select: { sellPrice: true, upSellPrice: true },
-          });
-          let total: Prisma.Decimal | null = null;
-          if (cfg?.sellPrice) {
-            if (qty === 1) total = cfg.sellPrice;
-            else if (cfg.upSellPrice) {
-              total = cfg.sellPrice.add(cfg.upSellPrice.mul(qty - 1));
-            }
-          }
-          if (total !== null) {
-            await tx.order.update({
-              where: { id: item.orderId },
-              data: {
-                primaryTotal: total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
-              },
-            });
-          }
-        }
+        await this.repricePrimary(tx, order);
       }
       await this.recompute(tx, item.orderId);
 
@@ -710,6 +751,8 @@ export class OrderItemsService {
         });
       }
       await tx.orderItem.delete({ where: { id: itemId } });
+      // The total belonged to the line that just left: re-price (or zero it).
+      if (item.kind === 'primary') await this.repricePrimary(tx, order);
       await this.recompute(tx, item.orderId);
 
       this.activity.record({

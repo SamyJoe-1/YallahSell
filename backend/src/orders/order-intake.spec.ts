@@ -27,12 +27,13 @@ describe('orderShape', () => {
       merchantKey: 0n, // ck_orders_merchant_key
       stockManaged: true, // ck_orders_dropship
       financeManaged: true,
+      deductCost: true,
     });
   });
 
   it('drop_shipping REFUSES a fee profile (ck_orders_dropship)', () => {
     expect(() =>
-      orderShape('drop_shipping', MERCHANT, { inventory: true, payment: true }),
+      orderShape('drop_shipping', MERCHANT, { inventory: true, payment: true, deductCost: true }),
     ).toThrow(IntakeError);
   });
 
@@ -43,6 +44,7 @@ describe('orderShape', () => {
     const s = orderShape('call_center', MERCHANT, {
       inventory: true,
       payment: true,
+      deductCost: true,
     });
     expect(s.stockManaged).toBe(false);
     expect(s.financeManaged).toBe(false);
@@ -54,6 +56,7 @@ describe('orderShape', () => {
     const s = orderShape('logistic', MERCHANT, {
       inventory: true,
       payment: false,
+      deductCost: true,
     });
     // 032. It used to be born straight into `wfd` — the status its stock leaves
     // in — which meant a logistic order could never be refused for being out of
@@ -69,6 +72,7 @@ describe('orderShape', () => {
     const s = orderShape('full_operation', MERCHANT, {
       inventory: false,
       payment: true,
+      deductCost: true,
     });
     expect(s.status).toBe('pending');
     // Only a `logistic` order gets a dispatch stage — every other type reaches
@@ -90,7 +94,7 @@ describe('orderShape', () => {
     // would be a caller-supplied licence to sell another merchant's goods.
     expect(orderShape('drop_shipping', 999n, null).merchantKey).toBe(0n);
     expect(
-      orderShape('full_operation', 999n, { inventory: true, payment: true })
+      orderShape('full_operation', 999n, { inventory: true, payment: true, deductCost: true })
         .merchantKey,
     ).toBe(999n);
   });
@@ -109,5 +113,13 @@ describe('needsFeeProfile / saleTypeFor', () => {
     expect(needsFeeProfile('call_center')).toBe(true);
     expect(needsFeeProfile('logistic')).toBe(true);
     expect(needsFeeProfile('full_operation')).toBe(true);
+  });
+
+  it('117: deduct-cost follows the profile only while Payment is ON', () => {
+    const on = orderShape('logistic', 7n, { inventory: true, payment: true, deductCost: false });
+    expect(on.deductCost).toBe(false);
+    const off = orderShape('logistic', 7n, { inventory: true, payment: false, deductCost: false });
+    expect(off.deductCost).toBe(true);
+    expect(orderShape('drop_shipping', 7n, null).deductCost).toBe(true);
   });
 });

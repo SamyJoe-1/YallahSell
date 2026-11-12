@@ -710,7 +710,8 @@ export class OrderImportService {
 
     /* ── Pass D: write ─────────────────────────────────────────────────── */
 
-    const written = await this.writeStaged(staged, ctx, scope);
+    const cold = await this.creates.coldAssignment(ctx.merchantId, actorId);
+    const written = await this.writeStaged(staged, ctx, scope, cold);
 
     // Every imported order lands in `pending`. One bump per chunk (not per row)
     // orphans the status-strip counts so the cards pick up the arrivals within
@@ -775,6 +776,7 @@ export class OrderImportService {
     staged: StagedOrder[],
     ctx: IntakeContext,
     scope: ImportScope,
+    cold: Awaited<ReturnType<OrderCreateService['coldAssignment']>>,
   ): Promise<Map<string, { id: string }>> {
     return this.db.$transaction(
       async (tx) => {
@@ -849,6 +851,7 @@ export class OrderImportService {
 
         await tx.order.createMany({
           data: staged.map((s) => ({
+            ...cold,
             reference: s.externalRef,
             type: scope.type,
             status: ctx.shape.status,
@@ -862,6 +865,7 @@ export class OrderImportService {
             ...dropColumns(ctx.dropProfile),
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,
+            deductCost: ctx.shape.deductCost,
             clientId: clientByPhone.get(s.phone.e164) ?? null,
             clientName: s.name,
             clientPhone: s.phone.national,
@@ -884,10 +888,13 @@ export class OrderImportService {
             primaryTotal: s.cod,
             finalTotal: s.cod,
             grandTotal: s.cod,
-            primaryCostTotal: s.lines.reduce(
-              (acc, l) => acc.add(l.unitCost.mul(l.qty)),
-              new Prisma.Decimal(0),
-            ),
+            // 117 — stored as 0 when the profile does not deduct product cost.
+            primaryCostTotal: ctx.shape.deductCost
+              ? s.lines.reduce(
+                  (acc, l) => acc.add(l.unitCost.mul(l.qty)),
+                  new Prisma.Decimal(0),
+                )
+              : new Prisma.Decimal(0),
           })),
         });
 

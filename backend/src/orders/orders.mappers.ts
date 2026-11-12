@@ -118,6 +118,7 @@ export class OrdersMapper {
     priceEditable?: boolean;
     upsellPrice?: string | null;
     primaryMinPrice?: string | null;
+    primaryPickerPrice?: string | null;
     lineTotal: { toFixed(n: number): string };
     sku?: {
       skuList: { code: string };
@@ -169,7 +170,8 @@ export class OrdersMapper {
       // it ONLY on the sole primary line — the one place a per-piece number is
       // meaningful — and nulls it everywhere else.
       primaryMinPrice: i.primaryMinPrice ?? null,
-    };
+      primaryPickerPrice: i.primaryPickerPrice ?? null,
+    } as OrderItemModel;
   }
 
   /**
@@ -183,7 +185,9 @@ export class OrdersMapper {
     items: OrderItemModel[],
     primaryTotal: Prisma.Decimal,
   ): OrderItemModel[] {
-    const primaries = items.filter((it) => it.kind === 'primary');
+    const primaries = items.filter((it) => it.kind === 'primary') as Array<
+      OrderItemModel & { primaryPickerPrice?: string | null }
+    >;
     const only = primaries.length === 1 ? primaries[0] : null;
     // `primaryMinPrice` rides in from `itemOfferability` on every primary line,
     // but a per-piece figure only means something when there is exactly one —
@@ -191,6 +195,25 @@ export class OrdersMapper {
     // appear together or not at all.
     for (const it of items) {
       if (it !== only) it.primaryMinPrice = null;
+    }
+    // SEVERAL primary lines: each shows its own picker price, but ONLY when
+    // those prices add up to the declared COD exactly — otherwise the operator
+    // typed a different total and any per-line number would be a lie.
+    if (!only && primaries.length > 1) {
+      const sum = primaries.reduce(
+        (n, it) =>
+          it.primaryPickerPrice == null
+            ? null
+            : n === null
+              ? null
+              : n.add(new Prisma.Decimal(it.primaryPickerPrice).mul(it.qty)),
+        new Prisma.Decimal(0) as Prisma.Decimal | null,
+      );
+      if (sum !== null && sum.equals(primaryTotal)) {
+        for (const it of primaries) {
+          it.primaryUnitPrice = new Prisma.Decimal(it.primaryPickerPrice as string).toFixed(1);
+        }
+      }
     }
     if (only && only.qty > 0) {
       only.primaryUnitPrice = primaryTotal

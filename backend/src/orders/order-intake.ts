@@ -51,6 +51,8 @@ export interface ProfileFlags {
   inventory: boolean;
   /** `profile_fees.payment` — do WE hold the money for it? */
   payment: boolean;
+  /** `profile_fees.deduct_cost` (117) — meaningful only while `payment` is on. */
+  deductCost: boolean;
 }
 
 export interface OrderShape {
@@ -60,6 +62,8 @@ export interface OrderShape {
   merchantKey: bigint;
   stockManaged: boolean;
   financeManaged: boolean;
+  /** 117 — frozen copy of the profile's switch; always true unless Payment is on. */
+  deductCost: boolean;
 }
 
 export class IntakeError extends Error {}
@@ -104,14 +108,14 @@ export function orderShape(
           'A drop-shipping order is billed by us and cannot carry a fee profile',
         );
       }
-      return { ...base, stockManaged: true, financeManaged: true };
+      return { ...base, stockManaged: true, financeManaged: true, deductCost: true };
 
     case 'call_center':
       // Handles no goods and no money, whatever the profile happens to say.
       // ck_orders_callcenter enforces it; the profile is still REQUIRED,
       // because it is what prices the calls.
       if (!profile) throw new IntakeError('Pick a fee profile for this order');
-      return { ...base, stockManaged: false, financeManaged: false };
+      return { ...base, stockManaged: false, financeManaged: false, deductCost: true };
 
     case 'logistic':
     case 'full_operation':
@@ -123,6 +127,8 @@ export function orderShape(
         ...base,
         stockManaged: profile.inventory,
         financeManaged: profile.payment,
+        // Only a Payment-ON contract has a profit to deduct from.
+        deductCost: profile.payment ? profile.deductCost : true,
       };
   }
 }

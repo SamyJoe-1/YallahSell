@@ -30,6 +30,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsIn,
   IsOptional,
   IsString,
   Min,
@@ -75,6 +76,12 @@ export class PricingSkuRow {
    * rows for one combination carry their own value.
    */
   @Field() isFreeGift!: boolean;
+
+  /**
+   * 116: 'selective' (hand-picked list, default) | 'opened' (every priced
+   * same-country SKU of the same pool is offered beside this one).
+   */
+  @Field() crossSellMode!: string;
 
   /**
    * How many SKUs THIS SKU is currently cross-sold with (036). Cross-sell is a
@@ -158,6 +165,8 @@ export class PricingRowInput {
    * a plain boolean, not one of the "nothing means clear" money strings.
    */
   @Field() @IsBoolean() isFreeGift!: boolean;
+  /** 116: 'selective' | 'opened'. Validated again in the service. */
+  @Field() @IsIn(['selective', 'opened']) crossSellMode!: string;
 }
 
 @InputType()

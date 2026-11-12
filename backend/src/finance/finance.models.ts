@@ -88,6 +88,8 @@ export class ProfileFeeModel {
   @Field() currencyCode!: string;
   @Field(() => ProfileOperation) operation!: ProfileOperation;
   @Field() payment!: boolean;
+  /** 117. Payment ON only: deduct product cost from the COD profit. */
+  @Field() deductCost!: boolean;
   @Field() inventory!: boolean;
   @Field() public!: boolean;
   /** 098. Phase switches (true/true on everything but private drop-shipping). */
@@ -139,6 +141,8 @@ export class SaveProfileFeeInput {
    */
   @Field({ nullable: true }) @IsOptional() @IsBoolean() payment?: boolean;
   @Field({ nullable: true }) @IsOptional() @IsBoolean() inventory?: boolean;
+  /** 117. Ignored (stored true) unless `payment` is on. Default true. */
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() deductCost?: boolean;
 
   @Field({ nullable: true }) @IsOptional() @IsBoolean() public?: boolean;
 
