@@ -33,7 +33,7 @@ class PageQuery {
   @IsOptional() @IsIn(['marketplace', 'own'])
   source?: 'marketplace' | 'own';
 
-  @ApiPropertyOptional({ description: 'ISO-3166 alpha-2 country code, e.g. `EG`. Filters products and their SKUs.', example: 'EG' })
+  @ApiPropertyOptional({ description: 'ISO-3166 alpha-2 country code, e.g. `SA`. Filters products and their SKUs.', example: 'SA' })
   @IsOptional() @IsString() @Matches(/^[A-Za-z]{2}$/)
   country?: string;
 
@@ -74,7 +74,7 @@ export class ProductsController {
     description:
       'Products with their SKUs, 20 per page, most recently stock-updated first. Default `source=marketplace`: ' +
       'drop-shipping products with **virtual** stock (keys need catalogue access). `source=own`: your own products. ' +
-      'Optional `country` (e.g. `EG`) and `search` (title or SKU prefix) filters.',
+      'Optional `country` (e.g. `SA`) and `search` (title or SKU prefix) filters.',
   })
   @ApiResponse({ status: 200, description: '`{ data: Product[], meta: { page, perPage, total, totalPages } }`' })
   @ApiResponse({ status: 401, description: 'Missing, malformed or unknown API key.' })

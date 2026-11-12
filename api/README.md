@@ -7,7 +7,9 @@ Public, read-only REST API for merchants. Header `x-api-key`. Swagger UI at `/do
 | `GET /v1/orders` | Own orders, 20/page, latest update first; dashboard filters |
 | `GET /v1/orders/find?orderId=` or `?reference=` | Exact lookup, full detail (client, items, calls, status history) |
 | `GET /v1/products/lookup?sku=&source=marketplace\|own` | Product by SKU (marketplace shows **virtual** stock) |
-| `GET /v1/products?source=marketplace\|own&country=EG&search=&page=` | Catalogue; `source` defaults to `marketplace` (needs catalogue access), `own` = your products |
+| `POST /v1/orders/bulk/import` | Import up to 15 orders (same rules/feedback as the dashboard Import Orders page) + downloadable report. Needs the key's **bulk orders** toggle |
+| `POST /v1/orders/bulk/find` | Find up to 50 orders by `reference` or `order_id`. Needs the key's **bulk orders** toggle |
+| `GET /v1/products?source=marketplace\|own&country=SA&search=&page=` | Catalogue; `source` defaults to `marketplace` (needs catalogue access), `own` = your products |
 
 This service has **no database**. It authenticates, rate-limits, validates, then calls the
 backend's private bridge (`/internal/api-access/*`), which reuses the dashboard's own order/catalog

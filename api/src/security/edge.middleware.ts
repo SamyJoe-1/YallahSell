@@ -6,6 +6,7 @@ import { ApiError, Errors } from './errors';
 import { RedisUnavailableError } from './redis.service';
 
 const MAX_URL = 2_048;
+const BULK_POST_PATHS: ReadonlySet<string> = new Set(['/v1/orders/bulk/import', '/v1/orders/bulk/find']);
 
 export const reqIp = (req: Request): string =>
   (req as Request & { clientIp?: string }).clientIp ?? 'unknown';
@@ -47,7 +48,11 @@ export function edgeMiddleware(abuse: AbuseService, trustCloudflare: boolean) {
         res.status(204).end();
         return;
       }
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
+      // The ONLY two writes this API has. Everything else stays read-only, and the
+      // body is not touched here — JsonBodyInterceptor reads it after the key,
+      // the permission and the quota have all passed.
+      const bulkPost = req.method === 'POST' && BULK_POST_PATHS.has(req.path);
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !bulkPost) {
         await abuse.fail(ip);
         throw Errors.method();
       }

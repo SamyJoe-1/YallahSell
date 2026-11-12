@@ -85,6 +85,12 @@ export class ApiAccessResolver {
   }
 
   @Mutation(() => Boolean)
+  async apiAccessSetBulkOrders(@Args() a: ApiAccessEnabledArgs): Promise<boolean> {
+    await this.svc.setBulkOrders(BigInt(a.id), a.enabled);
+    return true;
+  }
+
+  @Mutation(() => Boolean)
   async apiAccessSetLimit(@Args() a: ApiAccessLimitArgs): Promise<boolean> {
     await this.svc.setLimit(BigInt(a.id), a.limit);
     return true;

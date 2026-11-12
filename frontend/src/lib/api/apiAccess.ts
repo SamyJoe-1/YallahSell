@@ -10,6 +10,7 @@ export interface ApiKeyRow {
   keyLast4: string;
   enabled: boolean;
   canMarketplace: boolean;
+  canBulkOrders: boolean;
   hourlyLimit: number;
   usedThisHour: number;
   blocked: boolean;
@@ -31,7 +32,7 @@ export interface ApiLogRow {
 const A = { auth: true } as const;
 const PAGE_INFO = `pageInfo { page perPage total totalPages from to clamped }`;
 const KEY =
-  "id merchantId merchantName keyLast4 enabled canMarketplace hourlyLimit usedThisHour blocked lastUsedAt createdAt rotatedAt";
+  "id merchantId merchantName keyLast4 enabled canMarketplace canBulkOrders hourlyLimit usedThisHour blocked lastUsedAt createdAt rotatedAt";
 
 const tri = (v: string | null): boolean | undefined =>
   v === "true" ? true : v === "false" ? false : undefined;
@@ -102,6 +103,7 @@ const flag = (m: string) => async (id: string, enabled: boolean): Promise<void> 
 };
 export const setApiKeyEnabled = flag("apiAccessSetEnabled");
 export const setApiKeyMarketplace = flag("apiAccessSetMarketplace");
+export const setApiKeyBulkOrders = flag("apiAccessSetBulkOrders");
 
 export async function setApiKeyLimit(id: string, limit: number): Promise<void> {
   await gql(`mutation($id: ID!, $limit: Int!) { apiAccessSetLimit(id: $id, limit: $limit) }`, { id, limit }, A);

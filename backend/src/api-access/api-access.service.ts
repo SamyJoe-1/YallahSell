@@ -40,6 +40,7 @@ export interface KeyRow {
   keyLast4: string;
   enabled: boolean;
   canMarketplace: boolean;
+  canBulkOrders: boolean;
   hourlyLimit: number;
   usedThisHour: number;
   blocked: boolean;
@@ -53,6 +54,7 @@ export interface VerifiedKey {
   merchantId: string;
   enabled: boolean;
   canMarketplace: boolean;
+  canBulkOrders: boolean;
   hourlyLimit: number;
 }
 
@@ -84,6 +86,7 @@ interface RawKey {
   key_last4: string;
   enabled: number;
   can_marketplace: number;
+  can_bulk_orders: number;
   hourly_limit: number;
   last_used_at: Date | null;
   created_at: Date;
@@ -169,7 +172,7 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
 
     const rows = await this.db.$queryRaw<RawKey[]>`
       SELECT k.id, k.merchant_id, u.first_name, u.last_name, u.username, k.key_last4,
-             k.enabled, k.can_marketplace, k.hourly_limit, k.last_used_at,
+             k.enabled, k.can_marketplace, k.can_bulk_orders, k.hourly_limit, k.last_used_at,
              k.created_at, k.rotated_at
         FROM api_access_keys k JOIN users u ON u.id = k.merchant_id
        WHERE ${w}
@@ -190,6 +193,7 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
           keyLast4: r.key_last4,
           enabled: Number(r.enabled) === 1,
           canMarketplace: Number(r.can_marketplace) === 1,
+          canBulkOrders: Number(r.can_bulk_orders) === 1,
           hourlyLimit: Number(r.hourly_limit),
           usedThisHour: Number(vals[i * 2] ?? 0) || 0,
           blocked: vals[i * 2 + 1] != null,
@@ -255,6 +259,13 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
   async setMarketplace(id: bigint, allowed: boolean): Promise<void> {
     await this.mustUpdate(
       await this.db.$executeRaw`UPDATE api_access_keys SET can_marketplace = ${allowed ? 1 : 0} WHERE id = ${id} AND deleted_at IS NULL`,
+      id,
+    );
+  }
+
+  async setBulkOrders(id: bigint, allowed: boolean): Promise<void> {
+    await this.mustUpdate(
+      await this.db.$executeRaw`UPDATE api_access_keys SET can_bulk_orders = ${allowed ? 1 : 0} WHERE id = ${id} AND deleted_at IS NULL`,
       id,
     );
   }
@@ -330,9 +341,16 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
   async verify(hash: string): Promise<VerifiedKey | null> {
     if (!/^[0-9a-f]{64}$/.test(hash)) return null;
     const [r] = await this.db.$queryRaw<
-      Array<{ id: bigint; merchant_id: bigint; enabled: number; can_marketplace: number; hourly_limit: number }>
+      Array<{
+        id: bigint;
+        merchant_id: bigint;
+        enabled: number;
+        can_marketplace: number;
+        can_bulk_orders: number;
+        hourly_limit: number;
+      }>
     >`
-      SELECT id, merchant_id, enabled, can_marketplace, hourly_limit
+      SELECT id, merchant_id, enabled, can_marketplace, can_bulk_orders, hourly_limit
         FROM api_access_keys WHERE key_hash = ${hash} AND deleted_at IS NULL LIMIT 1`;
     if (!r) return null;
     return {
@@ -340,6 +358,7 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
       merchantId: r.merchant_id.toString(),
       enabled: Number(r.enabled) === 1,
       canMarketplace: Number(r.can_marketplace) === 1,
+      canBulkOrders: Number(r.can_bulk_orders) === 1,
       hourlyLimit: Number(r.hourly_limit),
     };
   }

@@ -22,13 +22,14 @@ export const NEEDS = 'api:needs';
 /** No key required (health). */
 export const Public = () => SetMetadata(PUBLIC, true);
 /** Key must additionally hold this permission. */
-export const Needs = (perm: 'marketplace') => SetMetadata(NEEDS, perm);
+export const Needs = (perm: 'marketplace' | 'bulk_orders') => SetMetadata(NEEDS, perm);
 
 export interface VerifiedKey {
   keyId: string;
   merchantId: string;
   enabled: boolean;
   canMarketplace: boolean;
+  canBulkOrders: boolean;
   hourlyLimit: number;
 }
 
@@ -86,6 +87,9 @@ export class ApiKeyGuard implements CanActivate {
 
       const needs = this.reflector.getAllAndOverride<string>(NEEDS, [ctx.getHandler(), ctx.getClass()]);
       if (needs === 'marketplace' && !key.canMarketplace) throw Errors.forbidden();
+      // `=== true`, not truthiness: a key cached (15 s) by a gateway that predates
+      // this flag has no field at all, and "missing" must mean "off".
+      if (needs === 'bulk_orders' && key.canBulkOrders !== true) throw Errors.forbidden();
 
       const quota = await this.abuse.countKey(key.keyId, key.hourlyLimit);
       if (quota !== 'ok') throw Errors.tryLater();

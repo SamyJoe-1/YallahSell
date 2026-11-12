@@ -738,6 +738,11 @@ type AgentPerfTrendBucketModel {
 
 type ApiAccessKey {
   blocked: Boolean!
+
+  """
+  Allowed to call the bulk order endpoints (orders/bulk/import, orders/bulk/find).
+  """
+  canBulkOrders: Boolean!
   canMarketplace: Boolean!
   createdAt: String!
   enabled: Boolean!
@@ -3113,6 +3118,7 @@ type Mutation {
   Replace the secret. The old key stops working. Plaintext returned ONCE.
   """
   apiAccessRegenerate(id: ID!): ApiAccessSecret!
+  apiAccessSetBulkOrders(enabled: Boolean!, id: ID!): Boolean!
   apiAccessSetEnabled(enabled: Boolean!, id: ID!): Boolean!
   apiAccessSetLimit(id: ID!, limit: Int!): Boolean!
   apiAccessSetMarketplace(enabled: Boolean!, id: ID!): Boolean!

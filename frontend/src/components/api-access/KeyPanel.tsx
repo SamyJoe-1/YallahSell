@@ -14,6 +14,7 @@ import {
   deleteApiKey,
   generateApiKey,
   regenerateApiKey,
+  setApiKeyBulkOrders,
   setApiKeyEnabled,
   setApiKeyMarketplace,
   unblockApiKey,
@@ -94,6 +95,7 @@ export function KeyPanel({
         <Field k="Key" v={<span dir="ltr">ysk_••••{apiKey.keyLast4}</span>} />
         <Field k="Calls this hour" v={`${apiKey.usedThisHour} / ${apiKey.hourlyLimit}`} />
         <Field k="Catalogue API" v={apiKey.canMarketplace ? "allowed" : "off"} />
+        <Field k="Bulk orders API" v={apiKey.canBulkOrders ? "allowed" : "off"} />
         <Field k="Last used" v={apiKey.lastUsedAt ? apiKey.lastUsedAt.slice(0, 16).replace("T", " ") : "never"} />
         <Field k="Created" v={apiKey.createdAt.slice(0, 10)} />
         <Field k="Rotated" v={apiKey.rotatedAt ? apiKey.rotatedAt.slice(0, 10) : "—"} />
@@ -114,6 +116,13 @@ export function KeyPanel({
           onClick={() => void run(() => setApiKeyMarketplace(apiKey.id, !apiKey.canMarketplace), "Catalogue access updated")}
         >
           {apiKey.canMarketplace ? "Turn catalogue API off" : "Allow catalogue API"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void run(() => setApiKeyBulkOrders(apiKey.id, !apiKey.canBulkOrders), "Bulk orders access updated")}
+        >
+          {apiKey.canBulkOrders ? "Turn bulk orders API off" : "Allow bulk orders API"}
         </Button>
         <Button size="sm" variant="outline" onClick={() => limit.show(apiKey)}>
           Set call limit

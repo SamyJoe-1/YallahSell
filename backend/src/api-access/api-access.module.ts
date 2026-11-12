@@ -3,6 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { CacheModule } from '../cache/cache.module';
 import { OrdersModule } from '../orders/orders.module';
+import { ApiAccessBulkOrdersService } from './api-access.bulk-orders.service';
 import { ApiAccessDataService } from './api-access.data.service';
 import { ApiAccessInternalController, InternalSecretGuard } from './api-access.internal.controller';
 import { ApiAccessResolver } from './api-access.resolver';
@@ -17,6 +18,12 @@ import { ApiAccessService } from './api-access.service';
 @Module({
   imports: [AuthModule, AuthzModule, CacheModule, OrdersModule],
   controllers: [ApiAccessInternalController],
-  providers: [ApiAccessService, ApiAccessDataService, ApiAccessResolver, InternalSecretGuard],
+  providers: [
+    ApiAccessService,
+    ApiAccessDataService,
+    ApiAccessBulkOrdersService,
+    ApiAccessResolver,
+    InternalSecretGuard,
+  ],
 })
 export class ApiAccessModule {}

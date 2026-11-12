@@ -13,6 +13,8 @@ export class ApiAccessKeyModel {
   @Field() enabled!: boolean;
   /** Allowed to call the marketplace catalogue endpoint (API 4). */
   @Field() canMarketplace!: boolean;
+  /** Allowed to call the bulk order endpoints (orders/bulk/import, orders/bulk/find). */
+  @Field() canBulkOrders!: boolean;
   @Field(() => Int) hourlyLimit!: number;
   @Field(() => Int) usedThisHour!: number;
   /** Auto-blocked for hammering past the limit; "Unblock" clears it. */

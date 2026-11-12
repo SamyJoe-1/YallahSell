@@ -140,6 +140,9 @@ import { DispatchGateRegistry } from './dispatch-gate';
     DispatchGateRegistry,
     // Reused by Products ▸ Bulk actions for its sheet upload.
     OrderSheetService,
+    // Reused, unchanged, by API Access ▸ POST /v1/orders/bulk/import — same
+    // validation, skip reasons and write path as the Import Orders page.
+    OrderImportService,
   ],
 })
 export class OrdersModule {}

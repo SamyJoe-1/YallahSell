@@ -42,10 +42,10 @@ describe('ApiAccessDataService.marketplace filters', () => {
 
   it('country is upper-cased and bound as a parameter', async () => {
     const { svc, calls } = build();
-    await svc.marketplace(1n, { source: 'marketplace', country: 'eg', page: 1 });
+    await svc.marketplace(1n, { source: 'marketplace', country: 'sa', page: 1 });
     const { sql, values } = render(calls[0]);
     expect(sql).toContain('c.code = ?');
-    expect(values).toContain('EG');
+    expect(values).toContain('SA');
   });
 
   it('search is lower-cased, LIKE-escaped and bound, never inlined', async () => {
@@ -59,10 +59,10 @@ describe('ApiAccessDataService.marketplace filters', () => {
 
   it('cache key separates source, merchant, country, search and page', async () => {
     const { svc, cache } = build();
-    await svc.marketplace(7n, { source: 'own', country: 'eg', search: 'Shoe', page: 2 });
+    await svc.marketplace(7n, { source: 'own', country: 'sa', search: 'Shoe', page: 2 });
     await svc.marketplace(7n, { source: 'marketplace', page: 2 });
     const keys = cache.getOrLoad.mock.calls.map((c) => c[0]);
-    expect(keys[0]).toBe('apiacc:mkt:own:7:EG:shoe:2');
+    expect(keys[0]).toBe('apiacc:mkt:own:7:SA:shoe:2');
     expect(keys[1]).toBe('apiacc:mkt:mp:*::2');
   });
 

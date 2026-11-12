@@ -27,6 +27,7 @@ import type { Request } from 'express';
 import { safeEqual } from './api-access.keys';
 import { ApiAccessService } from './api-access.service';
 import { ApiAccessDataService, type OrderListQuery } from './api-access.data.service';
+import { ApiAccessBulkOrdersService } from './api-access.bulk-orders.service';
 
 @Injectable()
 export class InternalSecretGuard implements CanActivate {
@@ -53,6 +54,7 @@ export class ApiAccessInternalController {
   constructor(
     private readonly keys: ApiAccessService,
     private readonly data: ApiAccessDataService,
+    private readonly bulk: ApiAccessBulkOrdersService,
   ) {}
 
   @Post('verify')
@@ -97,6 +99,20 @@ export class ApiAccessInternalController {
     }
     const source = b.source === 'own' ? 'own' : 'marketplace';
     return this.data.productBySku(id(b.merchantId), b.sku, source);
+  }
+
+  @Post('orders/bulk/import')
+  @HttpCode(200)
+  bulkImport(@Body() b: unknown) {
+    if (!isObj(b) || !isObj(b.payload)) throw new BadRequestException();
+    return this.bulk.importOrders(id(b.merchantId), b.payload);
+  }
+
+  @Post('orders/bulk/find')
+  @HttpCode(200)
+  bulkFind(@Body() b: unknown) {
+    if (!isObj(b) || !isObj(b.payload)) throw new BadRequestException();
+    return this.bulk.findOrders(id(b.merchantId), b.payload);
   }
 
   @Post('products/marketplace')
