@@ -42,6 +42,7 @@ import {
   orderCacheKey,
   orderFinKey,
 } from '../orders/orders.cache';
+import { OrderMoneyRollupService } from '../orders/order-money-rollup.service';
 import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 
@@ -266,6 +267,8 @@ async function main(): Promise<void> {
     for (const ns of [ORDER_LIST_NS, ORDER_COUNTS_NS, WALLET_LIST_NS, INVOICES_LIST_NS, REPORTS_CACHE_NS]) {
       await cache.bumpVersion(ns);
     }
+    // The three money cards above the queue read the rollup table, not orders.
+    await app.get(OrderMoneyRollupService).syncMany(plans.map((p) => p.order.id));
     console.log('\nDone. Caches invalidated.');
   } finally {
     await app.close();
