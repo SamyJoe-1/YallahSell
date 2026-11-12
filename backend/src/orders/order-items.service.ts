@@ -901,6 +901,10 @@ export class OrderItemsService {
           primaryTotal: true,
           grandTotal: true,
           finalTotal: true,
+          liftTotal: true,
+          status: true,
+          feeProfileId: true,
+          financeManaged: true,
         },
       });
       if (!order) throw AppException.notFound('Order not found');
@@ -923,9 +927,26 @@ export class OrderItemsService {
         }
       }
 
+      // Fee-profile order with Payment ON: the merchant is paid COD − fees, and
+      // COD is what the driver collects. Settlement reads primaryTotal, so the
+      // final price must move it too — otherwise the door gets 149 and the
+      // wallet pays on 25. Only while the order is still open (a settled one
+      // would desync its ledger) and only when a price is actually set.
+      const syncPrimary =
+        value !== null &&
+        order.feeProfileId !== null &&
+        order.financeManaged &&
+        !['delivered', 'returned', 'cancelled'].includes(order.status) &&
+        value.greaterThanOrEqualTo(order.liftTotal);
+
       await tx.order.update({
         where: { id: orderId },
-        data: { finalTotal: value },
+        data: {
+          finalTotal: value,
+          ...(syncPrimary && value !== null
+            ? { primaryTotal: value.sub(order.liftTotal), grandTotal: value }
+            : {}),
+        },
       });
 
       this.activity.record({
