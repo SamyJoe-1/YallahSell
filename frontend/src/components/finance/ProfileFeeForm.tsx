@@ -382,19 +382,21 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             maxLength={120}
           />
 
-          <TextField
-            {...form.field("idPrefix")}
-            value={form.values.idPrefix}
-            onChange={(v) => form.setValue("idPrefix", v)}
-            maxLength={5}
-          />
+          <div className="grid grid-cols-2 gap-3">
+            <TextField
+              {...form.field("idPrefix")}
+              value={form.values.idPrefix}
+              onChange={(v) => form.setValue("idPrefix", v)}
+              maxLength={5}
+            />
 
-          <TextField
-            {...form.field("idSuffix")}
-            value={form.values.idSuffix}
-            onChange={(v) => form.setValue("idSuffix", v)}
-            maxLength={5}
-          />
+            <TextField
+              {...form.field("idSuffix")}
+              value={form.values.idSuffix}
+              onChange={(v) => form.setValue("idSuffix", v)}
+              maxLength={5}
+            />
+          </div>
 
           <SearchSelectField
             {...form.field("countryId")}

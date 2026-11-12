@@ -3851,6 +3851,10 @@ type OrderDetail {
   119: the fee profile's ID prefix, shown before the id in the quick-view pop-up. NULL = none.
   """
   idPrefix: String
+
+  """
+  120: the fee profile's ID suffix, shown after the id in the quick-view pop-up. NULL = none.
+  """
   idSuffix: String
   items: [OrderItem!]!
 
@@ -4106,6 +4110,10 @@ type OrderListItem {
   119: the fee profile's ID prefix, shown before the id in the queue table. NULL = none.
   """
   idPrefix: String
+
+  """
+  120: the fee profile's ID suffix, shown after the id in the queue table. NULL = none.
+  """
   idSuffix: String
 
   """The storefront this order came from. NULL for in-house orders."""
