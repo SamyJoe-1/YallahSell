@@ -13,8 +13,10 @@
  *   • the FINAL price is untouched (an order with no override gets its current
  *     payable stored as the final price, so the customer still pays the same);
  *   • lift = final − primary, grand = final.
- *   • delivered orders: wallet reversed and re-settled (same epoch, one
+   • delivered orders: wallet reversed and re-settled (same epoch, one
  *     transaction, row locked); open orders: projection refreshed.
+ *   Returned / cancelled orders get the same line + total fix (no wallet work:
+ *   they pay out nothing).
  *   An order is SKIPPED (and reported) when the first line cannot be priced or
  *   the new primary would exceed the final price.
  *
@@ -104,7 +106,6 @@ async function main(): Promise<void> {
         financeManaged: true,
         feeProfileId: { not: null },
         type: { in: ['logistic', 'full_operation'] },
-        status: { notIn: ['cancelled', 'returned'] },
         items: { some: { kind: 'primary' } },
       },
       select: { ...SELECT, items: { select: { id: true, kind: true } } },
@@ -252,7 +253,9 @@ async function main(): Promise<void> {
 
           const fresh = await tx.order.findFirstOrThrow({ where: { id: o.id }, select: SELECT });
           if (isDelivered) await svc.settleFinance(tx, fresh as ApplyContext, null);
-          else await svc.refreshProjection(tx, fresh as ApplyContext);
+          else if (o.status !== 'returned' && o.status !== 'cancelled') {
+            await svc.refreshProjection(tx, fresh as ApplyContext);
+          } // returned / cancelled: nothing is paid out, so no wallet work
           console.log(`fixed #${o.id}: primary ${p.newPrimary}, lift ${p.final.sub(p.newPrimary)}, final ${p.final}`);
         },
         { timeout: 30_000 },
