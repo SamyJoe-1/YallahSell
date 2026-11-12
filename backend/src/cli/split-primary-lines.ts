@@ -100,6 +100,7 @@ async function main(): Promise<void> {
   const prices = app.get(SellPriceService);
 
   try {
+    console.log('split-primary v3 (returned/cancelled included, rollup sync, diagnostics)');
     const orders = await db.order.findMany({
       where: {
         merchantId,
@@ -113,6 +114,39 @@ async function main(): Promise<void> {
       orderBy: { id: 'asc' },
     });
     const multi = orders.filter((o) => o.items.filter((l) => l.kind === 'primary').length > 1);
+
+    // Diagnostic: EVERY order of this merchant with >1 primary line, matched or
+    // not, so a "0 found" is never a mystery.
+    const everyMulti = await db.orderItem.groupBy({
+      by: ['orderId'],
+      where: { kind: 'primary', order: { merchantId } },
+      _count: { _all: true },
+      having: { orderId: { _count: { gt: 1 } } },
+    });
+    const matched = new Set(multi.map((o) => o.id.toString()));
+    const unmatched = everyMulti.filter((g) => !matched.has(g.orderId.toString()));
+    if (unmatched.length) {
+      const rows = await db.order.findMany({
+        where: { id: { in: unmatched.map((g) => g.orderId) } },
+        select: {
+          id: true,
+          status: true,
+          type: true,
+          financeManaged: true,
+          feeProfileId: true,
+          deletedAt: true,
+        },
+      });
+      console.log(`Multi-primary orders NOT in scope (${rows.length}):`);
+      for (const r of rows) {
+        const why: string[] = [];
+        if (r.deletedAt) why.push('deleted');
+        if (!r.financeManaged) why.push('finance_managed=0');
+        if (r.feeProfileId === null) why.push('no fee profile');
+        if (r.type !== 'logistic' && r.type !== 'full_operation') why.push(`type ${r.type}`);
+        console.log(`  #${r.id} ${r.status} → ${why.join(', ') || 'unknown'}`);
+      }
+    }
 
     const plans: Plan[] = [];
     const skipped: string[] = [];
@@ -269,6 +303,21 @@ async function main(): Promise<void> {
     }
     // The three money cards above the queue read the rollup table, not orders.
     await app.get(OrderMoneyRollupService).syncMany(plans.map((p) => p.order.id));
+    // Verify: re-read what was written.
+    for (const p of plans) {
+      const v = await db.order.findFirstOrThrow({
+        where: { id: p.order.id },
+        select: { id: true, primaryTotal: true, liftTotal: true, finalTotal: true, grandTotal: true },
+      });
+      const prim = await db.orderItem.count({ where: { orderId: v.id, kind: 'primary' } });
+      const ok =
+        prim === 1 &&
+        v.primaryTotal.add(v.liftTotal).equals(v.finalTotal ?? v.grandTotal) &&
+        v.grandTotal.equals(p.final);
+      console.log(
+        `VERIFY #${v.id}: ${ok ? 'OK' : 'MISMATCH'} primary ${v.primaryTotal} + lift ${v.liftTotal} = final ${v.finalTotal} (primary lines: ${prim})`,
+      );
+    }
     console.log('\nDone. Caches invalidated.');
   } finally {
     await app.close();
