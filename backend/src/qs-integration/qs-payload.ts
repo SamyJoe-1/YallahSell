@@ -22,6 +22,8 @@ export interface QsOrderInput {
   id: bigint;
   /** 119 — the order's fee-profile ID prefix (sent in front of the id). */
   idPrefix?: string | null;
+  /** 120 — the order's fee-profile ID suffix (sent after the id). */
+  idSuffix?: string | null;
   epoch: number;
   clientName: string;
   clientPhone: string;
@@ -43,14 +45,15 @@ export interface QsOrderInput {
 }
 
 /**
- * What QS sees as Customer Reference: the order id, never epoch-suffixed. 119: with
- * the order's fee-profile ID prefix IN FRONT when it has one ("C8000003"); with no
- * prefix it is the bare id exactly as before.
+ * What QS sees as Customer Reference: the order id, never epoch-suffixed. 119/120: with
+ * the order's fee-profile ID prefix IN FRONT and/or suffix AFTER when they have one
+ * ("C8000003-SA"); with neither it is the bare id exactly as before.
  */
 export const qsWireReference = (
   orderId: bigint,
   idPrefix?: string | null,
-): string => `${idPrefix ?? ''}${orderId}`;
+  idSuffix?: string | null,
+): string => `${idPrefix ?? ''}${orderId}${idSuffix ?? ''}`;
 
 /** Our internal per-epoch key (unique in qs_shipments). NEVER sent to QS. */
 export const qsReference = (orderId: bigint, epoch: number): string =>
@@ -91,7 +94,7 @@ export function buildQsPayload(o: QsOrderInput): BuildResult {
   return {
     ok: true,
     payload: {
-      reference: qsWireReference(o.id, o.idPrefix),
+      reference: qsWireReference(o.id, o.idPrefix, o.idSuffix),
       name: o.clientName.trim(),
       mobile,
       email: o.clientEmail?.trim() || '',

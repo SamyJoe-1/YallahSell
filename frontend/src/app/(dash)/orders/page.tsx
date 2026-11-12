@@ -573,7 +573,7 @@ export default function OrdersPage() {
                 : "flex flex-col items-start gap-0.5"
             }
           >
-            <span className="font-semibold">{`${o.idPrefix ?? ""}${o.id}`}</span>
+            <span className="font-semibold">{`${o.idPrefix ?? ""}${o.id}${o.idSuffix ?? ""}`}</span>
             {o.reference && (
               // Chip — copies ONLY the reference; capped at 8 chars, full value
               // on the tooltip. stopPropagation so it never activates the row.

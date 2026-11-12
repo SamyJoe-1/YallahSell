@@ -3,7 +3,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ORDER_FIN_NS } from '../orders/orders.cache';
-import { normalizePrefix, prefixProblem } from '../orders/order-prefix';
+import { normalizePrefix, prefixProblem, normalizeSuffix, suffixProblem } from '../orders/order-prefix';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import {
@@ -56,7 +56,8 @@ export class FinanceService {
   // v2 (117): rows gained `deductCost`. A document cached under the old key lacks
   // it, and a non-null GraphQL field returning undefined fails the whole list.
   // v3 (119): rows gained `idPrefix`.
-  private static readonly KEY = 'finance:pfees:all:v3';
+  // v4 (120): rows gained `idSuffix`.
+  private static readonly KEY = 'finance:pfees:all:v4';
   /**
    * 30d. Reference tier: fee price lists change monthly at most, every write
    * in this file deletes the key explicitly, and it is a SINGLE key holding
@@ -142,6 +143,7 @@ export class FinanceService {
       payment: r.payment,
       deductCost: r.deductCost,
       idPrefix: r.idPrefix,
+      idSuffix: r.idSuffix,
       inventory: r.inventory,
       public: r.public,
       callCenterOn: r.callCenterOn,
@@ -230,6 +232,13 @@ export class FinanceService {
       if (problem) throw AppException.validation(problem);
     }
 
+    // 120 — same treatment as idPrefix but for the suffix.
+    const idSuffix = normalizeSuffix(input.idSuffix);
+    if (idSuffix !== null) {
+      const problem = suffixProblem(idSuffix);
+      if (problem) throw AppException.validation(problem);
+    }
+
     const details = this.buildDetails(input.lines, allowed);
 
     const country = await this.db.country.findFirst({
@@ -260,6 +269,7 @@ export class FinanceService {
       payment,
       deductCost,
       idPrefix,
+      idSuffix,
       inventory,
       callCenterOn,
       logisticOn,

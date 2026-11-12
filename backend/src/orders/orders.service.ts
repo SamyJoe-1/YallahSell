@@ -43,7 +43,7 @@ import { merchantRef } from '../common/merchant-ref';
 import { intId, searchWhere } from '../common/search-query';
 import { absoluteMediaUrl } from '../common/public-urls';
 import { numericIds, paginate, resolveDateWindow } from '../admin/admin.util';
-import { displayOrderId, splitPrefixedId } from './order-prefix';
+import { displayOrderId, splitDecoratedId } from './order-prefix';
 import { DatePreset, SortDir } from '../admin/admin.args';
 import {
   ORDER_AGENTS_KEY,
@@ -371,10 +371,10 @@ export class OrdersService {
     // resolved to order ids first and OR-ed beside the existing arms — it only
     // ever ADDS matches, and still rides inside the scope/cold AND below.
     const awbOrders = await this.awbOrderIds(f.search);
-    // 119 — "C8000003" style tokens, resolved against the profiles' ID prefixes.
+    // 119/120 — "C8000003" / "8000003-SA" style tokens, resolved against the profiles' ID prefixes/suffixes.
     const extraArms: Prisma.OrderWhereInput[] = [
       ...(awbOrders.length ? [{ id: { in: awbOrders } }] : []),
-      ...(await this.prefixedIdClauses(f.search)),
+      ...(await this.decoratedIdClauses(f.search)),
     ];
     if (extraArms.length) {
       search = Object.keys(search).length
@@ -549,39 +549,42 @@ export class OrdersService {
   }
 
   /**
-   * 119 — every fee profile that has an ID prefix: profile id → prefix.
+   * 119/120 — every fee profile that has an ID prefix or suffix: profile id → { prefix, suffix }.
    *
-   * Cache policy: key `ord:pfx:all`, 30d (reference tier — tens of rows, read by
+   * Cache policy: key `ord:pfxsfx:all`, 30d (reference tier — tens of rows, read by
    * every list page, export chunk and search). Freshness = invalidation: it is
    * stamped with ORDER_FIN_NS, which EVERY profile save/delete already bumps
-   * (FinanceService.invalidate), so a prefix edit reaches the list, the export
+   * (FinanceService.invalidate), so a prefix/suffix edit reaches the list, the export
    * and the search on the next read. Display only — never a mutation decision.
    */
-  private async prefixMap(): Promise<Map<number, string>> {
+  private async prefixMap(): Promise<Map<number, { prefix: string | null; suffix: string | null }>> {
     const rows = await getOrLoadStamped(
       this.cache,
-      'ord:pfx:all',
+      'ord:pfxsfx:all',
       30 * 24 * 60 * 60,
       nsStamp(this.cache, [ORDER_FIN_NS]),
       async () => {
         const found = await this.db.profileFee.findMany({
-          where: { idPrefix: { not: null } },
-          select: { id: true, idPrefix: true },
+          where: { OR: [{ idPrefix: { not: null } }, { idSuffix: { not: null } }] },
+          select: { id: true, idPrefix: true, idSuffix: true },
         });
-        return found.map((p) => [p.id, p.idPrefix as string] as [number, string]);
+        return found.map(
+          (p) => [p.id, { prefix: p.idPrefix ?? null, suffix: p.idSuffix ?? null }] as [number, { prefix: string | null; suffix: string | null }],
+        );
       },
     );
     return new Map(rows);
   }
 
-  /** An order's prefix: its fee profile's, else its private drop profile's. */
+  /** An order's prefix and suffix: from its fee profile, else its private drop profile. */
   private static prefixOf(
-    prefixes: Map<number, string>,
+    prefixes: Map<number, { prefix: string | null; suffix: string | null }>,
     feeProfileId: number | null | undefined,
     dropProfileId: number | null | undefined,
-  ): string | null {
+  ): { idPrefix: string | null; idSuffix: string | null } {
     const pid = feeProfileId ?? dropProfileId;
-    return pid == null ? null : (prefixes.get(pid) ?? null);
+    const entry = pid == null ? null : (prefixes.get(pid) ?? null);
+    return { idPrefix: entry?.prefix ?? null, idSuffix: entry?.suffix ?? null };
   }
 
   /**
@@ -595,31 +598,36 @@ export class OrdersService {
    * plain ids, phones, AWBs, references, names and SKU codes behave exactly as
    * before (a token that is not prefix+digits never reaches this path).
    */
-  private async prefixedIdClauses(
+  private async decoratedIdClauses(
     term?: string | null,
   ): Promise<Prisma.OrderWhereInput[]> {
     const q = term?.trim();
     if (!q) return [];
     const parts = [...new Set(q.split(/[\s,]+/).filter(Boolean))]
       .slice(0, OrdersService.MAX_SEARCH_TOKENS)
-      .map((t) => splitPrefixedId(t))
-      .filter((s): s is { prefix: string; id: bigint } => s !== null);
+      .map((t) => splitDecoratedId(t))
+      .filter((s): s is NonNullable<ReturnType<typeof splitDecoratedId>> => s !== null);
     if (!parts.length) return [];
     const prefixes = await this.prefixMap();
     if (!prefixes.size) return [];
-    const byPrefix = new Map<string, bigint[]>();
+    const groups = new Map<string, { prefix: string | null; suffix: string | null; ids: bigint[] }>();
     for (const p of parts) {
-      const k = p.prefix.toLowerCase();
-      byPrefix.set(k, [...(byPrefix.get(k) ?? []), p.id]);
+      const key = `${p.prefix?.toLowerCase() ?? ''}\u0000${p.suffix?.toLowerCase() ?? ''}`;
+      const group = groups.get(key) ?? { prefix: p.prefix, suffix: p.suffix, ids: [] };
+      if (!group.ids.includes(p.id)) group.ids.push(p.id);
+      groups.set(key, group);
     }
     const out: Prisma.OrderWhereInput[] = [];
-    for (const [prefix, ids] of byPrefix) {
+    for (const group of groups.values()) {
       const profileIds = [...prefixes]
-        .filter(([, v]) => v.toLowerCase() === prefix)
+        .filter(([, v]) =>
+          (group.prefix === null || (v.prefix ?? '').toLowerCase() === group.prefix.toLowerCase()) &&
+          (group.suffix === null || (v.suffix ?? '').toLowerCase() === group.suffix.toLowerCase()),
+        )
         .map(([id]) => id);
       if (!profileIds.length) continue;
       out.push({
-        id: { in: ids },
+        id: { in: group.ids },
         OR: [
           { feeProfileId: { in: profileIds } },
           { dropProfileId: { in: profileIds } },
@@ -959,7 +967,7 @@ export class OrdersService {
           const { feeProfileId, dropProfileId, ...rest } = o;
           return {
             ...rest,
-            idPrefix: OrdersService.prefixOf(prefixes, feeProfileId, dropProfileId),
+            ...OrdersService.prefixOf(prefixes, feeProfileId, dropProfileId),
             profitKind: badge?.kind ?? null,
             profitAmount: badge?.amount ?? null,
             // A list page cached before 094 carries the old boolean `paid` and no
@@ -1269,7 +1277,8 @@ export class OrdersService {
           // number cell, as before) when it has none.
           id: displayOrderId(
             o.id,
-            OrdersService.prefixOf(prefixes, o.feeProfileId, o.dropProfileId),
+            OrdersService.prefixOf(prefixes, o.feeProfileId, o.dropProfileId).idPrefix,
+            OrdersService.prefixOf(prefixes, o.feeProfileId, o.dropProfileId).idSuffix,
           ),
           reference: o.reference ?? '',
           awb: qsByOrder.get(o.id.toString())?.awb ?? '',
@@ -2932,9 +2941,9 @@ export class OrdersService {
 
         return {
           ...order,
-          // 119 — rides in the cached doc; a profile save bumps ORDER_FIN_NS,
+          // 119/120 — rides in the cached doc; a profile save bumps ORDER_FIN_NS,
           // which is one of this document's dependency namespaces.
-          idPrefix: OrdersService.prefixOf(
+          ...OrdersService.prefixOf(
             await this.prefixMap(),
             order.feeProfileId,
             order.dropProfileId,

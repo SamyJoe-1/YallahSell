@@ -70,6 +70,7 @@ interface FeeValues extends Record<string, unknown> {
   deductCost: boolean;
   /** 119 — optional; blank = no prefix. */
   idPrefix: string;
+  idSuffix: string;
   inventory: boolean;
   isPublic: boolean;
   /** 098 — phase switches, honoured only on a PRIVATE dropshipping profile. */
@@ -86,6 +87,7 @@ const EMPTY_FEE: FeeValues = {
   payment: true,
   deductCost: true,
   idPrefix: "",
+  idSuffix: "",
   inventory: true,
   isPublic: true,
   callCenterOn: true,
@@ -146,6 +148,15 @@ function buildFeeSchema(
           return ok ? null : t("form.idPrefixInvalid");
         }),
       ],
+    },
+    idSuffix: {
+      label: t("form.idSuffix"),
+      rules: [custom((value) => {
+        const s = String(value ?? "").trim();
+        if (!s) return null;
+        const ok = /^[A-Za-z0-9-]{1,5}$/.test(s) && /[A-Za-z]/.test(s) && !/\d$/.test(s) && !Number.isFinite(Number(`${s}1`));
+        return ok ? null : t("form.idSuffixInvalid");
+      })],
     },
     inventory: { label: t("cell.inventory"), rules: [] },
     isPublic: { label: t("cell.publicProfile"), rules: [] },
@@ -230,6 +241,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             ? v.deductCost
             : true,
         idPrefix: v.idPrefix.trim() === "" ? null : v.idPrefix.trim(),
+        idSuffix: v.idSuffix.trim() === "" ? null : v.idSuffix.trim(),
         inventory: v.operation === "call_center" ? false : v.inventory,
         public: v.isPublic,
         // Server forces both on unless this is a PRIVATE dropshipping profile.
@@ -265,6 +277,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             payment: row.payment,
             deductCost: row.deductCost,
             idPrefix: row.idPrefix ?? "",
+            idSuffix: row.idSuffix ?? "",
             inventory: row.inventory,
             isPublic: row.public,
             callCenterOn: row.callCenterOn,
@@ -373,6 +386,13 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             {...form.field("idPrefix")}
             value={form.values.idPrefix}
             onChange={(v) => form.setValue("idPrefix", v)}
+            maxLength={5}
+          />
+
+          <TextField
+            {...form.field("idSuffix")}
+            value={form.values.idSuffix}
+            onChange={(v) => form.setValue("idSuffix", v)}
             maxLength={5}
           />
 

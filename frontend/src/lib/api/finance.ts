@@ -40,6 +40,7 @@ export interface ProfileFeeRow {
   deductCost: boolean;
   /** 119 — optional ID prefix shown before an order's id. NULL = none. */
   idPrefix: string | null;
+  idSuffix: string | null;
   inventory: boolean;
   public: boolean;
   /** 098 — phase switches; true/true on everything but private drop-shipping. */
@@ -57,7 +58,7 @@ export interface FeeOption {
 }
 
 const ROW_FIELDS = `id name countryId countryName countryCode flagSvg currencyCode
-  operation payment deductCost idPrefix inventory public callCenterOn logisticOn lineCount
+  operation payment deductCost idPrefix idSuffix inventory public callCenterOn logisticOn lineCount
   lines { key group label labelKey amount }`;
 
 /**
@@ -190,6 +191,7 @@ export interface SaveProfileFeeInput {
   deductCost: boolean;
   /** 119 — blank/null = no prefix. */
   idPrefix?: string | null;
+  idSuffix?: string | null;
   inventory: boolean;
   public: boolean;
   /** 098 — only honoured on a PRIVATE dropshipping profile. */

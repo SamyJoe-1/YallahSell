@@ -5,7 +5,7 @@ import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 import { QsTrackingService } from './qs-tracking.service';
 import { OrdersService } from '../orders/orders.service';
-import { splitPrefixedId } from '../orders/order-prefix';
+import { splitDecoratedId } from '../orders/order-prefix';
 
 /** The header QS must send the token in (HTTP header names are case-insensitive). */
 export const QS_WEBHOOK_HEADER = 'x-webhook-token';
@@ -53,17 +53,19 @@ export function extractReference(body: unknown): string | null {
 }
 
 /**
- * 119 — QS echoes the reference we SENT, which may carry the profile's ID prefix
- * ("C8000003"), while `qs_reference` (the lookup key) is the bare id / id-epoch.
- * So a reference is looked up as itself AND with any prefix dropped (any, not just
- * the current one: the profile may have been renamed since the push). The raw
+ * 119/120 — QS echoes the reference we SENT, which may carry the profile's ID prefix
+ * ("C8000003"), suffix ("8000003-SA"), or both ("C8000003-SA"), while `qs_reference`
+ * (the lookup key) is the bare id / id-epoch.
+ * So a reference is looked up as itself AND with any prefix/suffix stripped (any, not
+ * just the current one: the profile may have been renamed since the push). The raw
  * form is always tried too, so a reference that only LOOKS prefixed ("sbx-170…")
  * still matches exactly as before.
  */
 export function referenceKeys(reference: string | null): [string | null, string | null] {
   if (!reference) return [null, null];
-  const split = splitPrefixedId(reference);
-  return [reference, split ? String(split.id) : reference];
+  const decorated = splitDecoratedId(reference);
+  if (decorated) return [reference, String(decorated.id)];
+  return [reference, reference];
 }
 
 /** The event QS reports, for the log only. */

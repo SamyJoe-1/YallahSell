@@ -92,6 +92,8 @@ export class ProfileFeeModel {
   @Field() deductCost!: boolean;
   /** 119. Optional ID prefix shown before an order's id (table, pop-up, export, QS). */
   @Field(() => String, { nullable: true }) idPrefix!: string | null;
+  /** 120. Optional ID suffix shown after an order's id (table, pop-up, export, QS). */
+  @Field(() => String, { nullable: true }) idSuffix!: string | null;
   @Field() inventory!: boolean;
   @Field() public!: boolean;
   /** 098. Phase switches (true/true on everything but private drop-shipping). */
@@ -155,6 +157,16 @@ export class SaveProfileFeeInput {
   @IsString()
   @MaxLength(5)
   idPrefix?: string | null;
+
+  /**
+   * 120. Optional ID suffix. Blank/null = none. Same rules as idPrefix.
+   * (re-checked by the service; the DB has ck_pfees_id_suffix as the backstop).
+   */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  idSuffix?: string | null;
 
   @Field({ nullable: true }) @IsOptional() @IsBoolean() public?: boolean;
 

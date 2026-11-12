@@ -2,8 +2,11 @@ import { OrdersService } from './orders.service';
 import {
   displayOrderId,
   normalizePrefix,
+  normalizeSuffix,
   prefixProblem,
+  suffixProblem,
   splitPrefixedId,
+  splitSuffixedId,
 } from './order-prefix';
 import { extractReference, referenceKeys } from '../qs-integration/qs-webhook.service';
 import { qsWireReference } from '../qs-integration/qs-payload';
@@ -42,6 +45,35 @@ describe('normalizePrefix', () => {
   it('trims', () => expect(normalizePrefix(' C ')).toBe('C'));
 });
 
+describe('suffixProblem — the owner\'s rules', () => {
+  it.each(['-SA', 'SA', 'X', 'AB-', '-C', 'A1B'])(
+    '%s is valid',
+    (s) => expect(suffixProblem(s)).toBeNull(),
+  );
+  it.each([
+    ['1', 'digits only'],
+    ['12', 'digits only'],
+    ['A1', 'ends with a digit'],
+    ['1-', 'no letter'],
+    ['-', 'no letter'],
+    ['CEOWIJ', 'longer than 5'],
+    ['', 'empty'],
+    ['0X', 'hex literal once an id is appended'],
+    ['1E', 'exponent once an id is appended'],
+    ['0b', 'binary literal'],
+  ])('%s is refused (%s)', (s) => expect(suffixProblem(s)).not.toBeNull());
+});
+
+describe('normalizeSuffix', () => {
+  it('blank → none', () => {
+    expect(normalizeSuffix('')).toBeNull();
+    expect(normalizeSuffix('   ')).toBeNull();
+    expect(normalizeSuffix(null)).toBeNull();
+    expect(normalizeSuffix(undefined)).toBeNull();
+  });
+  it('trims', () => expect(normalizeSuffix(' -SA ')).toBe('-SA'));
+});
+
 describe('displayOrderId', () => {
   it('prefix in FRONT of the id', () => {
     expect(displayOrderId(8000003n, 'C')).toBe('C8000003');
@@ -50,6 +82,14 @@ describe('displayOrderId', () => {
   it('no prefix → the bare id, untouched', () => {
     expect(displayOrderId(8000003n, null)).toBe('8000003');
     expect(displayOrderId(8000003n, undefined)).toBe('8000003');
+  });
+  it('suffix AFTER the id', () => {
+    expect(displayOrderId(8000003n, null, '-SA')).toBe('8000003-SA');
+    expect(displayOrderId(8000003n, 'C', '-SA')).toBe('C8000003-SA');
+  });
+  it('no suffix → same as before', () => {
+    expect(displayOrderId(8000003n, 'C', null)).toBe('C8000003');
+    expect(displayOrderId(8000003n, 'C', undefined)).toBe('C8000003');
   });
 });
 
@@ -76,40 +116,62 @@ describe('splitPrefixedId — only real prefix+id tokens', () => {
   ])('%s is NOT a prefixed id', (t) => expect(splitPrefixedId(t)).toBeNull());
 });
 
+describe('splitSuffixedId — only real id+suffix tokens', () => {
+  it('splits on the leading digit run', () => {
+    expect(splitSuffixedId('8000003-SA')).toEqual({ id: 8000003n, suffix: '-SA' });
+    expect(splitSuffixedId('8000003X')).toEqual({ id: 8000003n, suffix: 'X' });
+    expect(splitSuffixedId('8000003SA')).toEqual({ id: 8000003n, suffix: 'SA' });
+  });
+  it.each([
+    '8000003', // plain id — no suffix
+    'C8000003', // has a prefix, no suffix
+    '8000003A1', // suffix ends with a digit
+    '8000003TOOLNG', // suffix longer than 5
+    'Ahmed',
+    '',
+  ])('%s is NOT a suffixed id', (t) => expect(splitSuffixedId(t)).toBeNull());
+});
+
 describe('QS reference', () => {
-  it('goes out as prefix + id; bare when no prefix', () => {
+  it('goes out as prefix + id + suffix; bare when neither', () => {
     expect(qsWireReference(8000003n, 'C')).toBe('C8000003');
     expect(qsWireReference(8000003n)).toBe('8000003');
     expect(qsWireReference(8000003n, null)).toBe('8000003');
+    expect(qsWireReference(8000003n, null, '-SA')).toBe('8000003-SA');
+    expect(qsWireReference(8000003n, 'C', '-SA')).toBe('C8000003-SA');
+    expect(qsWireReference(8000003n, 'C', null)).toBe('C8000003');
   });
-  it('the webhook echo is looked up as itself AND with the prefix dropped', () => {
+  it('the webhook echo is looked up as itself AND with prefix/suffix stripped', () => {
     const body = (r: string): unknown => ({ referenceNumber: r });
     expect(extractReference(body('C8000003'))).toBe('C8000003'); // raw, unchanged
     expect(referenceKeys('C8000003')).toEqual(['C8000003', '8000003']);
     expect(referenceKeys('CS-8000003')).toEqual(['CS-8000003', '8000003']);
     expect(referenceKeys('8000003')).toEqual(['8000003', '8000003']);
     expect(referenceKeys('8000003-2')).toEqual(['8000003-2', '8000003-2']);
+    // suffix variants
+    expect(referenceKeys('8000003-SA')).toEqual(['8000003-SA', '8000003']);
+    expect(referenceKeys('C8000003-SA')).toEqual(['C8000003-SA', '8000003']);
     expect(referenceKeys(null)).toEqual([null, null]);
     expect(extractReference({})).toBeNull();
   });
 });
 
 /**
- * The search arm for "C8000003" tokens. Profiles: 1 → "C", 2 → "CS-", 3 → "C"
- * (two profiles may share a prefix), 4 → no prefix.
+ * Search clauses for decorated order IDs. Profiles 1 and 3 share prefix C;
+ * profile 2 has CS-; profile 4 has neither decoration.
  */
-describe('OrdersService.prefixedIdClauses', () => {
-  const prefixes = new Map<number, string>([
-    [1, 'C'],
-    [2, 'CS-'],
-    [3, 'C'],
+describe('OrdersService.decoratedIdClauses', () => {
+  const prefixes = new Map<number, { prefix: string | null; suffix: string | null }>([
+    [1, { prefix: 'C', suffix: null }],
+    [2, { prefix: 'CS-', suffix: '-SA' }],
+    [3, { prefix: 'C', suffix: null }],
   ]);
   const run = (term: string | null | undefined, map = prefixes): Promise<any[]> =>
     (
       OrdersService.prototype as unknown as {
-        prefixedIdClauses(this: unknown, t?: string | null): Promise<unknown[]>;
+        decoratedIdClauses(this: unknown, t?: string | null): Promise<unknown[]>;
       }
-    ).prefixedIdClauses.call({ prefixMap: async () => map }, term) as Promise<any[]>;
+    ).decoratedIdClauses.call({ prefixMap: async () => map }, term) as Promise<any[]>;
 
   it('one token → id AND a profile carrying that prefix', async () => {
     expect(await run('C8000003')).toEqual([

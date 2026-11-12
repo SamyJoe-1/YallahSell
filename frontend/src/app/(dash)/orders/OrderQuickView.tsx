@@ -114,7 +114,7 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
       title={
         order ? (
           <span className="flex items-center gap-2">
-            <span>#{order.idPrefix ?? ""}{order.id}</span>
+            <span>#{order.idPrefix ?? ""}{order.id}{order.idSuffix ?? ""}</span>
             <Pill tone="neutral">{TYPE_LABEL[order.type]}</Pill>
           </span>
         ) : (

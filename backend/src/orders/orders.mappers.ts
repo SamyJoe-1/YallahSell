@@ -299,6 +299,8 @@ export class OrdersMapper {
       feeProfileId: o.feeProfileId,
       // A document cached before 119 has no prefix — null, not undefined.
       idPrefix: (o as { idPrefix?: string | null }).idPrefix ?? null,
+      // A document cached before 120 has no suffix — null, not undefined.
+      idSuffix: (o as { idSuffix?: string | null }).idSuffix ?? null,
 
       stockManaged: o.stockManaged,
       financeManaged: o.financeManaged,

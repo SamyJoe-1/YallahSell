@@ -3851,6 +3851,7 @@ type OrderDetail {
   119: the fee profile's ID prefix, shown before the id in the quick-view pop-up. NULL = none.
   """
   idPrefix: String
+  idSuffix: String
   items: [OrderItem!]!
 
   """
@@ -4105,6 +4106,7 @@ type OrderListItem {
   119: the fee profile's ID prefix, shown before the id in the queue table. NULL = none.
   """
   idPrefix: String
+  idSuffix: String
 
   """The storefront this order came from. NULL for in-house orders."""
   integrationId: ID
@@ -4811,6 +4813,7 @@ type ProfileFee {
   flagSvg: String
   id: ID!
   idPrefix: String
+  idSuffix: String
   inventory: Boolean!
   lineCount: Int!
   lines: [ProfileFeeLine!]!
@@ -5990,6 +5993,7 @@ input SaveProfileFeeInput {
   deductCost: Boolean
   id: ID
   idPrefix: String
+  idSuffix: String
   inventory: Boolean
   lines: [ProfileFeeLineInput!]!
   logisticOn: Boolean

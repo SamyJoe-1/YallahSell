@@ -933,6 +933,9 @@ model ProfileFee {
   /// 119. Optional ID prefix shown before the order id (table, pop-up, export, QS).
   /// NULL = none. 1-5 chars [A-Za-z0-9-], >=1 letter, never ends in a digit.
   idPrefix  String?          @map("id_prefix") @db.VarChar(5)
+  /// 120. Optional ID suffix shown after the order id (table, pop-up, export, QS).
+  /// NULL = none. Same shape rules as id_prefix.
+  idSuffix  String?          @map("id_suffix") @db.VarChar(5)
   /// 098. Phase switches of a PRIVATE drop-shipping profile. 1/1 everywhere else
   /// (ck_pfees_phases). Off = that phase does not run and its fee leg is 0.
   callCenterOn Boolean       @default(true) @map("call_center_on")
