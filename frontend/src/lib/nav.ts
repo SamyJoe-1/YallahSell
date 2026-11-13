@@ -157,16 +157,6 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
-        // The supervisor's slice of the call-center team (Supervisor / Agent /
-        // Super Agent). Its OWN page and grants (`agents.*`), deliberately not a
-        // filter on /users — a supervisor must never hold `users.view`.
-        key: "agents",
-        labelKey: "nav.agents",
-        icon: "users",
-        href: "/agents",
-        permission: "agents.view",
-      },
-      {
         // A toggler since the Services Requests screen landed beside the list:
         // the catalog Services-tab leads are a Products-domain queue, not their
         // own top-level section. Same shape as Users (`?group=`) / Orders
