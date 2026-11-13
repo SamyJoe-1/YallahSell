@@ -78,6 +78,9 @@ export const PERMISSIONS = [
   //                      because it is the one number an operator can move
   //                      AFTER confirmation, and it is what the driver collects.
   ['orders.finalTotal.edit', 'orders'],
+  //   finalTotal.request file a final-price change for a supervisor to approve or
+  //                      reject ("Send to Review"). For roles WITHOUT finalTotal.edit.
+  ['orders.finalTotal.request', 'orders'],
   //
   // ── Finance visibility. THREE grants, not one. ────────────────────────────
   // The finance panel shows three different people's money, and "can see the

@@ -220,6 +220,7 @@ const agentPerms = [
  * Marketing — Products and Users READ-ONLY; full control of the Content
  * toggler (categories, collections, banners).
  */
+  'orders.finalTotal.request',
 const marketingPerms = [
   'dashboard.view',
   'profile.manage',

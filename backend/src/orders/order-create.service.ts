@@ -35,7 +35,8 @@
 
 import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { OrderMoneyRollupService } from './order-money-rollup.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { OrderMutationsService } from './order-mutations.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import type { ProfileOperation } from '../prisma/catalog/generated';
@@ -116,7 +117,10 @@ export class OrderCreateService {
     private readonly signals: SignalsService,
     private readonly rollup: OrderMoneyRollupService,
     private readonly inHouse: InHouseMerchantsService,
+    private readonly mutations: OrderMutationsService,
   ) {}
+
+  private readonly logger = new Logger(OrderCreateService.name);
 
   /**
    * Cold (in-house merchant) orders are born assigned to whoever created them.
@@ -652,6 +656,25 @@ export class OrderCreateService {
     void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
     void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
     this.rollup.touch([created.id]);
+
+    // Cold order: the creator IS the agent who just spoke to the customer, so
+    // the order is born with one ANSWERED phone call under their id, and that
+    // call moves it pending → processing (logContact's own rule). Done through
+    // the one call-flow path so the streak, fee accrual, activity row and cache
+    // bumps stay identical to a hand-logged call. A failure here must not undo
+    // a created order — the `orders:cold-call` CLI backfills any that missed.
+    if ('agentId' in cold) {
+      try {
+        await this.mutations.logContact(
+          { orderId: created.id, channel: 'phone', result: 'answered' },
+          cold.agentId,
+        );
+      } catch (e) {
+        this.logger.error(
+          `Cold order ${created.id}: auto answered-call failed: ${(e as Error).message}`,
+        );
+      }
+    }
 
     /* ══════════════════════════════════════════════════════════════════════
      * THE ORDERS COUNTER (038) — and why it does nothing today

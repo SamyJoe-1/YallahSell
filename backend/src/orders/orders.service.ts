@@ -342,6 +342,15 @@ export class OrdersService {
     return { OR: [{ merchantId: viewer.id }, { agentId: viewer.id }] };
   }
 
+  /** Throws NotFound unless the order exists and is inside the viewer's scope. */
+  async assertVisible(viewer: Viewer, id: bigint): Promise<void> {
+    const hit = await this.db.order.findFirst({
+      where: { id, deletedAt: null, ...this.scopeFor(viewer) },
+      select: { id: true },
+    });
+    if (!hit) throw AppException.notFound('Order not found');
+  }
+
   /**
    * The in-house partition, as one predicate on `merchant_id`. Kept apart from
    * `scopeFor` (and returned as an element for an `AND` list) because the
@@ -957,6 +966,20 @@ export class OrdersService {
       // MGET for the page; see `finBadgesFor`.
       const fin = await this.finBadgesFor(orderIds);
 
+      // 121 — pending final-price request per order: ONE query on
+      // idx_fpr_order keyed on this page's ids (no join), inside the list
+      // cache. Every request write calls bumpOrderViews.
+      const pendingReq = orderIds.length
+        ? new Map(
+            (
+              await this.db.orderFinalPriceRequest.findMany({
+                where: { orderId: { in: orderIds }, status: 'pending' },
+                select: { id: true, orderId: true },
+              })
+            ).map((r) => [r.orderId.toString(), r.id.toString()]),
+          )
+        : new Map<string, string>();
+
       return {
         rows: rows.map((o) => {
           const first = firstByOrder.get(o.id.toString()) ?? {
@@ -968,6 +991,7 @@ export class OrdersService {
           return {
             ...rest,
             ...OrdersService.prefixOf(prefixes, feeProfileId, dropProfileId),
+            finalRequestId: pendingReq.get(o.id.toString()) ?? null,
             profitKind: badge?.kind ?? null,
             profitAmount: badge?.amount ?? null,
             // A list page cached before 094 carries the old boolean `paid` and no

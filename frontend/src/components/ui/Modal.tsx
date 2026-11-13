@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useI18n } from "@/lib/i18n";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 
@@ -35,6 +36,8 @@ export interface ModalProps {
   loading?: boolean;
   /** Block dismissal while a mutation is in flight. */
   busy?: boolean;
+  /** With `busy`: dims the panel under a spinner + this text until it clears. */
+  busyLabel?: React.ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
   /** Red accent + danger framing, for destructive confirmations. */
   tone?: "default" | "danger";
@@ -56,6 +59,7 @@ export function Modal({
   footer,
   loading = false,
   busy = false,
+  busyLabel,
   size = "md",
   tone = "default",
 }: ModalProps) {
@@ -63,6 +67,12 @@ export function Modal({
   React.useEffect(() => setMounted(true), []);
 
   const panelRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Every modal that sets `busy` gets the working overlay for free, shown in
+  // the SAME render that disables the buttons (no delay: a delayed overlay
+  // appears only after the page stalls, which is exactly when it is needed).
+  const { t } = useI18n();
+  const showBusy = busy;
 
   // Escape closes; the page behind stops scrolling. Both are undone on close,
   // including when the component unmounts while still open.
@@ -163,6 +173,18 @@ export function Modal({
           <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
             {footer}
           </footer>
+        ) : null}
+        {busy && showBusy ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[var(--surface)]/85 backdrop-blur-[1px]"
+          >
+            <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-[var(--border)] border-t-[var(--color-primary,#2563eb)]" />
+            <span className="text-sm font-medium text-[var(--text-body)]">
+              {busyLabel ?? t("common.working")}
+            </span>
+          </div>
         ) : null}
       </div>
     </div>,

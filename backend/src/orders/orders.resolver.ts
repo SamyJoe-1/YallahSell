@@ -11,6 +11,7 @@ import { OrdersService, type Viewer } from './orders.service';
 import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
+import { FinalPriceRequestsService } from './final-price-requests.service';
 import { OrderClientService } from './order-client.service';
 import { OrderPickerService } from './order-picker.service';
 import { ActorLabelService } from './actor-label.service';
@@ -52,6 +53,9 @@ import {
   ProductOptionModel,
   QuickSearchModel,
   SetFinalTotalInput,
+  RequestFinalTotalInput,
+  DecideFinalTotalRequestInput,
+  FinalPriceRequestModel,
   SetPrimaryTotalInput,
   TransitionOrderInput,
   UpdateOrderClientInput,
@@ -103,6 +107,7 @@ export class OrdersResolver {
     private readonly orders: OrdersService,
     private readonly mutations: OrderMutationsService,
     private readonly items: OrderItemsService,
+    private readonly finalRequests: FinalPriceRequestsService,
     private readonly client: OrderClientService,
     private readonly picker: OrderPickerService,
     private readonly authz: AuthzService,
@@ -188,6 +193,9 @@ export class OrdersResolver {
       // after confirmation, right up until the order closes. The service checks
       // `closedAt`.
       editFinalTotal: has('orders.finalTotal.edit'),
+      // A supervisor edits directly; the request path is for everyone else.
+      requestFinalTotal:
+        has('orders.finalTotal.request') && !has('orders.finalTotal.edit'),
       advanceStatus: has('orders.status.advance') && d.nextStatuses.length > 0,
       cancelOrder:
         has('orders.status.cancel') && d.nextStatuses.includes('cancelled'),
@@ -940,6 +948,60 @@ export class OrdersResolver {
       me.id,
     );
     return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      '"Send to Review": file a final-price change for a supervisor. Replaces this order’s previous pending/rejected request.',
+  })
+  @Permissions('orders.finalTotal.request')
+  async requestOrderFinalTotal(
+    @Args('input') input: RequestFinalTotalInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    const id = BigInt(input.orderId);
+    await this.orders.assertVisible(await this.viewer(me), id);
+    await this.finalRequests.request(id, input.total, me.id);
+    return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'Approve (applies the price through the same path as a direct edit) or reject a pending final-price request.',
+  })
+  @Permissions('orders.finalTotal.edit')
+  async decideOrderFinalTotalRequest(
+    @Args('input') input: DecideFinalTotalRequestInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    const req = await this.finalRequests.byId(BigInt(input.requestId));
+    if (!req) throw AppException.notFound('Request not found');
+    await this.orders.assertVisible(await this.viewer(me), BigInt(req.orderId));
+    await this.finalRequests.decide(
+      BigInt(input.requestId),
+      input.approve,
+      input.reason ?? null,
+      me.id,
+    );
+    return true;
+  }
+
+  @Query(() => FinalPriceRequestModel, { nullable: true })
+  @Permissions('orders.view')
+  async orderFinalPriceRequest(
+    @Args('orderId', { type: () => ID, nullable: true }) orderId: string | null,
+    @Args('requestId', { type: () => ID, nullable: true })
+    requestId: string | null,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<FinalPriceRequestModel | null> {
+    const req = requestId
+      ? await this.finalRequests.byId(BigInt(requestId))
+      : orderId
+        ? await this.finalRequests.latestForOrder(BigInt(orderId))
+        : null;
+    if (!req) return null;
+    await this.orders.assertVisible(await this.viewer(me), BigInt(req.orderId));
+    return req;
   }
 
   // ── Client ─────────────────────────────────────────────────────────────────

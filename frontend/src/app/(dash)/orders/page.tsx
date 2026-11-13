@@ -50,6 +50,8 @@ import {
   type BulkOrdersAction,
 } from "./BulkOrdersActionDialog";
 import { OrderQuickView } from "./OrderQuickView";
+import { FinalPriceDecisionDialog } from "@/components/orders/FinalPriceRequest";
+import { PenLine } from "lucide-react";
 import { OrderStatusFlowDialog } from "./OrderStatusFlowDialog";
 import { OrderCallsHistoryById } from "./OrderCallsHistoryDialog";
 import { OrderProductManagerDialog } from "./OrderProductManagerDialog";
@@ -400,6 +402,11 @@ export default function OrdersPage() {
   }, [openParam, searchParam]);
   const [callsFor, setCallsFor] = React.useState<string | null>(null);
   const [flowFor, setFlowFor] = React.useState<string | null>(null);
+  // Pen icon on a row with a pending final-price request → decision pop-up.
+  const [reviewFor, setReviewFor] = React.useState<{
+    requestId: string;
+    currency: string;
+  } | null>(null);
   const [historyFor, setHistoryFor] = React.useState<string | null>(null);
   const [productMgrFor, setProductMgrFor] = React.useState<string | null>(null);
   const [deleteFor, setDeleteFor] = React.useState<string[] | null>(null);
@@ -573,7 +580,21 @@ export default function OrdersPage() {
                 : "flex flex-col items-start gap-0.5"
             }
           >
-            <span className="font-semibold">{`${o.idPrefix ?? ""}${o.id}${o.idSuffix ?? ""}`}</span>
+            <span className="font-semibold">
+              {`${o.idPrefix ?? ""}${o.id}${o.idSuffix ?? ""}`}
+              {o.finalRequestId && (
+                // A final-price change is waiting for review on this order.
+                <sup
+                  title={t("orders.finalRequest.pendingTip")}
+                  className="ms-1 inline-flex align-super"
+                >
+                  <span
+                    className="h-2 w-2 animate-pulse rounded-full bg-danger"
+                    aria-hidden="true"
+                  />
+                </sup>
+              )}
+            </span>
             {o.reference && (
               // Chip — copies ONLY the reference; capped at 8 chars, full value
               // on the tooltip. stopPropagation so it never activates the row.
@@ -673,12 +694,42 @@ export default function OrdersPage() {
                 // from the per-order Redis key, not computed here.
                 <span className="inline-flex flex-wrap items-center gap-1">
                   <Pill
-                    tone={zeroTotal ? "danger" : "warning"}
+                    tone={
+                      zeroTotal
+                        ? "danger"
+                        : cold
+                          ? // Cold orders: the price pill carries the order's state.
+                            o.status === "returned"
+                            ? "danger"
+                            : o.status === "delivered"
+                              ? "success"
+                              : o.finalRequestId
+                                ? "warning"
+                                : "info"
+                          : "warning"
+                    }
                     title={t("orders.finalPriceTip")}
                   >
                     {formatMoney(o.payableTotal, o.currencySymbol)}
                   </Pill>
-                  {o.profitKind && o.profitAmount !== null && (
+                  {o.finalRequestId && (
+                    // Pending final-price change — opens the approve / reject pop-up.
+                    <button
+                      type="button"
+                      title={t("orders.finalRequest.pendingTip")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setReviewFor({
+                          requestId: o.finalRequestId as string,
+                          currency: o.currencySymbol,
+                        });
+                      }}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-warning/15 text-warning transition hover:bg-warning/25"
+                    >
+                      <PenLine className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
+                  {!cold && o.profitKind && o.profitAmount !== null && (
                     <Pill
                       // Dashed = still moving: an estimate, or fees accruing on
                       // an order that has not finished. Border = text colour.
@@ -940,7 +991,7 @@ export default function OrdersPage() {
       },
     );
     return cols;
-  }, [t, locale, canAssign, agentNames, flags, copyReference, isMobile]);
+  }, [t, locale, canAssign, agentNames, flags, copyReference, isMobile, cold]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   // Async loaders. Each caches value→label into `asyncLabels` so the chip row
@@ -1522,6 +1573,16 @@ export default function OrdersPage() {
         onClose={() => setViewFor(null)}
       />
 
+      {reviewFor !== null && (
+        <FinalPriceDecisionDialog
+          key={`fpr:${reviewFor.requestId}`}
+          requestId={reviewFor.requestId}
+          currency={reviewFor.currency}
+          canDecide={user?.permissions.includes("orders.finalTotal.edit") ?? false}
+          onClose={() => setReviewFor(null)}
+          onDone={refresh}
+        />
+      )}
       {flowFor !== null && (
         <OrderStatusFlowDialog
           key={`flow:${flowFor}`}

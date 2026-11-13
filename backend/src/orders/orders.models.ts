@@ -217,6 +217,12 @@ export class OrderListItemModel {
       'What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.',
   })
   payableTotal!: string;
+  @Field(() => ID, {
+    nullable: true,
+    description:
+      'Id of the PENDING final-price request on this order (121), or NULL. Drives the pen icon and the heartbeat dot in the queue.',
+  })
+  finalRequestId!: string | null;
   @Field(() => String, {
     nullable: true,
     description:
@@ -664,6 +670,11 @@ export class OrderCapabilitiesModel {
   /** `orders.sellPrice.edit` (low-risk; may be granted to agents) + open order. */
   @Field() editSellPrice!: boolean;
   @Field() editFinalTotal!: boolean;
+  @Field({
+    description:
+      '`orders.finalTotal.request` and NOT `finalTotal.edit`: may file a final-price change for review ("Send to Review").',
+  })
+  requestFinalTotal!: boolean;
   @Field() advanceStatus!: boolean;
   @Field() cancelOrder!: boolean;
   @Field() backToPending!: boolean;
@@ -1248,6 +1259,40 @@ export class SetPrimaryTotalInput {
   @Field({ description: 'Decimal string.' })
   @IsNumberString()
   total!: string;
+}
+
+@InputType()
+export class RequestFinalTotalInput {
+  @Field(() => ID) @IsNumberString() orderId!: string;
+  @Field({ description: 'Decimal string. Must be >= primaryTotal.' })
+  @IsNumberString()
+  total!: string;
+}
+
+@InputType()
+export class DecideFinalTotalRequestInput {
+  @Field(() => ID) @IsNumberString() requestId!: string;
+  @Field() @IsBoolean() approve!: boolean;
+  @Field({ nullable: true, description: 'Optional reason, rejections only.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+@ObjectType('FinalPriceRequest')
+export class FinalPriceRequestModel {
+  @Field(() => ID) id!: string;
+  @Field(() => ID) orderId!: string;
+  @Field({ description: 'pending | approved | rejected' }) status!: string;
+  @Field() oldTotal!: string;
+  @Field() newTotal!: string;
+  @Field(() => String, { nullable: true }) rejectReason!: string | null;
+  @Field(() => ID) requestedById!: string;
+  @Field(() => String, { nullable: true }) requestedByName!: string | null;
+  @Field(() => String, { nullable: true }) decidedByName!: string | null;
+  @Field() createdAt!: Date;
+  @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
 }
 
 @InputType()

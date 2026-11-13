@@ -3766,3 +3766,28 @@ enum CrossSellMode {
   selective
   opened
 }
+
+/// 121 — "Send to Review" for the order final price. At most one live
+/// (pending/rejected) row per order; approval applies it through
+/// OrderItemsService.setFinalTotal.
+model OrderFinalPriceRequest {
+  id           BigInt                      @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId      BigInt                      @map("order_id") @db.UnsignedBigInt
+  requestedBy  BigInt                      @map("requested_by") @db.UnsignedBigInt
+  oldTotal     Decimal                     @map("old_total") @db.Decimal(12, 2)
+  newTotal     Decimal                     @map("new_total") @db.Decimal(12, 2)
+  status       FinalPriceRequestStatus     @default(pending)
+  rejectReason String?                     @map("reject_reason") @db.VarChar(500)
+  decidedBy    BigInt?                     @map("decided_by") @db.UnsignedBigInt
+  decidedAt    DateTime?                   @map("decided_at") @db.DateTime(3)
+  createdAt    DateTime                    @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([orderId, status], map: "idx_fpr_order")
+  @@map("order_final_price_requests")
+}
+
+enum FinalPriceRequestStatus {
+  pending
+  approved
+  rejected
+}

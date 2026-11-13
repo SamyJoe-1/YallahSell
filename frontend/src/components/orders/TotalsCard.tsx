@@ -1,18 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Modal } from "@/components/ui/Modal";
-import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/cn";
-import { Card, CardButton } from "./ui";
-import {
-  formatMoney,
-  setOrderFinalTotal,
-  setOrderPrimaryTotal,
-  type OrderDetail,
-} from "@/lib/api/orders";
+import { Card } from "./ui";
+import { TotalEditActions } from "./TotalEditors";
+import { FinalPriceRequestBar } from "./FinalPriceRequest";
+import { formatMoney, type OrderDetail } from "@/lib/api/orders";
 
 /**
  * Totals.
@@ -62,15 +57,23 @@ type Tile = {
 export function TotalsCard({
   order,
   onChanged,
+  showReviewBar = false,
 }: {
   order: OrderDetail;
   onChanged: () => Promise<void> | void;
+  /** The final-price review bar — the order PAGE only, never the pop-up. */
+  showReviewBar?: boolean;
 }) {
   const { t } = useI18n();
   const m = order.money;
   const cur = order.currencySymbol;
 
-  const [editing, setEditing] = React.useState<"primary" | "final" | null>(null);
+  // Bumped after any save so the review bar refetches its request.
+  const [version, setVersion] = React.useState(0);
+  const changed = React.useCallback(async (): Promise<void> => {
+    await onChanged();
+    setVersion((v) => v + 1);
+  }, [onChanged]);
 
   const count = (kind: string): number =>
     order.items.filter((i) => i.kind === kind).reduce((n, i) => n + i.qty, 0);
@@ -150,34 +153,23 @@ export function TotalsCard({
     <>
       <Card
         title={t("orders.totals")}
-        actions={
-          <>
-            {order.can.editPrimaryTotal && (
-              <CardButton
-                tone="muted"
-                icon={<PenIcon />}
-                onClick={() => setEditing("primary")}
-              >
-                {t("orders.tile.primary")}
-              </CardButton>
-            )}
-            {order.can.editFinalTotal && (
-              <CardButton
-                tone="amber"
-                icon={<PenIcon />}
-                onClick={() => setEditing("final")}
-              >
-                {t("orders.tile.final")}
-              </CardButton>
-            )}
-          </>
-        }
+        actions={<TotalEditActions order={order} onChanged={changed} />}
       >
+        <div className="flex h-full flex-col">
+        {showReviewBar && (
+          <FinalPriceRequestBar
+            orderId={order.id}
+            currency={cur}
+            canDecide={order.can.editFinalTotal}
+            version={version}
+            onChanged={changed}
+          />
+        )}
         {/* `h-full` + `auto-rows-fr` is the other half of the equal-height
             pairing: three equal rows that divide whatever height the card ends
             up with, so the tiles grow into the space instead of leaving it
             blank under the last one. */}
-        <div className="grid h-full auto-rows-fr grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-1 gap-2.5 sm:grid-cols-2">
           {tiles.map((tile) => (
             <div
               key={tile.key}
@@ -220,101 +212,10 @@ export function TotalsCard({
             </div>
           ))}
         </div>
-
+        </div>
       </Card>
 
-      {editing && (
-        <TotalDialog
-          kind={editing}
-          order={order}
-          onClose={() => setEditing(null)}
-          onSaved={onChanged}
-        />
-      )}
     </>
-  );
-}
-
-function TotalDialog({
-  kind,
-  order,
-  onClose,
-  onSaved,
-}: {
-  kind: "primary" | "final";
-  order: OrderDetail;
-  onClose: () => void;
-  onSaved: () => Promise<void> | void;
-}) {
-  const { t } = useI18n();
-  const [value, setValue] = React.useState(
-    kind === "primary" ? order.money.primaryTotal : (order.money.finalTotal ?? ""),
-  );
-  const [busy, setBusy] = React.useState(false);
-
-  const save = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      if (kind === "primary") {
-        await setOrderPrimaryTotal(order.id, value.trim());
-      } else {
-        // An empty box CLEARS the override rather than storing zero — "the
-        // customer pays the order total" is a real answer and the only way back
-        // from a mistaken override.
-        await setOrderFinalTotal(order.id, value.trim() === "" ? null : value.trim());
-      }
-      notify.success(t("orders.totalUpdated"));
-      await onSaved();
-      onClose();
-    } catch (e) {
-      notify.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      busy={busy}
-      size="sm"
-      title={kind === "primary" ? t("orders.editPrimary") : t("orders.editFinal")}
-      description={
-        kind === "primary" ? t("orders.editPrimaryHint") : t("orders.editFinalHint")
-      }
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {t("common.cancel")}
-          </Button>
-          <Button onClick={() => void save()} loading={busy}>
-            {t("common.save")}
-          </Button>
-        </div>
-      }
-    >
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-          {order.currencySymbol}
-        </span>
-        <input
-          data-autofocus
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={kind === "final" ? order.money.grandTotal : undefined}
-          className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-lg font-semibold tabular-nums text-[var(--text)]"
-        />
-      </label>
-      {kind === "final" && (
-        <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-          {t("orders.finalFloor", {
-            min: formatMoney(order.money.primaryTotal, order.currencySymbol),
-          })}
-        </p>
-      )}
-    </Modal>
   );
 }
 
@@ -396,18 +297,6 @@ function CashIcon() {
         strokeWidth="1.6"
       />
       <circle cx="12" cy="12" r="2.6" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  );
-}
-function PenIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
-      <path
-        d="M4 20h4L20 8l-4-4L4 16v4z"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
     </svg>
   );
 }

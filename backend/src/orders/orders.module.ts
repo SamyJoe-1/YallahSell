@@ -15,6 +15,7 @@ import { OrdersMapper } from './orders.mappers';
 import { OrderApplyService } from './order-apply.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
+import { FinalPriceRequestsService } from './final-price-requests.service';
 import { OrderClientService } from './order-client.service';
 import { OrderPickerService } from './order-picker.service';
 import { ActorLabelService } from './actor-label.service';
@@ -115,6 +116,7 @@ import { DispatchGateRegistry } from './dispatch-gate';
     OrderApplyService,
     OrderMutationsService,
     OrderItemsService,
+    FinalPriceRequestsService,
     OrderClientService,
     OrderPickerService,
     ActorLabelService,

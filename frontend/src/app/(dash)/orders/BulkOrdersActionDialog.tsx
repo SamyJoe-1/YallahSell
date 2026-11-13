@@ -129,6 +129,7 @@ export function BulkOrdersActionDialog({
       open={open}
       onClose={onClose}
       busy={busy}
+      busyLabel={t("orders.bulkWorking", { n: count })}
       title={t(`orders.bulk${k}Title`, { n: countLabel })}
       description={t(`orders.bulk${k}Body`)}
       footer={

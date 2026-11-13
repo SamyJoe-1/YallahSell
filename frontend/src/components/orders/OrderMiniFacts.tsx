@@ -4,6 +4,7 @@ import * as React from "react";
 import { Pill } from "@/components/table/cells";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
+import { TotalEditActions } from "./TotalEditors";
 import { formatMoney, type OrderDetail } from "@/lib/api/orders";
 
 /**
@@ -95,9 +96,12 @@ type Tile = {
 export function MiniTotals({
   order,
   className,
+  onChanged,
 }: {
   order: OrderDetail;
   className?: string;
+  /** Pop-up reload after an edit. Omitted ⇒ read-only (no edit buttons). */
+  onChanged?: () => Promise<void> | void;
 }) {
   const { t } = useI18n();
   const m = order.money;
@@ -155,7 +159,13 @@ export function MiniTotals({
   ];
 
   return (
-    <MiniPanel title={t("orders.totals")} className={className}>
+    <MiniPanel
+      title={t("orders.totals")}
+      className={className}
+      trailing={
+        onChanged ? <TotalEditActions order={order} onChanged={onChanged} /> : undefined
+      }
+    >
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {tiles.map((tile) => (
           <div

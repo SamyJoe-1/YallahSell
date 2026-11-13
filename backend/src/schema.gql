@@ -1914,6 +1914,14 @@ type ExchangeRateHistoryRow {
   id: String!
   newRate: String!
   oldRate: String!
+input DecideFinalTotalRequestInput {
+  approve: Boolean!
+
+  """Optional reason, rejections only."""
+  reason: String
+  requestId: ID!
+}
+
   provider: String
   source: String!
 }
@@ -1995,6 +2003,22 @@ enum FulfillmentType {
   IN_HOUSE
   SERVICES
 }
+type FinalPriceRequest {
+  createdAt: DateTime!
+  decidedAt: DateTime
+  decidedByName: String
+  id: ID!
+  newTotal: String!
+  oldTotal: String!
+  orderId: ID!
+  rejectReason: String
+  requestedById: ID!
+  requestedByName: String
+
+  """pending | approved | rejected"""
+  status: String!
+}
+
 
 type GoogleAccount {
   email: String!
@@ -3272,6 +3296,11 @@ type Mutation {
   merchantSaveProducts(input: SaveMyProductsInput!): Int!
 
   """
+
+  """
+  Approve (applies the price through the same path as a direct edit) or reject a pending final-price request.
+  """
+  decideOrderFinalTotalRequest(input: DecideFinalTotalRequestInput!): Boolean!
   Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
   """
   ordersStartExport(
@@ -3455,6 +3484,11 @@ type Mutation {
 
   """
   Change ONE owner rows SKU code. The row moves to that code (created if new); with several owners the others keep the old code. Refused if another product owns the code or this owner already has it.
+
+  """
+  "Send to Review": file a final-price change for a supervisor. Replaces this order’s previous pending/rejected request.
+  """
+  requestOrderFinalTotal(input: RequestFinalTotalInput!): Boolean!
   """
   skuRowSetCode(input: SkuRowCodeInput!): SkuListEntry!
 
@@ -3799,6 +3833,11 @@ type OrderDetail {
   """
   can: OrderCapabilities!
   canBackToPending: Boolean!
+
+  """
+  `orders.finalTotal.request` and NOT `finalTotal.edit`: may file a final-price change for review ("Send to Review").
+  """
+  requestFinalTotal: Boolean!
   cancelReason: String
   clientAddress: String
   clientArea: OrderPlace
@@ -4175,6 +4214,11 @@ type OrderMoney {
 
   """
   Free-gift cost the marketer’s lift could not cover, absorbed by the company. Non-zero means someone gave away more than the up/cross-sell profit justified.
+
+  """
+  Id of the PENDING final-price request on this order (121), or NULL. Drives the pen icon and the heartbeat dot in the queue.
+  """
+  finalRequestId: ID
   """
   giftOverflow: String!
   grandTotal: String!
@@ -5498,6 +5542,7 @@ type Query {
     agentId: ID
     callCount: String
 
+  orderFinalPriceRequest(orderId: ID, requestId: ID): FinalPriceRequest
     """Cancellation reason id."""
     cancelReasonId: Int
     cityId: ID
@@ -5967,6 +6012,13 @@ input SaveLandingPageInput {
   publish: Boolean! = false
   reviews: LandingReviewsInput
   skus: [LandingSkuPriceInput!]!
+input RequestFinalTotalInput {
+  orderId: ID!
+
+  """Decimal string. Must be >= primaryTotal."""
+  total: String!
+}
+
   slug: String!
   template: LandingTemplate!
   thankYouMessage: String

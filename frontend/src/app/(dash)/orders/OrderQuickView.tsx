@@ -257,7 +257,7 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
 
               {/* The full page's Totals / Finance numbers, in dense
                   label-value widgets so the pop-up stays one screen. */}
-              <MiniTotals order={order} />
+              <MiniTotals order={order} onChanged={reload} />
               <MiniFinance order={order} />
               {/* The status switch is an ACTION surface, not a read. It shows
                   only when this user may actually move THIS order — advance or

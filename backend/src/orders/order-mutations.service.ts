@@ -293,6 +293,9 @@ export class OrderMutationsService {
     cancelReasonId?: number | null,
     delayedTo?: Date | null,
     source: DispatchSource = 'manual',
+    // Bulk callers invalidate ONCE for the whole batch (`invalidateMany`)
+    // instead of ~9 Redis round-trips per order.
+    deferInvalidate = false,
   ): Promise<StockWarning[]> {
     // ▲ CARRIER GATE (QS). While armed, WFD → DIP first makes the carrier accept
     // the parcel; a refusal stops the move here, before anything local changes.
@@ -604,8 +607,49 @@ export class OrderMutationsService {
     // After commit. Both halves — the status notification and any stock-band
     // alert its decrement triggered — go out together.
     this.notifications.publish(staged);
-    await this.invalidate(id, true); // status moved
+    if (!deferInvalidate) await this.invalidate(id, true); // status moved
     return warnings;
+  }
+
+  /**
+   * `invalidate(id, true)` for a whole batch: the same keys and namespaces, but
+   * each shared namespace is bumped ONCE (not once per order) and the per-order
+   * docs go in a single DEL. A 100-order bulk move used to fire ~900 Redis calls
+   * on the event loop that also serves every other request.
+   */
+  private async invalidateMany(
+    ids: bigint[],
+    countsMoved = true,
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    this.rollup.touch(ids);
+    const keys = ids.flatMap((i) => [orderCacheKey(i), orderFinKey(i)]);
+    let merchants: bigint[] = [];
+    if (countsMoved) try {
+      const rows = await this.db.order.findMany({
+        where: { id: { in: ids } },
+        select: { merchantId: true },
+        distinct: ['merchantId'],
+      });
+      merchants = rows.map((r) => r.merchantId);
+    } catch {
+      /* never fail the write over a cache signal */
+    }
+    await Promise.all([
+      this.cache.del(...keys),
+      bumpOrderViews(this.cache),
+      this.cache.bumpVersion(OPS_PERF_CACHE_NS),
+      ...(countsMoved
+        ? [
+            ...merchants.map((m) => this.cache.bumpVersion(walletFeesNs(m))),
+            this.cache.bumpVersion(WALLET_LIST_NS),
+            this.cache.bumpVersion(INVOICES_LIST_NS),
+            this.cache.bumpVersion(REPORTS_CACHE_NS),
+            this.cache.bumpVersion(INSIGHTS_CACHE_NS),
+            this.cache.bumpVersion(AGENT_PERF_CACHE_NS),
+          ]
+        : []),
+    ]);
   }
 
   /**
@@ -693,7 +737,12 @@ export class OrderMutationsService {
         )
       : new Map<string, string>();
 
-    const POOL = 6;
+    // Small pool: leaves DB connections free for every other request while the
+    // batch runs (a pool-wide hold is what made the app look offline).
+    const POOL = 3;
+    const movedIds: bigint[] = [];
+    const t0 = Date.now();
+    let slowest = 0;
     let cursor = 0;
     const worker = async (): Promise<void> => {
       for (;;) {
@@ -717,6 +766,7 @@ export class OrderMutationsService {
           continue;
         }
 
+        const tOrder = Date.now();
         try {
           const warnings = await this.transition(
             id,
@@ -725,7 +775,10 @@ export class OrderMutationsService {
             cancelReasonId ?? null,
             delayedTo ?? null,
             source,
+            true,
           );
+          slowest = Math.max(slowest, Date.now() - tOrder);
+          movedIds.push(id);
           for (const w of warnings) warnByKey.set(w.skuId.toString(), w);
           outcomes[i] = { orderId: key, kind: 'moved', message: null };
         } catch (e) {
@@ -751,6 +804,13 @@ export class OrderMutationsService {
 
     await Promise.all(
       Array.from({ length: Math.min(POOL, ids.length) }, worker),
+    );
+    const tInv = Date.now();
+    await this.invalidateMany(movedIds);
+    // Checkpoint (debug ladder step 2): where does a bulk move spend its time?
+    console.log(
+      `[bulkTransition] to=${to} n=${ids.length} moved=${movedIds.length} ` +
+        `loop=${tInv - t0}ms slowestOrder=${slowest}ms invalidate=${Date.now() - tInv}ms`,
     );
 
     const moved = outcomes.filter((o) => o.kind === 'moved').length;
@@ -983,7 +1043,7 @@ export class OrderMutationsService {
       }
     };
     await Promise.all(
-      Array.from({ length: Math.min(6, ids.length) }, worker),
+      Array.from({ length: Math.min(3, ids.length) }, worker),
     );
 
     return {
@@ -1008,6 +1068,7 @@ export class OrderMutationsService {
    */
   async bulkMarkPaid(orderIds: bigint[], actorId: bigint) {
     const actorLabel = await this.actorLabels.labelFor(actorId);
+    const touched: bigint[] = [];
     const res = await this.runPerOrder(orderIds, async (id) => {
       let skip: string | null = null;
       await withDeadlockRetry(() =>
@@ -1061,10 +1122,11 @@ export class OrderMutationsService {
           actorId,
           actorLabel,
         });
-        await this.invalidate(id, true);
+        touched.push(id);
       }
       return skip;
     });
+    await this.invalidateMany(touched);
     return res;
   }
 
@@ -1081,6 +1143,7 @@ export class OrderMutationsService {
    */
   async bulkRefund(orderIds: bigint[], actorId: bigint) {
     const actorLabel = await this.actorLabels.labelFor(actorId);
+    const touched: bigint[] = [];
     const res = await this.runPerOrder(orderIds, async (id) => {
       let skip: string | null = null;
       await withDeadlockRetry(
@@ -1129,10 +1192,11 @@ export class OrderMutationsService {
           actorId,
           actorLabel,
         });
-        await this.invalidate(id, true);
+        touched.push(id);
       }
       return skip;
     });
+    await this.invalidateMany(touched);
     return res;
   }
 
@@ -1191,7 +1255,7 @@ export class OrderMutationsService {
 
     // Each touched order's document carries `agentId`, so drop them all; the
     // queue's own 30s window covers the list side (see `invalidate`).
-    await Promise.all(orderIds.map((id) => this.invalidate(id)));
+    await this.invalidateMany(orderIds, false);
     // Assignment moves `agent_id` and `assigned_at` — both are Reports filter
     // dimensions (agent filter, ASSIGNED date-type), so orphan the reports too.
     if (affected.count > 0) {

@@ -215,6 +215,7 @@ export function BulkStatusDialog({ open, orderIds, onClose, onDone }: Props) {
       open={open}
       onClose={onClose}
       busy={busy}
+      busyLabel={t("orders.bulkWorking", { n: count })}
       title={t("orders.bulkStatusTitle", { n: countLabel })}
       description={
         target

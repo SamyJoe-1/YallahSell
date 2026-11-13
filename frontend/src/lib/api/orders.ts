@@ -106,6 +106,8 @@ export interface OrderRow {
   grandTotal: string;
   /** finalTotal ?? grandTotal — what the customer actually pays. Decimal string. */
   payableTotal: string;
+  /** Pending final-price request id (121) — drives the pen icon + heartbeat. */
+  finalRequestId: string | null;
   /** Queue money badge: estimated / actual profit, or fees owed. NULL = none. */
   profitKind: "estimated" | "actual" | "fees" | null;
   profitAmount: string | null;
@@ -293,6 +295,8 @@ export interface OrderCapabilities {
   /** `orders.sellPrice.edit` — change an up-sell / cross-sell unit price. */
   editSellPrice: boolean;
   editFinalTotal: boolean;
+  /** May "Send to Review" instead of saving (no direct final-price edit). */
+  requestFinalTotal: boolean;
   advanceStatus: boolean;
   cancelOrder: boolean;
   backToPending: boolean;
@@ -492,7 +496,7 @@ const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
   merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
-  idPrefix idSuffix grandTotal payableTotal profitKind profitAmount integrationId firstProductEn firstProductAr
+  idPrefix idSuffix grandTotal payableTotal finalRequestId profitKind profitAmount integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged payment createdAt updatedAt
 `;
 
@@ -742,7 +746,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          }
          nextStatuses nextDispatchStages itemsEditable canBackToPending delayedTo
          can {
-           editItems editClient editPrimaryTotal editSellPrice editFinalTotal
+           editItems editClient editPrimaryTotal editSellPrice editFinalTotal requestFinalTotal
            advanceStatus cancelOrder backToPending resetOrder logContact
            advanceDispatch
            viewFees viewMarketerFinance viewCompanyFinance viewMerchant
@@ -1278,6 +1282,59 @@ export function setOrderFinalTotal(
        setOrderFinalTotal(input: $input)
      }`,
     { input: { orderId, total } },
+    { auth: true },
+  ).then(() => undefined);
+}
+
+export interface FinalPriceRequest {
+  id: string;
+  orderId: string;
+  status: "pending" | "approved" | "rejected";
+  oldTotal: string;
+  newTotal: string;
+  rejectReason: string | null;
+  requestedById: string;
+  requestedByName: string | null;
+  decidedByName: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+const FPR_FIELDS = `id orderId status oldTotal newTotal rejectReason requestedById requestedByName decidedByName createdAt decidedAt`;
+
+/** Latest request of an order (page bar) or one by id (queue pop-up). */
+export function fetchFinalPriceRequest(
+  by: { orderId: string } | { requestId: string },
+): Promise<FinalPriceRequest | null> {
+  return gql<{ orderFinalPriceRequest: FinalPriceRequest | null }>(
+    `query FinalPriceRequest($orderId: ID, $requestId: ID) {
+       orderFinalPriceRequest(orderId: $orderId, requestId: $requestId) { ${FPR_FIELDS} }
+     }`,
+    { orderId: "orderId" in by ? by.orderId : null, requestId: "requestId" in by ? by.requestId : null },
+    { auth: true },
+  ).then((d) => d.orderFinalPriceRequest);
+}
+
+export function requestOrderFinalTotal(orderId: string, total: string): Promise<void> {
+  return gql<{ requestOrderFinalTotal: boolean }>(
+    `mutation RequestOrderFinalTotal($input: RequestFinalTotalInput!) {
+       requestOrderFinalTotal(input: $input)
+     }`,
+    { input: { orderId, total } },
+    { auth: true },
+  ).then(() => undefined);
+}
+
+export function decideFinalPriceRequest(
+  requestId: string,
+  approve: boolean,
+  reason?: string,
+): Promise<void> {
+  return gql<{ decideOrderFinalTotalRequest: boolean }>(
+    `mutation DecideFinalTotalRequest($input: DecideFinalTotalRequestInput!) {
+       decideOrderFinalTotalRequest(input: $input)
+     }`,
+    { input: { requestId, approve, reason: reason?.trim() || null } },
     { auth: true },
   ).then(() => undefined);
 }

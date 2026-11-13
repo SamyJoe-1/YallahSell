@@ -229,7 +229,7 @@ export default function OrderViewPage() {
           order={order}
           onSaved={reload}
         />
-        <TotalsCard order={order} onChanged={reload} />
+        <TotalsCard order={order} onChanged={reload} showReviewBar />
       </div>
 
       <div className="grid gap-3 xl:grid-cols-2">

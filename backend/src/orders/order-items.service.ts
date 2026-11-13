@@ -918,7 +918,27 @@ export class OrderItemsService {
     actorId: bigint,
   ): Promise<void> {
     const actorLabel = await this.actorLabels.labelFor(actorId);
-    await this.db.$transaction(async (tx) => {
+    await this.db.$transaction((tx) =>
+      this.applyFinalTotal(tx, orderId, total, actorId, actorLabel),
+    );
+    await this.afterFinalTotalChange(orderId);
+  }
+
+  /**
+   * The body of {@link setFinalTotal}, runnable inside a CALLER's transaction —
+   * the final-price REQUEST approval (FinalPriceRequestsService) applies the
+   * price through this exact method, in the same transaction that flips the
+   * request to approved, so a direct edit and an approved request can never
+   * follow different rules. Call {@link afterFinalTotalChange} once committed.
+   */
+  async applyFinalTotal(
+    tx: Prisma.TransactionClient,
+    orderId: bigint,
+    total: string | null,
+    actorId: bigint,
+    actorLabel: string | null,
+  ): Promise<void> {
+    {
       const order = await tx.order.findFirst({
         where: { id: orderId, deletedAt: null },
         select: {
@@ -994,8 +1014,11 @@ export class OrderItemsService {
         actorId,
         actorLabel,
       });
-    });
+    }
+  }
 
+  /** Cache + rollup fan-out after a final-price change has COMMITTED. */
+  async afterFinalTotalChange(orderId: bigint): Promise<void> {
     await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
     await bumpOrderViews(this.cache);

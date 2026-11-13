@@ -16,6 +16,7 @@ import {
   markNotificationRead,
   saveNotificationPrefs,
   subscribeToNotifications,
+  type LiveNotification,
   type NotificationItem,
   type NotificationSettings,
   type NotificationType,
@@ -265,41 +266,66 @@ export function useNotifications() {
     // Same lifetime as the subscription below — ask once per dashboard
     // session, not once per event.
     requestNotificationPermission();
-    return subscribeToNotifications(
+    // ▲ COALESCED. A bulk status change on the server emits one notification
+    // PER ORDER in a burst. Handling each on its own meant N desktop toasts, N
+    // audio plays and 2N count requests landing in the same tick — the page
+    // froze and the connection looked dead. Arrivals are buffered for 300ms and
+    // handled ONCE: one count refresh, one state write, and (past 2) a single
+    // summary toast instead of a stack.
+    let buffer: LiveNotification[] = [];
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const flush = (): void => {
+      timer = null;
+      const batch = buffer;
+      buffer = [];
+      if (batch.length === 0) return;
+      if (batch.length <= 2) {
+        batch.forEach(fireBrowserNotification);
+      } else {
+        fireBrowserNotification({
+          ...batch[0],
+          id: `batch-${Date.now()}`,
+          title: `${batch.length} new notifications`,
+          body: null,
+        });
+      }
+      setUnread((u) => u + batch.length);
+      void refreshCount();
+      if (!loadedOnceRef.current) return;
+      const fresh = batch.filter((n) => matchesActiveTab(n.type));
+      if (fresh.length === 0) return;
+      setItems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const add = fresh
+          .filter((n) => !seen.has(n.id))
+          .reverse()
+          .map((n) => ({
+            id: n.id,
+            type: n.type,
+            title: n.title,
+            body: n.body,
+            data: n.data ? JSON.stringify(n.data) : null,
+            entityType: n.entityType,
+            entityId: n.entityId,
+            itemCount: n.itemCount,
+            actorLabel: n.actorLabel,
+            createdAt: n.createdAt,
+            read: false,
+          }));
+        return add.length ? [...add, ...prev] : prev;
+      });
+    };
+    const unsubscribe = subscribeToNotifications(
       (n) => {
-        fireBrowserNotification(n);
-        setUnread((u) => u + 1);
-        // The tab pills are server truth, not derived from `items` — a live
-        // arrival has to re-ask for them. (`refreshCount` is stable.)
-        void refreshCount();
-        // Prepend only if the feed is already on screen AND the arrival belongs
-        // to the tab being shown — otherwise it would appear under a tab it is
-        // not part of, and vanish on the next refetch. (The pill still moves;
-        // `refreshCount` above handles that.)
-        if (!loadedOnceRef.current || !matchesActiveTab(n.type)) return;
-        setItems((prev) =>
-          prev.some((p) => p.id === n.id)
-            ? prev
-            : [
-                {
-                  id: n.id,
-                  type: n.type,
-                  title: n.title,
-                  body: n.body,
-                  data: n.data ? JSON.stringify(n.data) : null,
-                  entityType: n.entityType,
-                  entityId: n.entityId,
-                  itemCount: n.itemCount,
-                  actorLabel: n.actorLabel,
-                  createdAt: n.createdAt,
-                  read: false,
-                },
-                ...prev,
-              ],
-        );
+        buffer.push(n);
+        if (!timer) timer = setTimeout(flush, 300);
       },
       setLive,
     );
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
     // Both are stable useCallbacks — listed to satisfy the linter, they never
     // cause a re-subscribe.
   }, [refreshCount, matchesActiveTab]);
