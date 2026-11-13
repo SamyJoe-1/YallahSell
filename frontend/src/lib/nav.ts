@@ -152,7 +152,7 @@ export const NAV_SECTIONS: NavSection[] = [
         children: [
           { key: "users-all", labelKey: "nav.allUsers", href: "/users" },
           { key: "users-merchants", labelKey: "nav.merchants", href: "/users?group=merchants" },
-          { key: "users-ops", labelKey: "nav.operations", href: "/users?group=operations" },
+          { key: "users-agents", labelKey: "nav.agents", href: "/agents", permission: "agents.view" },
           { key: "users-finance", labelKey: "nav.finance", href: "/users?group=finance" },
         ],
       },
