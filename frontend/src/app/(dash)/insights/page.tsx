@@ -16,14 +16,13 @@ import type { Sheet } from "@/lib/analytics/export";
 import { fetchDialCodes } from "@/lib/api/geo";
 import {
   fetchInsights,
-  pollInsightsExportJob,
-  startInsightsExport,
   type InsightsAgent,
   type InsightsMerchant,
   type InsightsPayload,
   type InsightsTrendBucket,
 } from "@/lib/api/insights";
-import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { liftFraction, compact, delta, fmtMoney, num, pct, signed } from "@/lib/analytics/format";
+import { change, leadsText, liftItemsText, ratio, rateOnly, withLift } from "@/lib/analytics/sheetText";
 import { LiftLine } from "@/components/analytics/LiftLine";
 import { LeadsCell, LiftItemsCell } from "@/components/analytics/leadCells";
 
@@ -170,178 +169,119 @@ export default function InsightsPage() {
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
       `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
       `Currency: ${payload.displayCurrencySymbol} (${payload.displayCurrency})${payload.converted ? " (converted)" : ""}`,
-      `Rates are taken over orders that are NOT pending. Call times are UTC.`,
       `Generated: ${new Date().toLocaleString("en-GB")}`,
     ];
     const sm = payload.summary;
-    return [
+    const text = (header: string, width: number) => ({ header, width });
+    const sheets: Sheet[] = [
       {
-        name: "Summary",
+        name: "Overview",
         notes,
-        columns: [
-          { header: "Metric", width: 26 },
-          { header: "Value", width: 16 },
-          { header: "Basis", width: 44 },
-        ],
+        columns: [text("Card", 22), text("Value", 16), text("Change", 11)],
         rows: [
-          ["Marketplace products", sm.marketplaceProducts, `of ${sm.productsTotal} products on file`],
-          // Rates go in PRE-FORMATTED on this sheet. Its "Value" column holds
-          // counts and rates side by side, so it carries no cell format — and a
-          // raw 0.0666 in a column of whole numbers is read as six-hundredths of
-          // an order, not as 6.7%. The typed columns on the other sheets keep
-          // their fractions, where the percent format does the scaling.
-          ["Delivery rate", pct(sm.deliveryRate), `${sm.delivered} delivered of ${sm.deliveryDenom} shipped`],
-          ["Return rate", pct(sm.returnRate), `${sm.returned} returned of ${sm.deliveryDenom} shipped`],
-          ["Contacts logged", sm.calls, `phone ${sm.callsPhone} · WhatsApp ${sm.callsWhatsapp} · email ${sm.callsEmail}`],
-          ["Confirmation rate", pct(sm.confirmationRate), `reached confirmation ÷ ${sm.confirmDenom} eligible`],
-          ["Answer rate", pct(sm.answerRate), `${sm.answered} answered / ${sm.noAnswer} no answer (sent excluded)`],
-          ["Pending orders (untouched)", sm.pending, "still pending — nobody has started"],
+          isMerchant
+            ? ["Products", compact(sm.myProductsCount ?? 0), ""]
+            : ["Marketplace", compact(sm.marketplaceProducts), ""],
+          ["Delivery rate", pct(sm.deliveryRate), change(sm.deliveryRate, sm.deliveryRatePrev)],
+          ["Return rate", pct(sm.returnRate), change(sm.returnRate, sm.returnRatePrev)],
+          ["Calls", compact(sm.calls), change(sm.calls, sm.callsPrev)],
         ],
       },
       {
-        name: "Status breakdown",
+        name: "Order status breakdown",
         notes,
-        columns: [
-          { header: "Group", width: 18 },
-          { header: "Statuses", width: 26 },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Share", width: 11, format: "percent" },
-        ],
-        // Sub-rows follow their group; their share is of the GROUP total.
+        columns: [text("Status", 28), text("Orders", 11), text("Share", 11)],
         rows: payload.statusGroups.flatMap((g) => [
-          [g.label, g.statuses.join(", "), g.count, g.share],
-          ...g.children.map((c) => [
-            `   • ${c.label} (of ${g.label})`,
-            c.statuses.join(", "),
-            c.count,
-            c.share,
+          [g.label, num(g.count), pct(g.share)],
+          ...g.children.map((c) => [`   ${c.label}`, num(c.count), pct(c.share)]),
+        ]),
+      },
+      {
+        name: "Operational health",
+        notes,
+        columns: [text("Gauge", 18), text("Value", 12)],
+        rows: [
+          ["Confirmation", pct(sm.confirmationRate)],
+          ["Delivery", pct(sm.deliveryRate)],
+          ["Answer rate", pct(sm.answerRate)],
+          ["Returns", pct(sm.returnRate)],
+        ],
+      },
+      {
+        name: "Order outcomes over time",
+        notes,
+        columns: [text("Period", 14), text("Confirmed", 12), text("Delivered", 12), text("Returned", 12)],
+        rows: payload.trend.map((b) => [b.label, b.confirmed, b.delivered, b.returned]),
+      },
+    ];
+    if (!isMerchant) {
+      sheets.push(
+        {
+          name: "Call-center leaderboard",
+          notes,
+          columns: [
+            text("#", 5), text("Agent", 28), text("Leads", 26), text("Lift", 30), text("Calls", 16),
+            text("Confirmed", 16), text("Delivery", 16), text("Expected Revenue", 34), text("Sales", 16),
+          ],
+          rows: payload.agents.map((a, i) => [
+            i + 1,
+            `${a.name} (@${a.username})`,
+            leadsText(a.orders, a.hold, a.delayed),
+            liftItemsText(a.liftOrders, a.orders, a.upPcs, a.crossPcs),
+            ratio(a.answered, a.calls, a.answerRate),
+            ratio(a.confirmed, a.confirmDenom, a.confirmRate),
+            ratio(a.delivered, a.deliveryDenom, a.deliveryRate),
+            withLift(m, a.expectedRevenue, a.expectedLift),
+            m(a.sales),
           ]),
-        ]),
+        },
+        {
+          name: "Merchants leaderboard",
+          notes,
+          columns: [
+            text("#", 5), text("Merchant", 28), text("Leads", 26), text("Lift", 30), text("Confirmation", 16),
+            text("Cancellation", 16), text("Delivery", 16), text("Return", 16), text("Expected Revenue", 34), text("Sales", 16),
+          ],
+          rows: payload.merchants.map((x, i) => [
+            i + 1,
+            `${x.name} (#${x.merchantId})`,
+            leadsText(x.leads, x.hold, x.delayed),
+            liftItemsText(x.liftOrders, x.leads, x.upPcs, x.crossPcs),
+            ratio(x.confirmed, x.confirmDenom, x.confirmRate),
+            ratio(x.cancelled, x.leads, x.cancelRate),
+            ratio(x.delivered, x.deliveryDenom, x.deliveryRate),
+            ratio(x.returned, x.deliveryDenom, x.returnRate),
+            withLift(m, x.expectedRevenue, x.expectedLift),
+            m(x.sales),
+          ]),
+        },
+      );
+    }
+    sheets.push(
+      {
+        name: "Fulfilment outcomes",
+        notes,
+        columns: [text("Period", 14), text("Delivered", 12), text("In transit", 12), text("Returned", 12)],
+        rows: payload.trend.map((b) => [b.label, b.delivered, b.inTransit, b.returned]),
       },
       {
-        name: "Outcomes over time",
+        name: "Fulfilment scorecard",
         notes,
         columns: [
-          { header: "Bucket", width: 14 },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Non-pending", width: 13, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "In transit", width: 12, format: "int" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Returned", width: 11, format: "int" },
-          { header: "Delivery rate", width: 14, format: "percent" },
-          { header: "Return rate", width: 13, format: "percent" },
+          text("Period", 14), text("Delivered", 12), text("In transit", 12), text("Returned", 12),
+          text("Deliv. rate", 13), text("Return rate", 13),
         ],
-        rows: payload.trend.map((b) => [
+        rows: [...payload.trend].reverse().map((b) => [
           b.label,
-          b.orders,
-          b.handled,
-          b.confirmed,
-          b.inTransit,
           b.delivered,
+          b.inTransit,
           b.returned,
-          b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0,
-          b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0,
+          rateOnly(b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0, b.deliveryDenom),
+          rateOnly(b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0, b.deliveryDenom),
         ]),
       },
       {
-        name: "Agents",
-        notes,
-        columns: [
-          { header: "Agent", width: 24 },
-          { header: "Username", width: 18 },
-          { header: "Leads", width: 10, format: "int" },
-          { header: "Hold", width: 10, format: "int" },
-          { header: "Delayed", width: 10, format: "int" },
-          { header: "Lift orders", width: 12, format: "int" },
-          { header: "Up pcs", width: 10, format: "int" },
-          { header: "Cross pcs", width: 11, format: "int" },
-          { header: "Answered", width: 12, format: "int" },
-          { header: "Calls", width: 11, format: "int" },
-          { header: "Answer rate", width: 13, format: "percent" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Confirm rate", width: 14, format: "percent" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
-          { header: "Exp. lift", width: 12, format: "money" },
-          { header: "Exp. lift %", width: 12, format: "percent" },
-          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
-        ],
-        rows: payload.agents.map((a) => [
-          a.name,
-          a.username,
-          a.orders,
-          a.hold,
-          a.delayed,
-          a.liftOrders,
-          a.upPcs,
-          a.crossPcs,
-          a.answered,
-          a.calls,
-          a.answerRate,
-          a.confirmed,
-          a.confirmRate,
-          a.delivered,
-          a.deliveryRate,
-          Number(a.expectedRevenue),
-          Number(a.expectedLift),
-          liftFraction(a.expectedLift, a.expectedRevenue) ?? 0,
-          Number(a.sales),
-        ]),
-      },
-      {
-        name: "Merchants",
-        notes,
-        columns: [
-          { header: "Merchant", width: 24 },
-          { header: "ID", width: 10 },
-          { header: "Leads", width: 10, format: "int" },
-          { header: "Hold", width: 10, format: "int" },
-          { header: "Delayed", width: 10, format: "int" },
-          { header: "Lift orders", width: 12, format: "int" },
-          { header: "Up pcs", width: 10, format: "int" },
-          { header: "Cross pcs", width: 11, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Confirm rate", width: 13, format: "percent" },
-          { header: "Cancelled", width: 11, format: "int" },
-          { header: "Cancel rate", width: 12, format: "percent" },
-          { header: "Delivered", width: 11, format: "int" },
-          { header: "Shipped", width: 10, format: "int" },
-          { header: "Delivery rate", width: 13, format: "percent" },
-          { header: "Returned", width: 10, format: "int" },
-          { header: "Return rate", width: 12, format: "percent" },
-          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
-          { header: "Exp. lift", width: 12, format: "money" },
-          { header: "Exp. lift %", width: 12, format: "percent" },
-          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
-        ],
-        rows: payload.merchants.map((x) => [
-          x.name,
-          `#${x.merchantId}`,
-          x.leads,
-          x.hold,
-          x.delayed,
-          x.liftOrders,
-          x.upPcs,
-          x.crossPcs,
-          x.confirmed,
-          x.confirmRate,
-          x.cancelled,
-          x.cancelRate,
-          x.delivered,
-          x.deliveryDenom,
-          x.deliveryRate,
-          x.returned,
-          x.returnRate,
-          Number(x.expectedRevenue),
-          Number(x.expectedLift),
-          liftFraction(x.expectedLift, x.expectedRevenue) ?? 0,
-          Number(x.sales),
-        ]),
-      },
-      {
-        name: "Call load",
+        name: "Call activity by hour",
         notes,
         columns: [
           { header: "Weekday (UTC)", width: 14 },
@@ -350,15 +290,14 @@ export default function InsightsPage() {
         rows: WEEKDAYS.map((day, wd) => [
           day,
           ...Array.from({ length: 24 }, (_, hr) => {
-            const cell = payload.callLoad.find(
-              (c) => c.weekday === wd && c.hour === hr,
-            );
-            return cell ? cell.calls : 0;
+            const cell = payload.callLoad.find((c) => c.weekday === wd && c.hour === hr);
+            return cell ? cell.answered + cell.noAnswer + cell.sent : 0;
           }),
         ]),
       },
-    ];
-  }, [payload, apiInput]);
+    );
+    return sheets;
+  }, [payload, apiInput, isMerchant, m]);
 
   return (
     <div className="cs-report pb-10">
@@ -368,7 +307,7 @@ export default function InsightsPage() {
         data={data}
         buildSheets={buildSheets}
         exportBase="Insights"
-        server={{ start: startInsightsExport, poll: pollInsightsExportJob }}
+        printPdf
       />
 
       {error && (

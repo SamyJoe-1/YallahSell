@@ -188,7 +188,6 @@ export class ReportsExportService {
         ],
         rows: [
           [`Revenue (${cur})`, p.summary.revenue, p.summary.revenuePrev],
-          [`Revenue lift (${cur})`, liftLabel(p.summary.revenueLift, p.summary.revenue), ''],
           ['Orders', p.summary.orders, p.summary.ordersPrev],
           ['Delivered', p.summary.delivered, p.summary.deliveredPrev],
           [
@@ -200,7 +199,7 @@ export class ReportsExportService {
       },
       {
         heading: 'Trend by bucket',
-        note: 'Every bucket in the window. Orders = all; Confirmed = reached confirmation; Delivered = currently delivered.',
+        note: 'Every bucket in the window. Orders = all; Confirmed = reached confirmation; Delivered = currently delivered; Up-sell / Cross-sell = orders carrying at least one such line (yes/no per order) and their share of the bucket.',
         columns: [
           { header: 'Bucket', width: 'auto' },
           { header: 'Orders', align: 'right' },
@@ -212,6 +211,10 @@ export class ReportsExportService {
           { header: 'In transit', align: 'right' },
           { header: 'Returned', align: 'right' },
           { header: 'Cancelled', align: 'right' },
+          { header: 'Up-sell', align: 'right' },
+          { header: 'Up %', align: 'right' },
+          { header: 'Cross-sell', align: 'right' },
+          { header: 'Cross %', align: 'right' },
         ],
         rows: p.trend.map((b) => [
           b.label,
@@ -224,6 +227,10 @@ export class ReportsExportService {
           b.mixInTransit,
           b.mixReturned,
           b.mixCancelled,
+          b.upsellOrders,
+          rate(b.orders > 0 ? b.upsellOrders / b.orders : 0),
+          b.crossSellOrders,
+          rate(b.orders > 0 ? b.crossSellOrders / b.orders : 0),
         ]),
       },
       {

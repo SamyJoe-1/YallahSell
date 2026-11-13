@@ -42,6 +42,7 @@ async function downloadJobFile(url: string, filename: string): Promise<void> {
 
 export async function movementSheet(filter: StockReportFilterInput): Promise<Sheet> {
   const rows: Array<Array<string | number | null>> = [];
+  let withBy = false;
   for (let page = 1; (page - 1) * PAGE < XLSX_ROW_CAP; page++) {
     const res = await fetchStockMovements(filter, {
       page,
@@ -57,28 +58,34 @@ export async function movementSheet(filter: StockReportFilterInput): Promise<She
         r.ownership === "MERCHANT"
           ? `Merchant${r.ownerName ? ` — ${r.ownerName}` : ""}`
           : "Marketplace",
+        r.byName ?? null,
         r.orderId ? `#${r.orderId}` : null,
         r.statusAtMove,
         r.qty,
         r.stockAfter,
       ]);
+      if (r.byName) withBy = true;
     }
     if (res.rows.length < PAGE || page * PAGE >= res.total) break;
   }
-  return {
-    name: "Stock movements",
-    columns: [
-      { header: "Date", width: 17 },
-      { header: "SKU", width: 26 },
-      { header: "Product", width: 34 },
-      { header: "Ownership", width: 20 },
-      { header: "Order", width: 10 },
-      { header: "Status at move", width: 14 },
-      { header: "Qty", width: 8, format: "int" },
-      { header: "Stock after", width: 12, format: "int" },
-    ],
-    rows,
-  };
+  // "By" (who moved the stock) is shown to staff only — the server never sends
+  // it to a merchant, so a merchant's file has no such column at all.
+  const columns: Sheet["columns"] = [
+    { header: "Date", width: 17 },
+    { header: "SKU", width: 26 },
+    { header: "Product", width: 34 },
+    { header: "Ownership", width: 20 },
+    { header: "By", width: 22 },
+    { header: "Order", width: 10 },
+    { header: "Status at move", width: 14 },
+    { header: "Qty", width: 8, format: "int" },
+    { header: "Stock after", width: 12, format: "int" },
+  ];
+  if (!withBy) {
+    columns.splice(4, 1);
+    for (const r of rows) r.splice(4, 1);
+  }
+  return { name: "Stock movements", columns, rows };
 }
 
 export async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {

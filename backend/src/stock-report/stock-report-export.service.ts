@@ -223,6 +223,7 @@ export class StockReportExportService {
     let capped = false;
     let unitsIn = 0;
     let unitsOut = 0;
+    let withBy = false;
     for (; (page - 1) * PAGE < PDF_ROW_CAP; page++) {
       const q = new StockMovementQueryArgs();
       q.page = page;
@@ -241,13 +242,32 @@ export class StockReportExportService {
           r.ownership === StockOwnership.MERCHANT
             ? `Merchant${r.ownerName ? ` — ${r.ownerName}` : ''}`
             : 'Marketplace',
+          r.byName ?? '—',
           r.orderId ? `#${r.orderId}` : '—',
           r.statusAtMove,
           r.qty > 0 ? `+${r.qty}` : String(r.qty),
           r.stockAfter,
         ]);
+        if (r.byName) withBy = true;
       }
       if (res.rows.length < PAGE || page * PAGE >= res.total) break;
+    }
+    // "By" is staff-only data; when the server sent none (merchant caller) the
+    // column is dropped, matching the page.
+    const columns: PdfSection['columns'] = [
+      { header: 'Date', width: 'auto' },
+      { header: 'SKU', width: '*' },
+      { header: 'Product', width: '*' },
+      { header: 'Ownership', width: 'auto' },
+      { header: 'By', width: 'auto' },
+      { header: 'Order', width: 'auto' },
+      { header: 'Status at move', width: 'auto' },
+      { header: 'Qty', align: 'right' },
+      { header: 'Stock after', align: 'right' },
+    ];
+    if (!withBy) {
+      columns.splice(4, 1);
+      for (const r of rows) r.splice(4, 1);
     }
 
     return [
@@ -258,16 +278,7 @@ export class StockReportExportService {
           (capped
             ? '  ·  SKU set was capped — narrow the filter for the full set'
             : ''),
-        columns: [
-          { header: 'Date', width: 'auto' },
-          { header: 'SKU', width: '*' },
-          { header: 'Product', width: '*' },
-          { header: 'Ownership', width: 'auto' },
-          { header: 'Order', width: 'auto' },
-          { header: 'Status at move', width: 'auto' },
-          { header: 'Qty', align: 'right' },
-          { header: 'Stock after', align: 'right' },
-        ],
+        columns,
         rows,
       },
     ];

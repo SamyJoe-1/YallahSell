@@ -173,47 +173,60 @@ export class InsightsExportService {
     const cur = p.displayCurrency;
     const rate = (n: number): string => `${(n * 100).toFixed(1)}%`;
     const s = p.summary;
+    // Same previous-window comparison the card chips show on the page.
+    const chg = (c: number, pv: number): string =>
+      pv === 0 ? '—' : `${c >= pv ? '+' : ''}${(((c - pv) / Math.abs(pv)) * 100).toFixed(1)}%`;
 
     return [
       {
         heading: 'Headline',
         columns: [
           { header: 'Metric', width: '*' },
-          { header: 'Value', align: 'right', width: 110 },
-          { header: 'Basis', width: 200 },
+          { header: 'Value', align: 'right', width: 90 },
+          { header: 'Previous', align: 'right', width: 80 },
+          { header: 'Change', align: 'right', width: 60 },
+          { header: 'Basis', width: 180 },
         ],
         rows: [
-          [
-            'Marketplace products',
-            s.marketplaceProducts,
-            `of ${s.productsTotal} products on file`,
-          ],
+          s.myProductsCount != null
+            ? ['Products (your product list)', s.myProductsCount, '', '', 'distinct products from your own list']
+            : ['Marketplace products', s.marketplaceProducts, '', '', `of ${s.productsTotal} products on file`],
           [
             'Delivery rate',
             rate(s.deliveryRate),
+            rate(s.deliveryRatePrev),
+            chg(s.deliveryRate, s.deliveryRatePrev),
             `${s.delivered} delivered of ${s.deliveryDenom} shipped (wfd/dip/delivered/returned)`,
           ],
           [
             'Return rate',
             rate(s.returnRate),
+            rate(s.returnRatePrev),
+            chg(s.returnRate, s.returnRatePrev),
             `${s.returned} returned of ${s.deliveryDenom} shipped (wfd/dip/delivered/returned)`,
           ],
           [
             'Contacts logged',
             s.calls,
+            s.callsPrev,
+            chg(s.calls, s.callsPrev),
             `phone ${s.callsPhone} · WhatsApp ${s.callsWhatsapp} · email ${s.callsEmail}`,
           ],
           [
             'Confirmation rate',
             rate(s.confirmationRate),
+            '',
+            '',
             `reached confirmation ÷ ${s.confirmDenom} eligible (excl. duplicated/pending/logistic)`,
           ],
           [
             'Answer rate',
             rate(s.answerRate),
+            '',
+            '',
             `${s.answered} answered / ${s.noAnswer} no answer (sent excluded)`,
           ],
-          ['Untouched orders', s.pending, 'still pending — nobody has started'],
+          ['Untouched orders', s.pending, '', '', 'still pending — nobody has started'],
         ],
       },
       {
@@ -248,6 +261,7 @@ export class InsightsExportService {
           { header: 'Delivered', align: 'right' },
           { header: 'Returned', align: 'right' },
           { header: 'Deliv. rate', align: 'right' },
+          { header: 'Return rate', align: 'right' },
         ],
         rows: p.trend.map((b) => [
           b.label,
@@ -258,6 +272,7 @@ export class InsightsExportService {
           b.delivered,
           b.returned,
           rate(b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0),
+          rate(b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0),
         ]),
       },
       {
@@ -276,8 +291,10 @@ export class InsightsExportService {
           { header: 'Calls', align: 'right' },
           { header: 'Answer rate', align: 'right' },
           { header: 'Confirmed', align: 'right' },
+          { header: 'Conf. denom', align: 'right' },
           { header: 'Conf. rate', align: 'right' },
           { header: 'Delivered', align: 'right' },
+          { header: 'Shipped', align: 'right' },
           { header: 'Deliv. rate', align: 'right' },
           { header: `Expected revenue (${cur})`, align: 'right' },
           { header: 'Exp. lift', align: 'right' },
@@ -296,8 +313,10 @@ export class InsightsExportService {
           a.calls,
           rate(a.answerRate),
           a.confirmed,
+          a.confirmDenom,
           rate(a.confirmRate),
           a.delivered,
+          a.deliveryDenom,
           rate(a.deliveryRate),
           a.expectedRevenue,
           liftLabel(a.expectedLift, a.expectedRevenue),
@@ -317,6 +336,7 @@ export class InsightsExportService {
           { header: 'Up pcs', align: 'right' },
           { header: 'Cross pcs', align: 'right' },
           { header: 'Confirmed', align: 'right' },
+          { header: 'Conf. denom', align: 'right' },
           { header: 'Conf. rate', align: 'right' },
           { header: 'Cancelled', align: 'right' },
           { header: 'Canc. rate', align: 'right' },
@@ -339,6 +359,7 @@ export class InsightsExportService {
           m.upPcs,
           m.crossPcs,
           m.confirmed,
+          m.confirmDenom,
           rate(m.confirmRate),
           m.cancelled,
           rate(m.cancelRate),
@@ -373,6 +394,28 @@ export class InsightsExportService {
             }),
           ],
         ),
+      },
+      {
+        heading: 'Call load detail (UTC)',
+        note: 'The split behind each heat-map cell: answered, no answer and contacted (a one-way message that went through). Only hours that saw a contact.',
+        columns: [
+          { header: 'Day', width: 'auto' },
+          { header: 'Hour', width: 'auto' },
+          { header: 'Contacts', align: 'right' },
+          { header: 'Answered', align: 'right' },
+          { header: 'No answer', align: 'right' },
+          { header: 'Contacted', align: 'right' },
+        ],
+        rows: [...p.callLoad]
+          .sort((a, b) => a.weekday - b.weekday || a.hour - b.hour)
+          .map((c) => [
+            WEEKDAYS[c.weekday] ?? String(c.weekday),
+            `${String(c.hour).padStart(2, '0')}:00`,
+            c.calls,
+            c.answered,
+            c.noAnswer,
+            c.sent,
+          ]),
       },
     ];
   }

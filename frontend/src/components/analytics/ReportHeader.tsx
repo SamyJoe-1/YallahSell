@@ -13,7 +13,13 @@ interface Props {
   /** Optional strap line. `/reports` passes none — the numbers speak. */
   description?: string;
   data: ReportData;
-  buildSheets: () => Sheet[];
+  buildSheets: () => Sheet[] | Promise<Sheet[]>;
+  /**
+   * PDF = the browser print of THIS page (WYSIWYG) instead of a server-built
+   * document. For pages that have no server PDF of their own — without this the
+   * menu falls back to the Reports money document, which is not what the page shows.
+   */
+  printPdf?: boolean;
   /** Filename stem for exports. */
   exportBase: string;
   /**
@@ -53,6 +59,7 @@ export function ReportHeader({
   extra,
   compact,
   server,
+  printPdf,
 }: Props) {
   const { filters, range } = data;
 
@@ -62,7 +69,7 @@ export function ReportHeader({
       filters={filters}
       range={range}
       base={exportBase}
-      reportInput={data.apiInput}
+      reportInput={printPdf ? undefined : data.apiInput}
       server={server}
       compact={compact}
     />

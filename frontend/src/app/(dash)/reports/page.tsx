@@ -15,6 +15,7 @@ import type { Sheet } from "@/lib/analytics/export";
 import { fetchDialCodes } from "@/lib/api/geo";
 import { fetchReport, type ReportPayload, type ReportProduct } from "@/lib/api/reports";
 import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { change, withLift } from "@/lib/analytics/sheetText";
 import { LiftLine } from "@/components/analytics/LiftLine";
 
 /**
@@ -155,125 +156,97 @@ export default function ReportsPage() {
       `Generated: ${new Date().toLocaleString("en-GB")}`,
     ];
     const s = payload.summary;
+    const col = (header: string, width: number) => ({ header: header, width });
+    const share = (n: number, orders: number): string => `${compact(n)} (${pct(orders > 0 ? n / orders : 0)})`;
     return [
       {
-        name: "Summary",
+        name: "Overview",
         notes,
-        columns: [
-          { header: "Metric", width: 22 },
-          { header: "This window", width: 16, format: "int" },
-          { header: "Previous window", width: 18, format: "int" },
-        ],
+        columns: [col("Card", 18), col("Value", 16), col("Change", 11)],
         rows: [
-          [`Revenue (${payload.displayCurrency})`, Number(s.revenue), Number(s.revenuePrev)],
-          [`Revenue lift (${payload.displayCurrency})`, Number(s.revenueLift), ""],
-          ["Orders", s.orders, s.ordersPrev],
-          ["Delivered", s.delivered, s.deliveredPrev],
-          [`Margin profit (${payload.displayCurrency})`, Number(s.marginProfit), Number(s.marginProfitPrev)],
+          ["Revenue", m(s.revenue), change(Number(s.revenue), Number(s.revenuePrev))],
+          ["Orders", compact(s.orders), change(s.orders, s.ordersPrev)],
+          ["Delivered", compact(s.delivered), change(s.delivered, s.deliveredPrev)],
+          ["Margin profit", m(s.marginProfit), change(Number(s.marginProfit), Number(s.marginProfitPrev))],
         ],
       },
       {
-        name: "Trend",
+        name: "Order volume",
         notes,
-        columns: [
-          { header: "Bucket", width: 14 },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "Margin profit", width: 15, format: "money" },
-          { header: "Processing", width: 12, format: "int" },
-          { header: "In transit", width: 12, format: "int" },
-          { header: "Returned", width: 11, format: "int" },
-          { header: "Cancelled", width: 12, format: "int" },
-        ],
+        columns: [col("Period", 14), col("Total orders", 20), col("Up-sell", 18), col("Cross-sell", 18)],
         rows: payload.trend.map((b) => [
           b.label,
-          b.orders,
-          b.confirmed,
-          b.delivered,
-          Number(b.revenue),
-          Number(b.marginProfit),
-          b.mixProcessing,
-          b.mixInTransit,
-          b.mixReturned,
-          b.mixCancelled,
+          `${compact(b.orders)} (${pct(s.orders > 0 ? b.orders / s.orders : 0)})`,
+          share(b.upsellOrders, b.orders),
+          share(b.crossSellOrders, b.orders),
+        ]),
+      },
+      {
+        name: "Confirmed and delivered",
+        notes,
+        columns: [col("Period", 14), col("Confirmed orders", 18), col("Delivered orders", 18)],
+        rows: payload.trend.map((b) => [b.label, b.confirmed, b.delivered]),
+      },
+      {
+        name: "Revenue and margin profit",
+        notes,
+        columns: [col("Period", 14), col("Revenue (delivered)", 22), col("Margin profit (delivered)", 26)],
+        rows: payload.trend.map((b) => [b.label, m(b.revenue), m(b.marginProfit)]),
+      },
+      {
+        name: "Fulfilment mix",
+        notes,
+        columns: [
+          col("Period", 14), col("Processing", 12), col("In transit", 12), col("Delivered", 12),
+          col("Returned", 12), col("Cancelled", 12),
+        ],
+        rows: payload.trend.map((b) => [
+          b.label, b.mixProcessing, b.mixInTransit, b.mixDelivered, b.mixReturned, b.mixCancelled,
         ]),
       },
       {
         name: "Revenue by market",
         notes,
-        columns: [
-          { header: "Market", width: 22 },
-          { header: "Code", width: 8 },
-          { header: "Currency", width: 10 },
-          { header: "Revenue (local)", width: 16, format: "money" },
-          { header: "Revenue (USD)", width: 15, format: "money" },
-        ],
-        rows: payload.revenueByMarket.map((r) => [
-          r.name,
-          r.code,
-          `${r.currencySymbol} (${r.currency})`,
-          Number(r.revenueLocal),
-          Number(r.revenueBase),
-        ]),
+        columns: [col("Market", 24), col("Revenue", 18)],
+        rows: payload.revenueByMarket
+          .slice(0, 7)
+          .map((r) => [r.name, m(payload.converted ? r.revenueBase : r.revenueLocal)]),
       },
       {
         name: "Market performance",
         notes,
         columns: [
-          { header: "Market", width: 22 },
-          { header: "Code", width: 8 },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Delivery rate", width: 14, format: "percent" },
-          { header: "RTO rate", width: 12, format: "percent" },
-          { header: `Margin (${payload.displayCurrency})`, width: 16, format: "money" },
-          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
-          { header: "Lift", width: 12, format: "money" },
-          { header: "Lift %", width: 10, format: "percent" },
+          col("#", 5), col("Market", 24), col("Orders", 11), col("Delivered", 11), col("Deliv. rate", 13),
+          col("RTO rate", 12), col("Margin", 16), col("Revenue", 34),
         ],
-        rows: payload.marketPerformance.map((r) => [
+        rows: payload.marketPerformance.map((r, i) => [
+          i + 1,
           r.name,
-          r.code,
-          r.orders,
-          r.delivered,
-          r.deliveryRate,
-          r.rtoRate,
-          Number(r.marginProfit),
-          Number(r.revenue),
-          Number(r.revenueLift),
-          liftFraction(r.revenueLift, r.revenue) ?? 0,
+          num(r.orders),
+          num(r.delivered),
+          pct(r.deliveryRate),
+          pct(r.rtoRate),
+          m(r.marginProfit),
+          withLift(m, r.revenue, r.revenueLift),
         ]),
       },
       {
         name: "Top products",
         notes,
         columns: [
-          { header: "Product", width: 30 },
-          { header: "Category", width: 20 },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
-          { header: "Lift", width: 12, format: "money" },
-          { header: "Lift %", width: 10, format: "percent" },
-          { header: `Margin (${payload.displayCurrency})`, width: 16, format: "money" },
+          col("#", 5), col("Product", 34), col("Orders", 11), col("Delivered", 16), col("Revenue", 34), col("Margin", 16),
         ],
-        rows: payload.topProducts.map((p) => [
+        rows: payload.topProducts.map((p, i) => [
+          i + 1,
           p.name,
-          p.category ?? "",
-          p.orders,
-          p.delivered,
-          p.deliveryRate,
-          Number(p.revenue),
-          Number(p.revenueLift),
-          liftFraction(p.revenueLift, p.revenue) ?? 0,
-          Number(p.marginProfit),
+          num(p.orders),
+          `${num(p.delivered)} (${pct(p.deliveryRate)})`,
+          withLift(m, p.revenue, p.revenueLift),
+          m(p.marginProfit),
         ]),
       },
     ];
-  }, [payload, apiInput]);
+  }, [payload, apiInput, m]);
 
   const productColumns: Array<RankColumn<ReportProduct>> = [
     {
@@ -367,6 +340,7 @@ export default function ReportsPage() {
         data={data}
         buildSheets={buildSheets}
         exportBase="Analytics"
+        printPdf
       />
 
       {error && (

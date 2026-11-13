@@ -55,7 +55,10 @@ export function RankTable<T>({
   className,
 }: Props<T>) {
   const [expanded, setExpanded] = React.useState(false);
-  const visible = limit && !expanded ? rows.slice(0, limit) : rows;
+  // Every row is rendered; the ones past `limit` are only hidden on screen, so the
+  // printed page (PDF) carries the WHOLE table, not just the top of it.
+  const visible = rows;
+  const collapsed = !!limit && !expanded;
 
   // Bars are scaled per column against the LARGEST value in the whole set, not
   // just the visible page, so expanding the table does not silently rescale
@@ -98,7 +101,10 @@ export function RankTable<T>({
             {visible.map((row, i) => (
               <tr
                 key={rowKey(row, i)}
-                className="border-b border-[var(--border)]/50 last:border-0 hover:bg-[var(--surface-muted)]/60"
+                className={cn(
+                  "border-b border-[var(--border)]/50 last:border-0 hover:bg-[var(--surface-muted)]/60",
+                  collapsed && i >= (limit ?? 0) && "hidden print:table-row",
+                )}
               >
                 {ranked && (
                   <td className="py-2 pe-1">

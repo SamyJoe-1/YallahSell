@@ -349,8 +349,8 @@ export default function OperationPerformancePage() {
     return cols;
   };
 
-  const buildSheets = React.useCallback((): Sheet[] => {
-    if (!payload) return [];
+  const buildSheets = React.useCallback(async (): Promise<Sheet[]> => {
+    if (!payload || !filter) return [];
     const notes = [
       `YallahSell — Operation performance`,
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
@@ -359,59 +359,85 @@ export default function OperationPerformancePage() {
       `Generated: ${new Date().toLocaleString("en-GB")}`,
     ];
     const p = payload;
-    const rowsOf = (pg: OpOrdersPage | null, scope: OpOrdersScope) =>
-      (pg?.rows ?? []).map((r) => [
-        r.id,
+    // The page shows ONE page of each table; the workbook carries EVERY order
+    // the filters match (100 per request, capped so a runaway window cannot hang
+    // the browser — the notes say so if the cap is hit).
+    const CAP = 5000;
+    const fetchAll = async (scope: OpOrdersScope, sortKey: OpOrdersSort) => {
+      const rows: OpOrderRow[] = [];
+      let serverNow: string | null = null;
+      let total = 0;
+      for (let pg = 1; rows.length < CAP; pg++) {
+        const r = await fetchOperationPerformanceOrders(filter, {
+          scope,
+          page: pg,
+          pageSize: 100,
+          sort: sortKey,
+          dir: "DESC",
+        });
+        serverNow = r.serverNow;
+        total = r.total;
+        rows.push(...r.rows);
+        if (r.rows.length < 100 || rows.length >= r.total) break;
+      }
+      return { rows, serverNow, total };
+    };
+    const [fin, opn] = await Promise.all([
+      fetchAll("FINISHED", "CREATED"),
+      fetchAll("OPEN", "UPDATED"),
+    ]);
+    const capNote = (name: string, g: { rows: OpOrderRow[]; total: number }): string | undefined =>
+      g.total > g.rows.length ? `${name}: first ${g.rows.length} of ${g.total} orders (export cap).` : undefined;
+    const sheetNotes = [...notes, capNote("Finished orders", fin), capNote("Open orders", opn)].filter(
+      (n): n is string => !!n,
+    );
+    // Same cells the table shows: each step is its date AND how long that step took.
+    const step = (at: string | null, took: number | null): string =>
+      at ? `${fmtDate(at)} · ${fmtSeconds(took)}` : "—";
+    const rowsOf = (rows: OpOrderRow[], scope: OpOrdersScope, serverNow: string | null) =>
+      rows.map((r) => [
+        `#${r.id}`,
         fmtDate(r.createdAt),
-        r.status,
-        fmtSeconds(
-          scope === "FINISHED"
-            ? between(r.createdAt, r.endedAt)
-            : between(r.createdAt, pg?.serverNow ?? null),
-        ),
-        fmtDate(r.confirmedAt),
-        fmtDate(r.deliveredAt),
-        fmtDate(r.paidAt),
+        STATUS_KEY[r.status as OrderStatus] ? t(STATUS_KEY[r.status as OrderStatus]) : r.status,
+        fmtSeconds(scope === "FINISHED" ? between(r.createdAt, r.endedAt) : between(r.createdAt, serverNow)),
+        step(r.confirmedAt, between(r.createdAt, r.confirmedAt)),
+        step(r.deliveredAt, between(r.dipAt, r.deliveredAt)),
+        step(r.paidAt, between(r.deliveredAt, r.paidAt)),
       ]);
-    const orderCols = [
+    const orderCols = (_scope: OpOrdersScope) => [
       { header: "ID", width: 10 },
       { header: "Creation", width: 20 },
-      { header: "Status", width: 12 },
-      { header: "Handling", width: 12 },
-      { header: "Confirmed", width: 20 },
-      { header: "Delivered", width: 20 },
-      { header: "Paid", width: 20 },
+      { header: "Status", width: 14 },
+      { header: "Handling", width: 14 },
+      { header: "Confirmation", width: 34 },
+      { header: "Delivery", width: 34 },
+      { header: "Payment", width: 34 },
     ];
     return [
       {
-        name: "Summary",
+        // The three cards: Orders, Call Center, Logistic — each its headline
+        // value plus the small widgets inside it.
+        name: "Overview",
         notes,
         columns: [
-          { header: "Metric", width: 30 },
+          { header: "Card", width: 14 },
+          { header: "Item", width: 18 },
           { header: "Value", width: 16 },
-          { header: "Basis", width: 30 },
+          { header: "Detail", width: 24 },
         ],
         rows: [
-          ["Orders", p.orders.total, ""],
-          ["Pending", p.orders.pending, ""],
-          ["Cancelled", p.orders.cancelled, "cancelled + duplicated"],
-          ["Active", p.orders.active, ""],
-          ["Completed", p.orders.completed, ""],
-          ["Call centre — processing time", fmtSeconds(p.callCenter.processingAvg), `${p.callCenter.processingCount} orders`],
-          ["Call centre — handling", fmtSeconds(p.callCenter.handlingAvg), `${p.callCenter.handlingCount} orders`],
-          ["Call centre — confirmation", fmtSeconds(p.callCenter.confirmationAvg), `${pct(p.callCenter.confirmationRate)} rate`],
-          ["Call centre — cancellation", fmtSeconds(p.callCenter.cancellationAvg), `${pct(p.callCenter.cancellationRate)} rate`],
-          ["Logistic — processing time", fmtSeconds(p.logistic.processingAvg), `${p.logistic.processingCount} orders`],
-          ["Logistic — handling", fmtSeconds(p.logistic.handlingAvg), `${p.logistic.handlingCount} orders`],
-          ["Logistic — delivery", fmtSeconds(p.logistic.deliveryAvg), `${pct(p.logistic.deliveryRate)} DLV rate`],
-          ["Logistic — payments", fmtSeconds(p.logistic.paymentAvg), `${p.logistic.paidCount} paid`],
-          ["Logistic — return", fmtSeconds(p.logistic.returnAvg), `${pct(p.logistic.returnRate)} rate`],
+          ["Orders", "Total", num(p.orders.total), ""],
+          ...ordersWidgets.map((w) => ["Orders", w.label, String(w.value), w.sub ?? ""]),
+          ["Call Center", "Processing", fmtSeconds(p.callCenter.processingAvg), `confirmation ${pct(p.callCenter.confirmationRate)}`],
+          ...ccWidgets.map((w) => ["Call Center", w.label, String(w.value), w.sub ?? ""]),
+          ["Logistic", "Processing", fmtSeconds(p.logistic.processingAvg), `DLV ${pct(p.logistic.deliveryRate)}`],
+          ...lgWidgets.map((w) => ["Logistic", w.label, String(w.value), w.sub ?? ""]),
         ],
       },
-      { name: "Finished orders (page)", notes, columns: orderCols, rows: rowsOf(finished.data, "FINISHED") },
-      { name: "Open orders (page)", notes, columns: orderCols, rows: rowsOf(open.data, "OPEN") },
+      { name: "Finished orders", notes: sheetNotes, columns: orderCols("FINISHED"), rows: rowsOf(fin.rows, "FINISHED", fin.serverNow) },
+      { name: "Open orders", notes: sheetNotes, columns: orderCols("OPEN"), rows: rowsOf(opn.rows, "OPEN", opn.serverNow) },
     ];
-  }, [payload, apiInput, finished.data, open.data]);
+  }, [payload, apiInput, filter, t, ordersWidgets, ccWidgets, lgWidgets]);
 
   return (
     <div className="cs-report pb-10">
@@ -421,6 +447,8 @@ export default function OperationPerformancePage() {
         data={data}
         buildSheets={buildSheets}
         exportBase="Operation-performance"
+        // PDF = the print layout of what is on screen (there is no server document for this page).
+        printPdf
       />
 
 

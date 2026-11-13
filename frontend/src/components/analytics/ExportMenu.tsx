@@ -29,7 +29,7 @@ interface Props {
    * 90-day window is real work, and a report page re-renders on every hover of
    * every chart — paying for an export nobody asked for, sixty times a second.
    */
-  buildSheets: () => Sheet[];
+  buildSheets: () => Sheet[] | Promise<Sheet[]>;
   filters: ReportFilters;
   range: ResolvedRange;
   /** Filename stem, e.g. "Reports". */
@@ -155,7 +155,9 @@ export function ExportMenu({
             printReport();
           }
         } else {
-          const sheets = buildSheets();
+          // May be async: a page can fetch EVERY row (not just the visible
+          // page) before the workbook is written.
+          const sheets = await buildSheets();
           downloadXlsx(sheets, exportFilename(base, filters, range, "xlsx"));
           notify.success(`${sheets.length} sheets exported for ${range.label}.`, {
             title: "Excel export ready",

@@ -22,12 +22,11 @@ import {
 } from "@/lib/api/insights";
 import {
   fetchAgentsPerformance,
-  pollAgentsPerformanceExportJob,
-  startAgentsPerformanceExport,
   type AgentPerfDate,
   type AgentPerfPayload,
 } from "@/lib/api/agents-performance";
-import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { liftFraction, compact, delta, fmtMoney, num, pct, signed } from "@/lib/analytics/format";
+import { change, leadsText, ratio, rateOnly, withLift } from "@/lib/analytics/sheetText";
 import { LiftLine } from "@/components/analytics/LiftLine";
 
 /**
@@ -225,108 +224,96 @@ export default function MyAnalyticsPage() {
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
       `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
       `Currency: ${agentPerfPayload.displayCurrencySymbol} (${agentPerfPayload.displayCurrency})${agentPerfPayload.converted ? " (converted)" : ""}`,
-      `Delivery/return rate: shipped orders (wfd/dip/delivered/returned) assigned to this agent. Confirm rate excludes duplicated/pending/logistic orders.`,
       `Generated: ${new Date().toLocaleString("en-GB")}`,
     ].filter((n): n is string => !!n);
 
     const sm = agentPerfPayload.summary;
     const si = insightsPayload.summary;
+    const col = (header: string, width: number) => ({ header, width });
+    const grid = (pick: (c: { calls: number; answered: number }) => number) =>
+      WEEKDAYS.map((day, wd) => [
+        day,
+        ...Array.from({ length: 24 }, (_, hr) => {
+          const cell = insightsPayload.callLoad.find((c) => c.weekday === wd && c.hour === hr);
+          return cell ? pick(cell) : 0;
+        }),
+      ]);
+    const gridCols = [
+      { header: "Weekday (UTC)", width: 14 },
+      ...HOURS.map((h) => ({ header: `${h}:00`, width: 8, format: "int" as const })),
+    ];
 
     return [
       {
-        name: "Summary",
+        name: "Overview",
         notes,
-        columns: [
-          { header: "Metric", width: 22 },
-          { header: "Value", width: 16 },
-        ],
+        columns: [col("Card", 20), col("Value", 16), col("Change", 11)],
         rows: [
-          ["My orders", myOrders],
-          ["Delivery rate", pct(sm.deliveryRate)],
-          ["Confirm rate", pct(sm.confirmRate)],
-          ["Answer rate", pct(sm.answerRate)],
-          ["Return rate", pct(si.returnRate)],
-          [`Revenue (${agentPerfPayload.displayCurrency})`, Number(sm.revenue)],
-          [`Revenue lift (${agentPerfPayload.displayCurrency})`, Number(sm.revenueLift)],
+          ["My orders", compact(myOrders), ""],
+          ["Delivery rate", pct(sm.deliveryRate), change(sm.deliveryRate, sm.deliveryRatePrev)],
+          ["Confirm rate", pct(sm.confirmRate), change(sm.confirmRate, sm.confirmRatePrev)],
+          ["Answer rate", pct(sm.answerRate), change(sm.answerRate, sm.answerRatePrev)],
+          ["Revenue", mAP(sm.revenue), change(Number(sm.revenue), Number(sm.revenuePrev))],
         ],
       },
       {
-        name: "By date",
+        name: "Order status breakdown",
+        notes,
+        columns: [col("Status", 28), col("Orders", 11), col("Share", 11)],
+        rows: insightsPayload.statusGroups.flatMap((g) => [
+          [g.label, num(g.count), pct(g.share)],
+          ...g.children.map((c) => [`   ${c.label}`, num(c.count), pct(c.share)]),
+        ]),
+      },
+      {
+        name: "Operational health",
+        notes,
+        columns: [col("Gauge", 18), col("Value", 12)],
+        rows: [
+          ["Confirmation", pct(si.confirmationRate)],
+          ["Delivery", pct(si.deliveryRate)],
+          ["Answer rate", pct(si.answerRate)],
+          ["Returns", pct(si.returnRate)],
+        ],
+      },
+      {
+        name: "Confirmation and delivery",
+        notes,
+        columns: [col("Period", 14), col("Confirmation rate", 18), col("Delivery rate", 14)],
+        rows: insightsPayload.trend.map((b) => [
+          b.label,
+          rateOnly(b.confirmDenom > 0 ? b.confirmed / b.confirmDenom : 0, b.confirmDenom),
+          rateOnly(b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0, b.deliveryDenom),
+        ]),
+      },
+      {
+        name: "Fulfilment outcomes",
+        notes,
+        columns: [col("Period", 14), col("Delivered", 12), col("In transit", 12), col("Returned", 12)],
+        rows: insightsPayload.trend.map((b) => [b.label, b.delivered, b.inTransit, b.returned]),
+      },
+      { name: "Phones ring - All contacts", notes, columns: gridCols, rows: grid((c) => c.calls) },
+      { name: "Phones ring - Answered", notes, columns: gridCols, rows: grid((c) => c.answered) },
+      {
+        name: "My daily performance",
         notes,
         columns: [
-          { header: "Date", width: 12 },
-          { header: "Leads", width: 10, format: "int" },
-          { header: "Hold", width: 10, format: "int" },
-          { header: "Delayed", width: 10, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Confirm rate", width: 13, format: "percent" },
-          { header: "Cancelled", width: 11, format: "int" },
-          { header: "Cancel rate", width: 12, format: "percent" },
-          { header: "Delivered", width: 11, format: "int" },
-          { header: "Shipped", width: 10, format: "int" },
-          { header: "Delivery rate", width: 13, format: "percent" },
-          { header: "Returned", width: 10, format: "int" },
-          { header: "Return rate", width: 12, format: "percent" },
-          { header: `Expected Revenue (${agentPerfPayload.displayCurrency})`, width: 20, format: "money" },
-          { header: "Exp. lift", width: 12, format: "money" },
-          { header: "Exp. lift %", width: 12, format: "percent" },
-          { header: `Sales (${agentPerfPayload.displayCurrency})`, width: 16, format: "money" },
+          col("Date", 12), col("Leads", 30), col("Confirmation", 18), col("Cancellation", 18),
+          col("Delivery", 18), col("Return", 18), col("Expected Revenue", 34), col("Sales", 16),
         ],
         rows: byDate.map((d) => [
           d.date,
-          d.orders,
-          d.hold,
-          d.delayed,
-          d.confirmed,
-          d.confirmRate,
-          d.cancelled,
-          d.orders > 0 ? d.cancelled / d.orders : 0,
-          d.delivered,
-          d.deliveryDenom,
-          d.deliveryRate,
-          d.returned,
-          d.deliveryDenom > 0 ? d.returned / d.deliveryDenom : 0,
-          Number(d.expectedRevenue),
-          Number(d.expectedLift),
-          liftFraction(d.expectedLift, d.expectedRevenue) ?? 0,
-          Number(d.sales),
-        ]),
-      },
-      {
-        name: "Status breakdown",
-        notes,
-        columns: [
-          { header: "Group", width: 18 },
-          { header: "Statuses", width: 26 },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Share", width: 11, format: "percent" },
-        ],
-        rows: insightsPayload.statusGroups.map((g) => [
-          g.label,
-          g.statuses.join(", "),
-          g.count,
-          g.share,
-        ]),
-      },
-      {
-        name: "Call load",
-        notes,
-        columns: [
-          { header: "Weekday (UTC)", width: 14 },
-          ...HOURS.map((h) => ({ header: `${h}:00`, width: 8, format: "int" as const })),
-        ],
-        rows: WEEKDAYS.map((day, wd) => [
-          day,
-          ...Array.from({ length: 24 }, (_, hr) => {
-            const cell = insightsPayload.callLoad.find(
-              (c) => c.weekday === wd && c.hour === hr,
-            );
-            return cell ? cell.calls : 0;
-          }),
+          leadsText(d.orders, d.hold, d.delayed),
+          ratio(d.confirmed, d.confirmDenom, d.confirmRate),
+          ratio(d.cancelled, d.orders, d.orders > 0 ? d.cancelled / d.orders : 0),
+          ratio(d.delivered, d.deliveryDenom, d.deliveryRate),
+          ratio(d.returned, d.deliveryDenom, d.deliveryDenom > 0 ? d.returned / d.deliveryDenom : 0),
+          withLift(mAP, d.expectedRevenue, d.expectedLift),
+          mAP(d.sales),
         ]),
       },
     ];
-  }, [insightsPayload, agentPerfPayload, apiInput, myOrders, byDate, user]);
+  }, [insightsPayload, agentPerfPayload, apiInput, myOrders, byDate, user, viewingOther, viewedName, mAP]);
 
   const dateColumns: Array<PagedColumn<AgentPerfDate>> = [
     {
@@ -448,7 +435,8 @@ export default function MyAnalyticsPage() {
         data={data}
         buildSheets={buildSheets}
         exportBase="My-analytics"
-        server={{ start: startAgentsPerformanceExport, poll: pollAgentsPerformanceExportJob }}
+        // No server document matches this page, so PDF = the print layout of what is on screen.
+        printPdf
       />
 
       {viewingOther && (

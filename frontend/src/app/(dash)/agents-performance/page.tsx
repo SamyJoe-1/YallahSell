@@ -12,14 +12,13 @@ import type { Sheet } from "@/lib/analytics/export";
 import { fetchDialCodes } from "@/lib/api/geo";
 import {
   fetchAgentsPerformance,
-  pollAgentsPerformanceExportJob,
-  startAgentsPerformanceExport,
   type AgentPerfAgent,
   type AgentPerfDate,
   type AgentPerfDetail,
   type AgentPerfPayload,
 } from "@/lib/api/agents-performance";
-import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { liftFraction, compact, delta, fmtMoney, num, pct, signed } from "@/lib/analytics/format";
+import { change, ratio, rateOnly, withLift } from "@/lib/analytics/sheetText";
 import { LiftLine } from "@/components/analytics/LiftLine";
 
 /**
@@ -113,131 +112,75 @@ export default function AgentsPerformancePage() {
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
       `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
       `Currency: ${payload.displayCurrencySymbol} (${payload.displayCurrency})${payload.converted ? " (converted)" : ""}`,
-      `Rates are taken over each agent's non-pending orders. No target/quota column — none is recorded in the database.`,
       `Generated: ${new Date().toLocaleString("en-GB")}`,
     ];
     const sm = payload.summary;
+    const col = (header: string, width: number) => ({ header, width });
     return [
       {
-        name: "Summary",
+        name: "Overview",
         notes,
-        columns: [
-          { header: "Metric", width: 20 },
-          { header: "Value", width: 16 },
-        ],
+        columns: [col("Card", 20), col("Value", 16), col("Change", 11)],
         rows: [
-          ["Active agents", sm.activeAgents],
-          ["Confirm rate", pct(sm.confirmRate)],
-          ["Delivery rate", pct(sm.deliveryRate)],
-          ["Answer rate", pct(sm.answerRate)],
-          [`Revenue (${payload.displayCurrency})`, Number(sm.revenue)],
-          [`Revenue lift (${payload.displayCurrency})`, Number(sm.revenueLift)],
+          ["Active agents", compact(sm.activeAgents), change(sm.activeAgents, sm.activeAgentsPrev)],
+          ["Answer rate", pct(sm.answerRate), change(sm.answerRate, sm.answerRatePrev)],
+          ["Confirm rate", pct(sm.confirmRate), change(sm.confirmRate, sm.confirmRatePrev)],
+          ["Revenue", m(sm.revenue), change(Number(sm.revenue), Number(sm.revenuePrev))],
         ],
       },
       {
-        name: "By agent",
+        name: "Agent scorecard",
         notes,
         columns: [
-          { header: "Agent ID", width: 10 },
-          { header: "Agent", width: 22 },
-          { header: "Username", width: 16 },
-          { header: "Days active", width: 12, format: "int" },
-          { header: "Answered", width: 11, format: "int" },
-          { header: "Reachable", width: 11, format: "int" },
-          { header: "Answer rate", width: 13, format: "percent" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Handled", width: 11, format: "int" },
-          { header: "Confirm rate", width: 13, format: "percent" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
-          { header: "Exp. lift", width: 12, format: "money" },
-          { header: "Exp. lift %", width: 12, format: "percent" },
-          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
+          col("Agent", 28), col("Days active", 12), col("Answered / reachable", 22), col("Confirmed", 18),
+          col("Delivered", 18), col("Expected Revenue", 34), col("Sales", 16),
         ],
         rows: byAgent.map((a) => [
-          a.agentId,
-          a.name,
-          a.username,
+          `${a.name} (@${a.username})`,
           a.daysActive,
-          a.answered,
-          a.answered + a.noAnswer,
-          a.answerRate,
-          a.confirmed,
-          a.handled,
-          a.confirmRate,
-          a.delivered,
-          a.deliveryRate,
-          Number(a.expectedRevenue),
-          Number(a.expectedLift),
-          liftFraction(a.expectedLift, a.expectedRevenue) ?? 0,
-          Number(a.sales),
+          ratio(a.answered, a.answered + a.noAnswer, a.answerRate),
+          ratio(a.confirmed, a.confirmDenom, a.confirmRate),
+          ratio(a.delivered, a.deliveryDenom, a.deliveryRate),
+          withLift(m, a.expectedRevenue, a.expectedLift),
+          m(a.sales),
         ]),
       },
       {
-        name: "By date",
+        name: "Daily desk performance",
         notes,
         columns: [
-          { header: "Date", width: 12 },
-          { header: "Active agents", width: 14, format: "int" },
-          { header: "Answered", width: 11, format: "int" },
-          { header: "Answer rate", width: 13, format: "percent" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Handled", width: 11, format: "int" },
-          { header: "Confirm rate", width: 13, format: "percent" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
-          { header: "Exp. lift", width: 12, format: "money" },
-          { header: "Exp. lift %", width: 12, format: "percent" },
-          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
+          col("Date", 12), col("Active agents", 14), col("Answered / reachable", 22), col("Confirmed", 18),
+          col("Delivered", 18), col("Expected Revenue", 34), col("Sales", 16),
         ],
         rows: byDate.map((d) => [
           d.date,
           d.activeAgents,
-          d.answered,
-          d.answerRate,
-          d.confirmed,
-          d.handled,
-          d.confirmRate,
-          d.delivered,
-          d.deliveryRate,
-          Number(d.expectedRevenue),
-          Number(d.expectedLift),
-          liftFraction(d.expectedLift, d.expectedRevenue) ?? 0,
-          Number(d.sales),
+          ratio(d.answered, d.answered + d.noAnswer, d.answerRate),
+          ratio(d.confirmed, d.confirmDenom, d.confirmRate),
+          ratio(d.delivered, d.deliveryDenom, d.deliveryRate),
+          withLift(m, d.expectedRevenue, d.expectedLift),
+          m(d.sales),
         ]),
       },
       {
         name: "Agent by day",
         notes,
         columns: [
-          { header: "Date", width: 12 },
-          { header: "Agent ID", width: 10 },
-          { header: "Agent", width: 22 },
-          { header: "Answered", width: 11, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
-          { header: "Exp. lift", width: 12, format: "money" },
-          { header: "Exp. lift %", width: 12, format: "percent" },
-          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
+          col("Date", 12), col("Agent", 28), col("Answered", 12), col("Confirmed", 12),
+          col("Delivered", 12), col("Expected Revenue", 34), col("Sales", 16),
         ],
         rows: detail.map((r) => [
           r.date,
-          r.agentId,
-          r.name,
-          r.answered,
+          `${r.name} (@${r.username})`,
+          rateOnly(r.answerRate, r.answered + r.noAnswer),
           r.confirmed,
           r.delivered,
-          Number(r.expectedRevenue),
-          Number(r.expectedLift),
-          liftFraction(r.expectedLift, r.expectedRevenue) ?? 0,
-          Number(r.sales),
+          withLift(m, r.expectedRevenue, r.expectedLift),
+          m(r.sales),
         ]),
       },
     ];
-  }, [payload, apiInput, byAgent, byDate, detail]);
+  }, [payload, apiInput, byAgent, byDate, detail, m]);
 
   /* -- columns -------------------------------------------------------------- */
 
@@ -514,7 +457,7 @@ export default function AgentsPerformancePage() {
         data={data}
         buildSheets={buildSheets}
         exportBase="Agent-performance"
-        server={{ start: startAgentsPerformanceExport, poll: pollAgentsPerformanceExportJob }}
+        printPdf
       />
 
       {error && (
