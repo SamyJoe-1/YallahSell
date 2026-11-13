@@ -157,6 +157,16 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // Direct sidebar entry for the operational team only. Admins reach
+        // this page from the Users toggler; operational roles have their own
+        // `agents.*` grants and may not have `users.view`.
+        key: "agents",
+        labelKey: "nav.agents",
+        icon: "users",
+        href: "/agents",
+        permission: "agents.view",
+      },
+      {
         // A toggler since the Services Requests screen landed beside the list:
         // the catalog Services-tab leads are a Products-domain queue, not their
         // own top-level section. Same shape as Users (`?group=`) / Orders
@@ -668,6 +678,7 @@ export function visibleSections(
       // tree for breadcrumbs / active-route detection but never render a row.
       .filter((e) => !(isGroup(e) && e.hidden))
       .filter((e) => has(e.permission))
+      .filter((e) => e.key !== "agents" || ["agent", "super-agent", "supervisor"].includes(roleKey ?? ""))
       .map((e) => (isGroup(e) ? { ...e, children: e.children.filter((c) => has(c.permission)) } : e))
       .filter((e) => !isGroup(e) || e.children.length > 0),
   })).filter((s) => s.entries.length > 0);
