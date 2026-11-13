@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ReportHeader } from "@/components/analytics/ReportHeader";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard, Segmented } from "@/components/analytics/ChartCard";
@@ -12,6 +14,7 @@ import { BarChart, HeatMap, LineChart, RadialGauge, STATUS_COLOR } from "@/compo
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import type { Sheet } from "@/lib/analytics/export";
 import { fetchDialCodes } from "@/lib/api/geo";
+import { fetchAgent, type AgentRow } from "@/lib/api/agents-team";
 import {
   fetchInsights,
   type InsightsPayload,
@@ -45,7 +48,35 @@ type HeatMetric = "calls" | "answered";
 
 export default function MyAnalyticsPage() {
   const user = useDashboardUser();
-  const myId = user?.id;
+  // A team lead opens ONE agent's report from the Agents page
+  // (`/analytics?agentId=<id>`). The id only selects WHOSE numbers to ask for —
+  // the server decides whether the caller may see them (`agents.viewReports` +
+  // the target being an agent-team account) and refuses otherwise, so a
+  // hand-edited URL gets a "forbidden", never someone else's data.
+  const agentParam = useSearchParams()?.get("agentId") ?? "";
+  const viewingOther =
+    /^[1-9]\d{0,17}$/.test(agentParam) && agentParam !== String(user?.id ?? "");
+  const myId = viewingOther ? agentParam : user?.id;
+
+  const [viewed, setViewed] = React.useState<AgentRow | null>(null);
+  React.useEffect(() => {
+    if (!viewingOther) {
+      setViewed(null);
+      return;
+    }
+    let live = true;
+    fetchAgent(agentParam)
+      .then((a) => live && setViewed(a))
+      .catch(() => live && setViewed(null));
+    return () => {
+      live = false;
+    };
+  }, [viewingOther, agentParam]);
+  const viewedName = viewed
+    ? `${viewed.firstName} ${viewed.lastName}`.trim() || viewed.username
+    : viewingOther
+      ? `agent #${agentParam}`
+      : null;
 
   const data = useReportFilters();
   const { apiInput } = data;
@@ -185,7 +216,11 @@ export default function MyAnalyticsPage() {
     if (!insightsPayload || !agentPerfPayload) return [];
     const notes = [
       `YallahSell — My analytics`,
-      user ? `Agent: ${user.firstName} ${user.lastName} (@${user.username})` : undefined,
+      viewingOther
+        ? `Agent: ${viewedName}`
+        : user
+          ? `Agent: ${user.firstName} ${user.lastName} (@${user.username})`
+          : undefined,
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
       `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
       `Currency: ${agentPerfPayload.displayCurrencySymbol} (${agentPerfPayload.displayCurrency})${agentPerfPayload.converted ? " (converted)" : ""}`,
@@ -401,6 +436,17 @@ export default function MyAnalyticsPage() {
             sub="sent excluded"
             tone="sky"
             value={sp ? pct(sp.answerRate) : "—"}
+      {viewingOther && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[13px]">
+          <span>
+            Viewing the analytics of <strong>{viewedName}</strong>
+          </span>
+          <Link href="/agents" className="font-semibold text-[var(--color-primary)] hover:underline">
+            ← Back to Agents
+          </Link>
+        </div>
+      )}
+
             delta={sp ? delta(sp.answerRate, sp.answerRatePrev) : null}
             trend={apTrend.map((b) => (b.answered + b.noAnswer > 0 ? b.answered / (b.answered + b.noAnswer) : 0))}
             trendLabels={labels}

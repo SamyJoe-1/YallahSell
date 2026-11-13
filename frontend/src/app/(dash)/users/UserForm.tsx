@@ -605,7 +605,7 @@ export function UserForm({ userId }: { userId?: string }) {
   );
 }
 
-function AdminPasswordInput({
+export function AdminPasswordInput({
   label,
   value,
   onChange,

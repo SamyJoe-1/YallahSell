@@ -69,6 +69,29 @@ type AdminActivityPageModel {
   rows: [ActivityLogRow!]!
 }
 
+type AdminAgentPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminAgentRow!]!
+}
+
+type AdminAgentRow {
+  accountRoleKey: String
+  accountRoleName: String
+  active: Boolean!
+  avatar: String
+  countryCode: String
+  createdAt: String!
+  createdByLabel: String
+  email: String!
+  firstName: String!
+  id: ID!
+  isSelf: Boolean!
+  lastName: String!
+  phone: String
+  status: String!
+  username: String!
+}
+
 type AdminArchivePageModel {
   pageInfo: AdminPageInfo!
   rows: [ArchiveBatchModel!]!
@@ -1657,6 +1680,17 @@ input CreateOrderInputGql {
   """
   REQUIRED for call_center / logistic / full_operation and refused on drop_shipping — ck_orders_profile and ck_orders_dropship. It is the price list the work is billed against, and on logistic/full_operation it also decides whether stock and finance are ours.
   """
+input CreateAgentInput {
+  countryCode: String
+  email: String!
+  firstName: String!
+  lastName: String!
+  password: String!
+  phone: String
+  role: String
+  username: String
+}
+
   feeProfileId: Int
 
   """Decimal degrees. Stored only with lng."""
@@ -3124,6 +3158,7 @@ type Mutation {
   advanceOrderDispatch(input: AdvanceOrderDispatchInput!): Boolean!
   affiliateGenerateCode(code: String!, userId: ID!): String!
   affiliateSetRates(input: AffiliateSetRatesInput!): Int!
+  adminCreateAgent(input: CreateAgentInput!): ID!
 
   """
   Generate a structured PDF of the current agent performance view. xlsx is produced client-side.
@@ -3151,6 +3186,8 @@ type Mutation {
 
   """
   Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
+  adminSetAgentActive(active: Boolean!, id: ID!): Boolean!
+  adminSetAgentPassword(input: SetAgentPasswordInput!): Boolean!
   """
   assignOrders(input: AssignOrdersInput!): Int!
 
@@ -3159,6 +3196,7 @@ type Mutation {
   """
   backToPending(orderId: ID!): Boolean!
   blockPhone(input: BlockPhoneInput!): Boolean!
+  adminUpdateAgent(input: UpdateAgentInput!): ID!
   bulkActionRun(input: BulkActionRunInput!): BulkActionResult!
 
   """
@@ -5195,6 +5233,8 @@ type Query {
 
   """
   Agent performance for a window and set of filters: the desk summary, the per-agent scorecard, the daily desk board and the agent-by-day detail. Same filter input and same grants as `report` / `insights`.
+  adminAgent(id: ID!): AdminAgentRow!
+  adminAgents(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
   """
   agentsPerformance(filter: ReportFilterInput!): AgentPerfPayloadModel!
 
@@ -6203,6 +6243,11 @@ type SheetFetchResult {
   scanned: Int!
   skippedCount: Int!
 }
+input SetAgentPasswordInput {
+  id: ID!
+  newPassword: String!
+}
+
 
 type SheetHeaders {
   dataRows: Int!
@@ -6964,6 +7009,16 @@ input UpdateOrderItemInput {
   itemId: ID!
   qty: Int
   unitPrice: String
+input UpdateAgentInput {
+  countryCode: String
+  email: String!
+  firstName: String!
+  id: ID!
+  lastName: String!
+  phone: String
+  username: String
+}
+
 }
 
 input UpdateUserTimezoneInput {

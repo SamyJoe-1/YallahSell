@@ -1357,7 +1357,7 @@ export class AdminCrudService {
    * path and an activity-log label from both entry points, so both apply the
    * same allow-list.
    */
-  private normalizeUsername(raw: string): string {
+  normalizeUsername(raw: string): string {
     const v = raw.trim().toLowerCase();
     if (v.length < 3) {
       throw AppException.validation('A handle needs at least 3 characters.');
@@ -1379,7 +1379,7 @@ export class AdminCrudService {
    * `sam@a.com` and `sam@b.com` in the same millisecond both see the base free.
    * `withUniqueHandle` below is what actually settles it.
    */
-  private async deriveUsername(email: string): Promise<string> {
+  async deriveUsername(email: string): Promise<string> {
     const base =
       email
         .split('@')[0]
@@ -1406,7 +1406,7 @@ export class AdminCrudService {
    * hold across the INSERT, so the only place "is this handle free" is truly
    * decided is inside the database. This translates its answer.
    */
-  private async withUniqueHandle<T>(
+  async withUniqueHandle<T>(
     username: string,
     run: () => Promise<T>,
   ): Promise<T> {

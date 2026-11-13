@@ -4,6 +4,8 @@ import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AuthzService } from '../authz/authz.service';
+import { isAgentTeamMember } from '../authz/agent-team';
+import { PrismaService } from '../prisma/prisma.service';
 import type { AuthContextUser } from '../auth/auth.types';
 import { AppException } from '../common/errors/app.exception';
 import { ExportJobModel } from '../admin/admin.models';
@@ -35,6 +37,7 @@ export class InsightsResolver {
     private readonly service: InsightsService,
     private readonly exports: InsightsExportService,
     private readonly authz: AuthzService,
+    private readonly prisma: PrismaService,
   ) {}
 
   private async scopeFilter(
@@ -43,6 +46,24 @@ export class InsightsResolver {
   ): Promise<ReportFilterInput> {
     const perms = await this.authz.getEffectivePermissions(me.id);
     if (perms.has('reports.view')) return filter;
+    // A team lead opening ONE team member's report (Agents page -> Analytics).
+    // Only `agents.viewReports` holders, and only for an account the agent-team
+    // scope accepts — an Admin, a Merchant or a dual-role account answers
+    // "forbidden" exactly like an unknown id. Without the grant this branch is
+    // skipped and the caller stays forced to their OWN agent id below.
+    if (
+      perms.has('agents.viewReports') &&
+      filter.agentId &&
+      filter.agentId !== String(me.id)
+    ) {
+      if (
+        !/^[1-9]\d{0,17}$/.test(filter.agentId) ||
+        !(await isAgentTeamMember(this.prisma, BigInt(filter.agentId)))
+      ) {
+        throw AppException.forbidden();
+      }
+      return filter;
+    }
     if (perms.has('reports.viewOwn')) {
       return { ...filter, merchantId: String(me.id) };
     }

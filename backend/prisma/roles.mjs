@@ -80,6 +80,10 @@ const MODERATION_LOCKED_KEYS = [
   // Users — read yes (incl. PII / contact columns), edit + status no
   'users.manage',
   'users.setStatus',
+  // Agents page — Moderation may look and open analytics, not change anyone.
+  'agents.create',
+  'agents.edit',
+  'agents.setStatus',
   // Countries, Exchange Rates, Shipping Lanes — read-only
   'countries.create',
   'countries.edit',
@@ -153,6 +157,12 @@ const supervisorPerms = [
   'profile.manage',
   // Products — look, don't touch
   'products.view',
+  // The Agents page — the call-center team (Supervisor / Agent / Super Agent).
+  'agents.view',
+  'agents.create',
+  'agents.edit',
+  'agents.setStatus',
+  'agents.viewReports',
   // Geography — Countries are look-only; Cities and Areas are theirs to edit.
   'countries.view',
   'cities.view',

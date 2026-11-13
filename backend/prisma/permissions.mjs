@@ -168,6 +168,19 @@ export const PERMISSIONS = [
   // move money — see roles.mjs MODERATION_LOCKED_KEYS). Run
   // `node scripts/sync-permissions.mjs` after deploy or nobody holds it.
   ['wallet.reset', 'wallet'],
+  // The Agents page (a supervisor-facing slice of the call-center team —
+  // Supervisor / Agent / Super Agent — with NO access to the Users section).
+  // Four grants so "see the team" never implies "reset their passwords", and
+  // none of them implies `users.*`. The service re-checks per target that the
+  // account really is a team member; see authz/agent-team.ts. Run
+  // `node scripts/sync-permissions.mjs` after deploy or nobody holds them.
+  ['agents.view', 'agents'],
+  ['agents.create', 'agents'],
+  ['agents.edit', 'agents'],
+  ['agents.setStatus', 'agents'],
+  // Open ONE team member's analytics (Insights + Agent performance scoped to
+  // that agent). Separate so it can be granted to a role that cannot edit.
+  ['agents.viewReports', 'agents'],
   ['users.view', 'users'], ['users.manage', 'users'],
   // Reading other people's email address and phone number. Checked in six
   // places (AdminUsersService, ProfileService) and, until now, NEVER SEEDED —
