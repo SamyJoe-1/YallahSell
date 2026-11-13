@@ -23,7 +23,9 @@ import {
   type InsightsPayload,
   type InsightsTrendBucket,
 } from "@/lib/api/insights";
-import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { LiftLine } from "@/components/analytics/LiftLine";
+import { LeadsCell, LiftItemsCell } from "@/components/analytics/leadCells";
 
 /**
  * INSIGHTS & PERFORMANCE — the operational view, wired to real order data.
@@ -248,6 +250,12 @@ export default function InsightsPage() {
         columns: [
           { header: "Agent", width: 24 },
           { header: "Username", width: 18 },
+          { header: "Leads", width: 10, format: "int" },
+          { header: "Hold", width: 10, format: "int" },
+          { header: "Delayed", width: 10, format: "int" },
+          { header: "Lift orders", width: 12, format: "int" },
+          { header: "Up pcs", width: 10, format: "int" },
+          { header: "Cross pcs", width: 11, format: "int" },
           { header: "Answered", width: 12, format: "int" },
           { header: "Calls", width: 11, format: "int" },
           { header: "Answer rate", width: 13, format: "percent" },
@@ -256,11 +264,19 @@ export default function InsightsPage() {
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
           { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: "Exp. lift", width: 12, format: "money" },
+          { header: "Exp. lift %", width: 12, format: "percent" },
           { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: payload.agents.map((a) => [
           a.name,
           a.username,
+          a.orders,
+          a.hold,
+          a.delayed,
+          a.liftOrders,
+          a.upPcs,
+          a.crossPcs,
           a.answered,
           a.calls,
           a.answerRate,
@@ -269,6 +285,8 @@ export default function InsightsPage() {
           a.delivered,
           a.deliveryRate,
           Number(a.expectedRevenue),
+          Number(a.expectedLift),
+          liftFraction(a.expectedLift, a.expectedRevenue) ?? 0,
           Number(a.sales),
         ]),
       },
@@ -281,6 +299,9 @@ export default function InsightsPage() {
           { header: "Leads", width: 10, format: "int" },
           { header: "Hold", width: 10, format: "int" },
           { header: "Delayed", width: 10, format: "int" },
+          { header: "Lift orders", width: 12, format: "int" },
+          { header: "Up pcs", width: 10, format: "int" },
+          { header: "Cross pcs", width: 11, format: "int" },
           { header: "Confirmed", width: 12, format: "int" },
           { header: "Confirm rate", width: 13, format: "percent" },
           { header: "Cancelled", width: 11, format: "int" },
@@ -291,6 +312,8 @@ export default function InsightsPage() {
           { header: "Returned", width: 10, format: "int" },
           { header: "Return rate", width: 12, format: "percent" },
           { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: "Exp. lift", width: 12, format: "money" },
+          { header: "Exp. lift %", width: 12, format: "percent" },
           { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: payload.merchants.map((x) => [
@@ -299,6 +322,9 @@ export default function InsightsPage() {
           x.leads,
           x.hold,
           x.delayed,
+          x.liftOrders,
+          x.upPcs,
+          x.crossPcs,
           x.confirmed,
           x.confirmRate,
           x.cancelled,
@@ -309,6 +335,8 @@ export default function InsightsPage() {
           x.returned,
           x.returnRate,
           Number(x.expectedRevenue),
+          Number(x.expectedLift),
+          liftFraction(x.expectedLift, x.expectedRevenue) ?? 0,
           Number(x.sales),
         ]),
       },
@@ -529,6 +557,21 @@ export default function InsightsPage() {
                   ),
                 },
                 {
+                  key: "leads",
+                  label: "Leads",
+                  align: "end",
+                  render: (a: InsightsAgent) => <LeadsCell leads={a.orders} hold={a.hold} delayed={a.delayed} />,
+                  bar: (a: InsightsAgent) => a.orders,
+                },
+                {
+                  key: "lift",
+                  label: "Lift",
+                  align: "end",
+                  render: (a: InsightsAgent) => (
+                    <LiftItemsCell liftOrders={a.liftOrders} leads={a.orders} up={a.upPcs} cross={a.crossPcs} />
+                  ),
+                },
+                {
                   key: "calls",
                   label: "Calls",
                   align: "end",
@@ -597,8 +640,11 @@ export default function InsightsPage() {
                   label: "Expected Revenue",
                   align: "end",
                   render: (a: InsightsAgent) => (
-                    <span className="font-semibold tabular-nums text-[var(--text-muted)]">
-                      {m(a.expectedRevenue)}
+                    <span className="flex flex-col items-end leading-tight">
+                      <span className="font-semibold tabular-nums text-[var(--text-muted)]">
+                        {m(a.expectedRevenue)}
+                      </span>
+                      <LiftLine lift={a.expectedLift} revenue={a.expectedRevenue} m={m} />
                     </span>
                   ),
                   bar: (a: InsightsAgent) => Number(a.expectedRevenue),
@@ -608,8 +654,10 @@ export default function InsightsPage() {
                   label: "Sales",
                   align: "end",
                   render: (a: InsightsAgent) => (
-                    <span className="font-bold tabular-nums text-[var(--text)]">
-                      {m(a.sales)}
+                    <span className="flex flex-col items-end leading-tight">
+                      <span className="font-bold tabular-nums text-[var(--text)]">
+                        {m(a.sales)}
+                      </span>
                     </span>
                   ),
                   bar: (a: InsightsAgent) => Number(a.sales),

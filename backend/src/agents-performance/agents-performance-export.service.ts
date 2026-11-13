@@ -10,6 +10,7 @@ import {
 } from '../export/pdf-document.service';
 import { ExportJobModel } from '../admin/admin.models';
 import { ReportFilterInput } from '../reports/reports.models';
+import { liftLabel } from '../reports/lift';
 import { AgentsPerformanceService } from './agents-performance.service';
 import { AgentPerfPayloadModel } from './agents-performance.models';
 
@@ -175,6 +176,7 @@ export class AgentsPerformanceExportService {
           ['Delivery rate', rate(s.deliveryRate), rate(s.deliveryRatePrev)],
           ['Answer rate', rate(s.answerRate), rate(s.answerRatePrev)],
           [`Revenue (${cur})`, s.revenue, s.revenuePrev],
+          [`Revenue lift (${cur})`, liftLabel(s.revenueLift, s.revenue), ''],
         ],
       },
       {
@@ -190,6 +192,7 @@ export class AgentsPerformanceExportService {
           { header: 'Delivered', align: 'right' },
           { header: 'Deliv. rate', align: 'right' },
           { header: `Expected Revenue (${cur})`, align: 'right' },
+          { header: 'Exp. lift', align: 'right' },
           { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.byAgent.map((a) => [
@@ -203,6 +206,7 @@ export class AgentsPerformanceExportService {
           a.delivered,
           rate(a.deliveryRate),
           a.expectedRevenue,
+          liftLabel(a.expectedLift, a.expectedRevenue),
           a.sales,
         ]),
       },
@@ -215,6 +219,7 @@ export class AgentsPerformanceExportService {
           { header: 'Confirmed', align: 'right' },
           { header: 'Delivered', align: 'right' },
           { header: `Expected Revenue (${cur})`, align: 'right' },
+          { header: 'Exp. lift', align: 'right' },
           { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.byDate.map((d) => [
@@ -224,6 +229,7 @@ export class AgentsPerformanceExportService {
           d.confirmed,
           d.delivered,
           d.expectedRevenue,
+          liftLabel(d.expectedLift, d.expectedRevenue),
           d.sales,
         ]),
       },
@@ -237,6 +243,7 @@ export class AgentsPerformanceExportService {
           { header: 'Confirmed', align: 'right' },
           { header: 'Delivered', align: 'right' },
           { header: `Expected Revenue (${cur})`, align: 'right' },
+          { header: 'Exp. lift', align: 'right' },
           { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.detail.map((r) => [
@@ -246,6 +253,7 @@ export class AgentsPerformanceExportService {
           r.confirmed,
           r.delivered,
           r.expectedRevenue,
+          liftLabel(r.expectedLift, r.expectedRevenue),
           r.sales,
         ]),
       },

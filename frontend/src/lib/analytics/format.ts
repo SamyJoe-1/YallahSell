@@ -160,3 +160,13 @@ export function fmtSeconds(seconds: number | null | undefined): string {
   if (m > 0) return s > 0 ? `${m}m ${s}s` : `${m}m`;
   return `${s}s`;
 }
+
+/**
+ * Lift as a fraction of the PRIMARY price. `revenue` is the final-price total,
+ * `lift` the part of it above the primary, so primary = revenue - lift.
+ * Returns null when there is no primary to divide by.
+ */
+export function liftFraction(lift: number | string, revenue: number | string): number | null {
+  const primary = Number(revenue) - Number(lift);
+  return Number.isFinite(primary) && primary > 0 ? Number(lift) / primary : null;
+}

@@ -19,7 +19,8 @@ import {
   type AgentPerfDetail,
   type AgentPerfPayload,
 } from "@/lib/api/agents-performance";
-import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { LiftLine } from "@/components/analytics/LiftLine";
 
 /**
  * AGENT PERFORMANCE — the roster view, wired to real orders + order_contacts.
@@ -130,6 +131,7 @@ export default function AgentsPerformancePage() {
           ["Delivery rate", pct(sm.deliveryRate)],
           ["Answer rate", pct(sm.answerRate)],
           [`Revenue (${payload.displayCurrency})`, Number(sm.revenue)],
+          [`Revenue lift (${payload.displayCurrency})`, Number(sm.revenueLift)],
         ],
       },
       {
@@ -149,6 +151,8 @@ export default function AgentsPerformancePage() {
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
           { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: "Exp. lift", width: 12, format: "money" },
+          { header: "Exp. lift %", width: 12, format: "percent" },
           { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: byAgent.map((a) => [
@@ -165,6 +169,8 @@ export default function AgentsPerformancePage() {
           a.delivered,
           a.deliveryRate,
           Number(a.expectedRevenue),
+          Number(a.expectedLift),
+          liftFraction(a.expectedLift, a.expectedRevenue) ?? 0,
           Number(a.sales),
         ]),
       },
@@ -182,6 +188,8 @@ export default function AgentsPerformancePage() {
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
           { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: "Exp. lift", width: 12, format: "money" },
+          { header: "Exp. lift %", width: 12, format: "percent" },
           { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: byDate.map((d) => [
@@ -195,6 +203,8 @@ export default function AgentsPerformancePage() {
           d.delivered,
           d.deliveryRate,
           Number(d.expectedRevenue),
+          Number(d.expectedLift),
+          liftFraction(d.expectedLift, d.expectedRevenue) ?? 0,
           Number(d.sales),
         ]),
       },
@@ -209,6 +219,8 @@ export default function AgentsPerformancePage() {
           { header: "Confirmed", width: 12, format: "int" },
           { header: "Delivered", width: 12, format: "int" },
           { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: "Exp. lift", width: 12, format: "money" },
+          { header: "Exp. lift %", width: 12, format: "percent" },
           { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: detail.map((r) => [
@@ -219,6 +231,8 @@ export default function AgentsPerformancePage() {
           r.confirmed,
           r.delivered,
           Number(r.expectedRevenue),
+          Number(r.expectedLift),
+          liftFraction(r.expectedLift, r.expectedRevenue) ?? 0,
           Number(r.sales),
         ]),
       },
@@ -304,7 +318,12 @@ export default function AgentsPerformancePage() {
       label: "Expected Revenue",
       align: "end",
       sortValue: (a) => Number(a.expectedRevenue),
-      render: (a) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(a.expectedRevenue)}</span>,
+      render: (a) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(a.expectedRevenue)}</span>
+          <LiftLine lift={a.expectedLift} revenue={a.expectedRevenue} m={m} />
+        </span>
+      ),
       bar: (a) => Number(a.expectedRevenue),
     },
     {
@@ -312,7 +331,11 @@ export default function AgentsPerformancePage() {
       label: "Sales",
       align: "end",
       sortValue: (a) => Number(a.sales),
-      render: (a) => <span className="font-bold tabular-nums text-[var(--text)]">{m(a.sales)}</span>,
+      render: (a) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-bold tabular-nums text-[var(--text)]">{m(a.sales)}</span>
+        </span>
+      ),
       bar: (a) => Number(a.sales),
     },
   ];
@@ -386,7 +409,12 @@ export default function AgentsPerformancePage() {
       label: "Expected Revenue",
       align: "end",
       sortValue: (d) => Number(d.expectedRevenue),
-      render: (d) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(d.expectedRevenue)}</span>,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(d.expectedRevenue)}</span>
+          <LiftLine lift={d.expectedLift} revenue={d.expectedRevenue} m={m} />
+        </span>
+      ),
       bar: (d) => Number(d.expectedRevenue),
     },
     {
@@ -394,7 +422,11 @@ export default function AgentsPerformancePage() {
       label: "Sales",
       align: "end",
       sortValue: (d) => Number(d.sales),
-      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{m(d.sales)}</span>,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-bold tabular-nums text-[var(--text)]">{m(d.sales)}</span>
+        </span>
+      ),
       bar: (d) => Number(d.sales),
     },
   ];
@@ -452,7 +484,12 @@ export default function AgentsPerformancePage() {
       label: "Expected Revenue",
       align: "end",
       sortValue: (r) => Number(r.expectedRevenue),
-      render: (r) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(r.expectedRevenue)}</span>,
+      render: (r) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(r.expectedRevenue)}</span>
+          <LiftLine lift={r.expectedLift} revenue={r.expectedRevenue} m={m} />
+        </span>
+      ),
       bar: (r) => Number(r.expectedRevenue),
     },
     {
@@ -460,7 +497,11 @@ export default function AgentsPerformancePage() {
       label: "Sales",
       align: "end",
       sortValue: (r) => Number(r.sales),
-      render: (r) => <span className="font-bold tabular-nums text-[var(--text)]">{m(r.sales)}</span>,
+      render: (r) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-bold tabular-nums text-[var(--text)]">{m(r.sales)}</span>
+        </span>
+      ),
       bar: (r) => Number(r.sales),
     },
   ];

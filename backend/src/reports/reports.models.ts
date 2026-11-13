@@ -127,6 +127,8 @@ export class ReportSummaryModel {
   /** Revenue of delivered orders in the window. */
   @Field() revenue!: string;
   @Field() revenuePrev!: string;
+  /** Part of `revenue` above the primary price (final − primary), same orders. */
+  @Field() revenueLift!: string;
 
   /** Every non-deleted order in the window, any status. */
   @Field(() => Int) orders!: number;
@@ -213,6 +215,8 @@ export class ReportMarketPerfModel {
 
   /** In `displayCurrency`. */
   @Field() revenue!: string;
+  /** `revenue` above the primary price (final − primary). */
+  @Field() revenueLift!: string;
   @Field() marginProfit!: string;
 }
 
@@ -234,6 +238,8 @@ export class ReportProductModel {
 
   /** Revenue of delivered orders containing this product (`displayCurrency`). */
   @Field() revenue!: string;
+  /** `revenue` above the primary price (final − primary). */
+  @Field() revenueLift!: string;
   @Field() marginProfit!: string;
 }
 

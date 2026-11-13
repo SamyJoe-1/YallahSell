@@ -58,6 +58,8 @@ export class AgentPerfSummaryModel {
   /** Delivered-order revenue, split evenly across active agent-days for the trend. */
   @Field() revenue!: string;
   @Field() revenuePrev!: string;
+  /** `revenue` above the primary price (final − primary), same orders. */
+  @Field() revenueLift!: string;
 }
 
 @ObjectType()
@@ -97,8 +99,12 @@ export class AgentPerfRowModel {
   @Field(() => Int) returned!: number;
   /** Grand total of confirmed-or-beyond orders (confirmed/wfd/dip/delivered/returned, any type). */
   @Field() expectedRevenue!: string;
+  /** `expectedRevenue` above the primary price (final − primary), same orders. */
+  @Field() expectedLift!: string;
   /** Grand total of DELIVERED orders. */
   @Field() sales!: string;
+  /** `sales` above the primary price (final − primary), same orders. */
+  @Field() salesLift!: string;
 }
 
 @ObjectType()

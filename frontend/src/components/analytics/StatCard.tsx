@@ -44,6 +44,8 @@ export interface StatCardProps {
    * numbers, not sentences); the mock sibling pages still pass their "so what".
    */
   footnote?: string;
+  /** The lift line shown directly under the value (revenue cards). */
+  lift?: React.ReactNode;
 }
 
 export function StatCard({
@@ -58,6 +60,7 @@ export function StatCard({
   trendLabels,
   format = (n) => n.toLocaleString("en-US"),
   footnote,
+  lift,
 }: StatCardProps) {
   const t = TONES[tone];
   const up = (delta ?? 0) > 0;
@@ -112,6 +115,8 @@ export function StatCard({
           </span>
         )}
       </div>
+
+      {lift && <div className="-mt-1">{lift}</div>}
 
       {trend && trend.length > 1 && (
         <CardTrend data={points} color={t.stroke} format={format} />

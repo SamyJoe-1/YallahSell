@@ -115,8 +115,19 @@ export interface InsightsAgent {
 
   /** Grand total of confirmed-or-beyond orders. */
   expectedRevenue: string;
+  hold: number;
+  delayed: number;
+  /** Orders with at least one up-sell or cross-sell line (yes/no per order). */
+  liftOrders: number;
+  /** Pieces sold as up-sell / cross-sell. */
+  upPcs: number;
+  crossPcs: number;
+  /** `expectedRevenue` above the primary price (final − primary). */
+  expectedLift: string;
   /** Grand total of delivered orders. */
   sales: string;
+  /** `sales` above the primary price (final − primary). */
+  salesLift: string;
 }
 
 export interface InsightsMerchant {
@@ -136,8 +147,13 @@ export interface InsightsMerchant {
   deliveryRate: number;
   returned: number;
   returnRate: number;
+  liftOrders: number;
+  upPcs: number;
+  crossPcs: number;
   expectedRevenue: string;
+  expectedLift: string;
   sales: string;
+  salesLift: string;
 }
 
 export interface InsightsCallCell {
@@ -187,14 +203,15 @@ const INSIGHTS_QUERY = `
       agents {
         agentId name username avatar
         answered noAnswer calls answerRate
-        orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate
-        expectedRevenue sales
+        orders hold delayed liftOrders upPcs crossPcs
+        handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate
+        expectedRevenue expectedLift sales salesLift
       }
       merchants {
-        merchantId name leads hold delayed
+        merchantId name leads hold delayed liftOrders upPcs crossPcs
         confirmed confirmDenom confirmRate cancelled cancelRate
         delivered deliveryDenom deliveryRate returned returnRate
-        expectedRevenue sales
+        expectedRevenue expectedLift sales salesLift
       }
       callLoad { weekday hour calls answered noAnswer sent }
     }

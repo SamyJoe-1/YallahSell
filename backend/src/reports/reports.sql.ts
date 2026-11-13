@@ -187,6 +187,33 @@ export const REVENUE_LOCAL_EXPR = Prisma.raw('o.grand_total');
 export const REVENUE_BASE_EXPR = Prisma.raw('(o.grand_total / o.exchange_rate)');
 
 /**
+ * LIFT of one order: what the final price (`grand_total`, the figure every
+ * revenue number on these pages sums) carries ABOVE the primary price the
+ * marketer declared. primary 100 + final 120 -> lift 20 (20% of primary).
+ * Always summed over the SAME orders as the revenue figure it sits under, so
+ * `revenue - lift` is exactly that population's primary total.
+ */
+/**
+ * Per-order up-sell / cross-sell facts, for `SUM(...)` over a group of orders.
+ * Correlated on `idx_items_order (order_id, kind, id)`, so each is an index
+ * range over that one order's few lines — and the outer scan is already bounded
+ * by `scopeWhere`. A boolean on purpose: an order with five up-sell pieces still
+ * counts ONCE as "has an up-sell or cross-sell"; the pieces are summed apart.
+ */
+export const HAS_UPCROSS_EXPR = Prisma.raw(
+  `EXISTS (SELECT 1 FROM order_items oix WHERE oix.order_id = o.id AND oix.kind IN ('up_sell','cross_sell'))`,
+);
+export const UP_PCS_EXPR = Prisma.raw(
+  `(SELECT COALESCE(SUM(oiu.qty), 0) FROM order_items oiu WHERE oiu.order_id = o.id AND oiu.kind = 'up_sell')`,
+);
+export const CROSS_PCS_EXPR = Prisma.raw(
+  `(SELECT COALESCE(SUM(oic.qty), 0) FROM order_items oic WHERE oic.order_id = o.id AND oic.kind = 'cross_sell')`,
+);
+
+export const LIFT_LOCAL_EXPR = Prisma.raw('(o.grand_total - o.primary_total)');
+export const LIFT_BASE_EXPR = Prisma.raw('((o.grand_total - o.primary_total) / o.exchange_rate)');
+
+/**
  * `SUM(CASE WHEN ... THEN 1 ELSE 0 END)` etc. — "reached confirmation", AND
  * excludes `type = 'logistic'` for the same reason `CONFIRMATION_ELIGIBLE`
  * does: a logistic order starts at `wfd`, never passes through `confirmed`

@@ -1,3 +1,4 @@
+import { liftLabel } from './lift';
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
@@ -187,6 +188,7 @@ export class ReportsExportService {
         ],
         rows: [
           [`Revenue (${cur})`, p.summary.revenue, p.summary.revenuePrev],
+          [`Revenue lift (${cur})`, liftLabel(p.summary.revenueLift, p.summary.revenue), ''],
           ['Orders', p.summary.orders, p.summary.ordersPrev],
           ['Delivered', p.summary.delivered, p.summary.deliveredPrev],
           [
@@ -252,6 +254,7 @@ export class ReportsExportService {
           { header: 'RTO rate', align: 'right' },
           { header: `Margin (${cur})`, align: 'right' },
           { header: `Revenue (${cur})`, align: 'right' },
+          { header: 'Lift', align: 'right' },
         ],
         rows: p.marketPerformance.map((r) => [
           `${r.name} (${r.code})`,
@@ -261,6 +264,7 @@ export class ReportsExportService {
           rate(r.rtoRate),
           r.marginProfit,
           r.revenue,
+          liftLabel(r.revenueLift, r.revenue),
         ]),
       },
       {
@@ -273,6 +277,7 @@ export class ReportsExportService {
           { header: 'Delivered', align: 'right' },
           { header: 'Deliv. rate', align: 'right' },
           { header: `Revenue (${cur})`, align: 'right' },
+          { header: 'Lift', align: 'right' },
           { header: `Margin (${cur})`, align: 'right' },
         ],
         rows: p.topProducts.map((r) => [
@@ -282,6 +287,7 @@ export class ReportsExportService {
           r.delivered,
           rate(r.deliveryRate),
           r.revenue,
+          liftLabel(r.revenueLift, r.revenue),
           r.marginProfit,
         ]),
       },

@@ -17,6 +17,8 @@ import {
 import {
   CONFIRMATION_ELIGIBLE,
   DENOM_IN,
+  LIFT_BASE_EXPR,
+  LIFT_LOCAL_EXPR,
   REVENUE_BASE_EXPR,
   REVENUE_LOCAL_EXPR,
   SHIPPED_IN,
@@ -51,6 +53,10 @@ interface OrderDayRow {
   revenue_base: unknown;
   expected_local: unknown;
   expected_base: unknown;
+  expected_lift_local: unknown;
+  expected_lift_base: unknown;
+  sales_lift_local: unknown;
+  sales_lift_base: unknown;
   hold: unknown;
   delayed_n: unknown;
   cancelled: unknown;
@@ -79,6 +85,10 @@ interface Cell {
   revenueBase: number;
   expectedLocal: number;
   expectedBase: number;
+  expLiftLocal: number;
+  expLiftBase: number;
+  salesLiftLocal: number;
+  salesLiftBase: number;
   hold: number;
   delayed: number;
   cancelled: number;
@@ -170,7 +180,7 @@ export class AgentsPerformanceService {
       .digest('hex');
 
     const ver = await this.cache.version(AgentsPerformanceService.NS);
-    return this.cache.getOrLoad(`agp2:v${ver}:${sig}`, AgentsPerformanceService.TTL, () =>
+    return this.cache.getOrLoad(`agp3:v${ver}:${sig}`, AgentsPerformanceService.TTL, () =>
       this.build(scope, grain),
     );
   }
@@ -243,7 +253,9 @@ export class AgentsPerformanceService {
           cancelled: t.cancelled,
           returned: t.returned,
           expectedRevenue: money(pick(t.expectedLocal, t.expectedBase)),
+          expectedLift: money(pick(t.expLiftLocal, t.expLiftBase)),
           sales: money(pick(t.revenueLocal, t.revenueBase)),
+          salesLift: money(pick(t.salesLiftLocal, t.salesLiftBase)),
         };
       })
       .sort((a, b) => b.confirmed - a.confirmed);
@@ -275,7 +287,9 @@ export class AgentsPerformanceService {
           cancelled: t.cancelled,
           returned: t.returned,
           expectedRevenue: money(pick(t.expectedLocal, t.expectedBase)),
+          expectedLift: money(pick(t.expLiftLocal, t.expLiftBase)),
           sales: money(pick(t.revenueLocal, t.revenueBase)),
+          salesLift: money(pick(t.salesLiftLocal, t.salesLiftBase)),
         };
       })
       .sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -309,7 +323,9 @@ export class AgentsPerformanceService {
           cancelled: c.cancelled,
           returned: c.returned,
           expectedRevenue: money(pick(c.expectedLocal, c.expectedBase)),
+          expectedLift: money(pick(c.expLiftLocal, c.expLiftBase)),
           sales: money(pick(c.revenueLocal, c.revenueBase)),
+          salesLift: money(pick(c.salesLiftLocal, c.salesLiftBase)),
         };
       })
       .sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -368,6 +384,7 @@ export class AgentsPerformanceService {
         answerRatePrev: rate(prev.answered, prev.answered + prev.noAnswer),
         revenue: money(pick(cur.revenueLocal, cur.revenueBase)),
         revenuePrev: money(pick(prev.revenueLocal, prev.revenueBase)),
+        revenueLift: money(pick(cur.salesLiftLocal, cur.salesLiftBase)),
       },
       trend,
       byAgent,
@@ -391,6 +408,10 @@ export class AgentsPerformanceService {
         a.revenueBase += c.revenueBase;
         a.expectedLocal += c.expectedLocal;
         a.expectedBase += c.expectedBase;
+        a.expLiftLocal += c.expLiftLocal;
+        a.expLiftBase += c.expLiftBase;
+        a.salesLiftLocal += c.salesLiftLocal;
+        a.salesLiftBase += c.salesLiftBase;
         a.hold += c.hold;
         a.delayed += c.delayed;
         a.cancelled += c.cancelled;
@@ -410,6 +431,10 @@ export class AgentsPerformanceService {
         revenueBase: 0,
         expectedLocal: 0,
         expectedBase: 0,
+        expLiftLocal: 0,
+        expLiftBase: 0,
+        salesLiftLocal: 0,
+        salesLiftBase: 0,
         hold: 0,
         delayed: 0,
         cancelled: 0,
@@ -452,6 +477,10 @@ export class AgentsPerformanceService {
         revenueBase: Number(new D((r.revenue_base ?? 0) as Prisma.Decimal.Value)),
         expectedLocal: Number(new D((r.expected_local ?? 0) as Prisma.Decimal.Value)),
         expectedBase: Number(new D((r.expected_base ?? 0) as Prisma.Decimal.Value)),
+        expLiftLocal: Number(new D((r.expected_lift_local ?? 0) as Prisma.Decimal.Value)),
+        expLiftBase: Number(new D((r.expected_lift_base ?? 0) as Prisma.Decimal.Value)),
+        salesLiftLocal: Number(new D((r.sales_lift_local ?? 0) as Prisma.Decimal.Value)),
+        salesLiftBase: Number(new D((r.sales_lift_base ?? 0) as Prisma.Decimal.Value)),
         hold: num(r.hold),
         delayed: num(r.delayed_n),
         cancelled: num(r.cancelled),
@@ -483,6 +512,10 @@ export class AgentsPerformanceService {
           revenueBase: 0,
           expectedLocal: 0,
           expectedBase: 0,
+          expLiftLocal: 0,
+          expLiftBase: 0,
+          salesLiftLocal: 0,
+          salesLiftBase: 0,
           hold: 0,
           delayed: 0,
           cancelled: 0,
@@ -570,6 +603,10 @@ export class AgentsPerformanceService {
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS expected_local,
         SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS expected_lift_local,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS expected_lift_base,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS sales_lift_local,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS sales_lift_base,
         SUM(o.status IN ('pending','processing','confirmed','no_answer')) AS hold,
         SUM(o.status = 'delayed')                        AS delayed_n,
         SUM(o.status IN ('cancelled','duplicated'))      AS cancelled,

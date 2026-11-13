@@ -24,6 +24,8 @@ import {
   MARGIN_BASE_EXPR,
   MARGIN_LOCAL_EXPR,
   ORDER_FEES_JOIN,
+  LIFT_BASE_EXPR,
+  LIFT_LOCAL_EXPR,
   REVENUE_BASE_EXPR,
   REVENUE_LOCAL_EXPR,
   dateColumn,
@@ -46,6 +48,8 @@ interface SummaryRow {
   delivered: unknown;
   revenue_local: unknown;
   revenue_base: unknown;
+  lift_local: unknown;
+  lift_base: unknown;
   margin_local: unknown;
   margin_base: unknown;
   delivered_currencies: unknown;
@@ -82,6 +86,8 @@ interface MarketRow {
   denom: unknown;
   revenue_local: unknown;
   revenue_base: unknown;
+  lift_local?: unknown;
+  lift_base?: unknown;
   margin_local: unknown;
   margin_base: unknown;
 }
@@ -93,6 +99,8 @@ interface ProductRow {
   denom: unknown;
   revenue_local: unknown;
   revenue_base: unknown;
+  lift_local: unknown;
+  lift_base: unknown;
   margin_local: unknown;
   margin_base: unknown;
 }
@@ -175,7 +183,7 @@ export class ReportsService {
 
     const ver = await this.cache.version(ReportsService.NS);
     return this.cache.getOrLoad(
-      `rpt:v${ver}:${sig}`,
+      `rpt2:v${ver}:${sig}`,
       ReportsService.TTL,
       () => this.build(scope, grain),
     );
@@ -280,6 +288,7 @@ export class ReportsService {
       summary: {
         revenue: pick(summary.revenue_local, summary.revenue_base),
         revenuePrev: pick(prevSummary.revenue_local, prevSummary.revenue_base),
+        revenueLift: pick(summary.lift_local, summary.lift_base),
         orders: num(summary.orders),
         ordersPrev: num(prevSummary.orders),
         delivered: num(summary.delivered),
@@ -323,6 +332,7 @@ export class ReportsService {
           deliveryRate: denom > 0 ? delivered / denom : 0,
           rtoRate: denom > 0 ? returned / denom : 0,
           revenue: pick(p.revenue_local, p.revenue_base),
+          revenueLift: pick(p.lift_local, p.lift_base),
           marginProfit: pick(p.margin_local, p.margin_base),
         };
       }),
@@ -342,6 +352,7 @@ export class ReportsService {
           delivered,
           deliveryRate: denom > 0 ? delivered / denom : 0,
           revenue: pick(p.revenue_local, p.revenue_base),
+          revenueLift: pick(p.lift_local, p.lift_base),
           marginProfit: pick(p.margin_local, p.margin_base),
         };
       }),
@@ -357,6 +368,8 @@ export class ReportsService {
         SUM(o.status = 'delivered')                                          AS delivered,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS lift_local,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS lift_base,
         SUM(${MARGIN_LOCAL_EXPR}) AS margin_local,
         SUM(${MARGIN_BASE_EXPR}) AS margin_base,
         COUNT(DISTINCT CASE WHEN o.status = 'delivered' THEN o.currency_code END)   AS delivered_currencies,
@@ -439,6 +452,8 @@ export class ReportsService {
         SUM(${SHIPPED_IN})                         AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS lift_local,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS lift_base,
         SUM(${MARGIN_LOCAL_EXPR}) AS margin_local,
         SUM(${MARGIN_BASE_EXPR}) AS margin_base
       FROM orders o
@@ -458,6 +473,8 @@ export class ReportsService {
         COUNT(DISTINCT CASE WHEN ${SHIPPED_IN} THEN o.id END) AS denom,
         SUM(oi.w * CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(oi.w * CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
+        SUM(oi.w * CASE WHEN o.status = 'delivered' THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS lift_local,
+        SUM(oi.w * CASE WHEN o.status = 'delivered' THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS lift_base,
         SUM(oi.w * ${MARGIN_LOCAL_EXPR}) AS margin_local,
         SUM(oi.w * ${MARGIN_BASE_EXPR}) AS margin_base
       FROM (

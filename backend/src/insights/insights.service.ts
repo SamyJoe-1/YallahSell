@@ -17,6 +17,11 @@ import {
 import {
   CONFIRMATION_ELIGIBLE,
   DENOM_IN,
+  CROSS_PCS_EXPR,
+  HAS_UPCROSS_EXPR,
+  LIFT_BASE_EXPR,
+  LIFT_LOCAL_EXPR,
+  UP_PCS_EXPR,
   REVENUE_BASE_EXPR,
   REVENUE_LOCAL_EXPR,
   SHIPPED_IN,
@@ -164,6 +169,15 @@ interface AgentOrderRow {
   revenue_base: unknown;
   expected_local: unknown;
   expected_base: unknown;
+  expected_lift_local: unknown;
+  expected_lift_base: unknown;
+  sales_lift_local: unknown;
+  sales_lift_base: unknown;
+  hold: unknown;
+  delayed_n: unknown;
+  lift_orders: unknown;
+  up_pcs: unknown;
+  cross_pcs: unknown;
 }
 
 interface MerchantRow {
@@ -181,6 +195,13 @@ interface MerchantRow {
   revenue_base: unknown;
   expected_local: unknown;
   expected_base: unknown;
+  expected_lift_local: unknown;
+  expected_lift_base: unknown;
+  sales_lift_local: unknown;
+  sales_lift_base: unknown;
+  lift_orders: unknown;
+  up_pcs: unknown;
+  cross_pcs: unknown;
 }
 
 interface AgentCallRow {
@@ -295,7 +316,7 @@ export class InsightsService {
      * they are merged here. Two Redis GETs on a warm read; still zero MySQL.
      */
     const [payload, counts] = await Promise.all([
-      this.cache.getOrLoad(`ins2:v${ver}:${sig}`, InsightsService.TTL, () =>
+      this.cache.getOrLoad(`ins4:v${ver}:${sig}`, InsightsService.TTL, () =>
         this.build(scope, grain),
       ),
       this.marketplaceCounts(scope),
@@ -659,8 +680,15 @@ export class InsightsService {
           delivered,
           deliveryDenom,
           deliveryRate: rate(delivered, deliveryDenom),
+          hold: num(o?.hold),
+          delayed: num(o?.delayed_n),
+          liftOrders: num(o?.lift_orders),
+          upPcs: num(o?.up_pcs),
+          crossPcs: num(o?.cross_pcs),
           expectedRevenue: pick(o?.expected_local, o?.expected_base),
+          expectedLift: pick(o?.expected_lift_local, o?.expected_lift_base),
           sales: pick(o?.revenue_local, o?.revenue_base),
+          salesLift: pick(o?.sales_lift_local, o?.sales_lift_base),
         };
       })
       .sort((a, b) => b.confirmed - a.confirmed || b.calls - a.calls)
@@ -710,8 +738,13 @@ export class InsightsService {
           deliveryRate: rate(delivered, deliveryDenom),
           returned,
           returnRate: rate(returned, deliveryDenom),
+          liftOrders: num(r.lift_orders),
+          upPcs: num(r.up_pcs),
+          crossPcs: num(r.cross_pcs),
           expectedRevenue: pick(r.expected_local, r.expected_base),
+          expectedLift: pick(r.expected_lift_local, r.expected_lift_base),
           sales: pick(r.revenue_local, r.revenue_base),
+          salesLift: pick(r.sales_lift_local, r.sales_lift_base),
         };
       })
       .sort((a, b) => b.leads - a.leads || b.delivered - a.delivered)
@@ -736,7 +769,14 @@ export class InsightsService {
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS expected_local,
-        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS expected_lift_local,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS expected_lift_base,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS sales_lift_local,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS sales_lift_base,
+        SUM(${HAS_UPCROSS_EXPR})                  AS lift_orders,
+        SUM(${UP_PCS_EXPR})                       AS up_pcs,
+        SUM(${CROSS_PCS_EXPR})                    AS cross_pcs
       FROM orders o
       WHERE ${scopeWhere(scope)} AND o.merchant_id IS NOT NULL
       GROUP BY o.merchant_id
@@ -847,7 +887,16 @@ export class InsightsService {
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS expected_local,
-        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS expected_lift_local,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS expected_lift_base,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS sales_lift_local,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS sales_lift_base,
+        SUM(${holdIn})                            AS hold,
+        SUM(o.status = 'delayed')                 AS delayed_n,
+        SUM(${HAS_UPCROSS_EXPR})                  AS lift_orders,
+        SUM(${UP_PCS_EXPR})                       AS up_pcs,
+        SUM(${CROSS_PCS_EXPR})                    AS cross_pcs
       FROM orders o
       WHERE ${scopeWhere(scope)} AND o.agent_id IS NOT NULL
       GROUP BY o.agent_id

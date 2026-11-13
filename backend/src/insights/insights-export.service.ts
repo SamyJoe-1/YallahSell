@@ -10,6 +10,7 @@ import {
 } from '../export/pdf-document.service';
 import { ExportJobModel } from '../admin/admin.models';
 import { ReportFilterInput } from '../reports/reports.models';
+import { liftLabel } from '../reports/lift';
 import { InsightsService } from './insights.service';
 import { InsightsPayloadModel } from './insights.models';
 
@@ -261,10 +262,16 @@ export class InsightsExportService {
       },
       {
         heading: 'Call-center leaderboard',
-        note: 'Calls exclude `sent` (a one-way message is not a call that went unanswered). Expected revenue is the grand total of confirmed orders (incl. wfd/dip/delivered/returned); Sales is the grand total of delivered orders.',
+        note: 'Leads = orders assigned to the agent; Lift orders = orders with at least one up-sell or cross-sell line (yes/no per order), Up/Cross pcs = pieces sold. Calls exclude `sent` (a one-way message is not a call that went unanswered). Expected revenue is the grand total of confirmed orders (incl. wfd/dip/delivered/returned); Sales is the grand total of delivered orders.',
         columns: [
           { header: 'Agent', width: '*' },
           { header: 'Username', width: 90 },
+          { header: 'Leads', align: 'right' },
+          { header: 'Hold', align: 'right' },
+          { header: 'Delayed', align: 'right' },
+          { header: 'Lift orders', align: 'right' },
+          { header: 'Up pcs', align: 'right' },
+          { header: 'Cross pcs', align: 'right' },
           { header: 'Answered', align: 'right' },
           { header: 'Calls', align: 'right' },
           { header: 'Answer rate', align: 'right' },
@@ -273,11 +280,18 @@ export class InsightsExportService {
           { header: 'Delivered', align: 'right' },
           { header: 'Deliv. rate', align: 'right' },
           { header: `Expected revenue (${cur})`, align: 'right' },
+          { header: 'Exp. lift', align: 'right' },
           { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.agents.map((a) => [
           a.name,
           a.username,
+          a.orders,
+          a.hold,
+          a.delayed,
+          `${a.liftOrders} / ${a.orders}`,
+          a.upPcs,
+          a.crossPcs,
           a.answered,
           a.calls,
           rate(a.answerRate),
@@ -286,6 +300,7 @@ export class InsightsExportService {
           a.delivered,
           rate(a.deliveryRate),
           a.expectedRevenue,
+          liftLabel(a.expectedLift, a.expectedRevenue),
           a.sales,
         ]),
       },
@@ -298,6 +313,9 @@ export class InsightsExportService {
           { header: 'Leads', align: 'right' },
           { header: 'Hold', align: 'right' },
           { header: 'Delayed', align: 'right' },
+          { header: 'Lift orders', align: 'right' },
+          { header: 'Up pcs', align: 'right' },
+          { header: 'Cross pcs', align: 'right' },
           { header: 'Confirmed', align: 'right' },
           { header: 'Conf. rate', align: 'right' },
           { header: 'Cancelled', align: 'right' },
@@ -308,6 +326,7 @@ export class InsightsExportService {
           { header: 'Returned', align: 'right' },
           { header: 'Ret. rate', align: 'right' },
           { header: `Expected revenue (${cur})`, align: 'right' },
+          { header: 'Exp. lift', align: 'right' },
           { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.merchants.map((m) => [
@@ -316,6 +335,9 @@ export class InsightsExportService {
           m.leads,
           m.hold,
           m.delayed,
+          `${m.liftOrders} / ${m.leads}`,
+          m.upPcs,
+          m.crossPcs,
           m.confirmed,
           rate(m.confirmRate),
           m.cancelled,
@@ -326,6 +348,7 @@ export class InsightsExportService {
           m.returned,
           rate(m.returnRate),
           m.expectedRevenue,
+          liftLabel(m.expectedLift, m.expectedRevenue),
           m.sales,
         ]),
       },

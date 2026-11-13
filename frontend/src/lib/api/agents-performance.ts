@@ -30,6 +30,8 @@ export interface AgentPerfSummary {
   answerRatePrev: number;
   revenue: string;
   revenuePrev: string;
+  /** `revenue` above the primary price (final − primary). */
+  revenueLift: string;
 }
 
 export interface AgentPerfTrendBucket {
@@ -64,8 +66,12 @@ interface AgentPerfRow {
   returned: number;
   /** Confirmed-or-beyond orders' grand total. */
   expectedRevenue: string;
+  /** `expectedRevenue` above the primary price (final − primary). */
+  expectedLift: string;
   /** Delivered orders' grand total. */
   sales: string;
+  /** `sales` above the primary price (final − primary). */
+  salesLift: string;
 }
 
 export interface AgentPerfAgent extends AgentPerfRow {
@@ -101,7 +107,7 @@ export interface AgentPerfPayload {
   detail: AgentPerfDetail[];
 }
 
-const ROW_FIELDS = `orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate answered noAnswer answerRate hold delayed cancelled returned expectedRevenue sales`;
+const ROW_FIELDS = `orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate answered noAnswer answerRate hold delayed cancelled returned expectedRevenue expectedLift sales salesLift`;
 
 const AGENTS_PERFORMANCE_QUERY = `
   query AgentsPerformance($filter: ReportFilterInput!) {
@@ -115,7 +121,7 @@ const AGENTS_PERFORMANCE_QUERY = `
         handled confirmed confirmDenom confirmRate confirmRatePrev
         delivered deliveryDenom deliveryRate deliveryRatePrev
         answered noAnswer answerRate answerRatePrev
-        revenue revenuePrev
+        revenue revenuePrev revenueLift
       }
       trend { key label activeAgents handled confirmed confirmDenom delivered deliveryDenom answered noAnswer revenue }
       byAgent { agentId name username avatar daysActive ${ROW_FIELDS} }

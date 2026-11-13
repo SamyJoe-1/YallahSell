@@ -670,6 +670,7 @@ type AgentPerfAgentModel {
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedLift: String!
   expectedRevenue: String!
   handled: Int!
   hold: Int!
@@ -678,6 +679,7 @@ type AgentPerfAgentModel {
   orders: Int!
   returned: Int!
   sales: String!
+  salesLift: String!
   username: String!
 }
 
@@ -694,6 +696,7 @@ type AgentPerfDateModel {
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedLift: String!
   expectedRevenue: String!
   handled: Int!
   hold: Int!
@@ -701,6 +704,7 @@ type AgentPerfDateModel {
   orders: Int!
   returned: Int!
   sales: String!
+  salesLift: String!
 }
 
 type AgentPerfDetailModel {
@@ -717,6 +721,7 @@ type AgentPerfDetailModel {
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedLift: String!
   expectedRevenue: String!
   handled: Int!
   hold: Int!
@@ -725,6 +730,7 @@ type AgentPerfDetailModel {
   orders: Int!
   returned: Int!
   sales: String!
+  salesLift: String!
   username: String!
 }
 
@@ -757,6 +763,7 @@ type AgentPerfSummaryModel {
   handled: Int!
   noAnswer: Int!
   revenue: String!
+  revenueLift: String!
   revenuePrev: String!
 }
 
@@ -2125,15 +2132,22 @@ type InsightsAgentModel {
   confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
+  crossPcs: Int!
+  delayed: Int!
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedLift: String!
   expectedRevenue: String!
   handled: Int!
+  hold: Int!
+  liftOrders: Int!
   name: String!
   noAnswer: Int!
   orders: Int!
   sales: String!
+  salesLift: String!
+  upPcs: Int!
   username: String!
 }
 
@@ -2152,18 +2166,23 @@ type InsightsMerchantModel {
   confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
+  crossPcs: Int!
   delayed: Int!
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedLift: String!
   expectedRevenue: String!
   hold: Int!
   leads: Int!
+  liftOrders: Int!
   merchantId: ID!
   name: String!
   returnRate: Float!
   returned: Int!
   sales: String!
+  salesLift: String!
+  upPcs: Int!
 }
 
 type InsightsPayloadModel {
@@ -5944,6 +5963,7 @@ type ReportMarketPerfModel {
   name: String!
   orders: Int!
   revenue: String!
+  revenueLift: String!
   rtoRate: Float!
 }
 
@@ -5978,6 +5998,7 @@ type ReportProductModel {
   orders: Int!
   productId: ID!
   revenue: String!
+  revenueLift: String!
   slug: String
   storefront: String
   thumbnail: String
@@ -5991,6 +6012,7 @@ type ReportSummaryModel {
   orders: Int!
   ordersPrev: Int!
   revenue: String!
+  revenueLift: String!
   revenuePrev: String!
 }
 

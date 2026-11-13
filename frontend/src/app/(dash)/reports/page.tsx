@@ -14,7 +14,8 @@ import { ProductTitleLink } from "@/components/product/ProductTitleLink";
 import type { Sheet } from "@/lib/analytics/export";
 import { fetchDialCodes } from "@/lib/api/geo";
 import { fetchReport, type ReportPayload, type ReportProduct } from "@/lib/api/reports";
-import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { LiftLine } from "@/components/analytics/LiftLine";
 
 /**
  * REPORTS — the money view, wired to real order data.
@@ -165,6 +166,7 @@ export default function ReportsPage() {
         ],
         rows: [
           [`Revenue (${payload.displayCurrency})`, Number(s.revenue), Number(s.revenuePrev)],
+          [`Revenue lift (${payload.displayCurrency})`, Number(s.revenueLift), ""],
           ["Orders", s.orders, s.ordersPrev],
           ["Delivered", s.delivered, s.deliveredPrev],
           [`Margin profit (${payload.displayCurrency})`, Number(s.marginProfit), Number(s.marginProfitPrev)],
@@ -228,6 +230,8 @@ export default function ReportsPage() {
           { header: "RTO rate", width: 12, format: "percent" },
           { header: `Margin (${payload.displayCurrency})`, width: 16, format: "money" },
           { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: "Lift", width: 12, format: "money" },
+          { header: "Lift %", width: 10, format: "percent" },
         ],
         rows: payload.marketPerformance.map((r) => [
           r.name,
@@ -238,6 +242,8 @@ export default function ReportsPage() {
           r.rtoRate,
           Number(r.marginProfit),
           Number(r.revenue),
+          Number(r.revenueLift),
+          liftFraction(r.revenueLift, r.revenue) ?? 0,
         ]),
       },
       {
@@ -250,6 +256,8 @@ export default function ReportsPage() {
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
           { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: "Lift", width: 12, format: "money" },
+          { header: "Lift %", width: 10, format: "percent" },
           { header: `Margin (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: payload.topProducts.map((p) => [
@@ -259,6 +267,8 @@ export default function ReportsPage() {
           p.delivered,
           p.deliveryRate,
           Number(p.revenue),
+          Number(p.revenueLift),
+          liftFraction(p.revenueLift, p.revenue) ?? 0,
           Number(p.marginProfit),
         ]),
       },
@@ -318,7 +328,12 @@ export default function ReportsPage() {
       key: "revenue",
       label: "Revenue",
       align: "end",
-      render: (p) => <span className="font-bold tabular-nums text-[var(--text)]">{m(p.revenue)}</span>,
+      render: (p) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-bold tabular-nums text-[var(--text)]">{m(p.revenue)}</span>
+          <LiftLine lift={p.revenueLift} revenue={p.revenue} m={m} />
+        </span>
+      ),
       bar: (p) => Number(p.revenue),
     },
     {
@@ -611,7 +626,10 @@ export default function ReportsPage() {
                   label: "Revenue",
                   align: "end",
                   render: (r) => (
-                    <span className="font-bold tabular-nums text-[var(--text)]">{m(r.revenue)}</span>
+                    <span className="flex flex-col items-end leading-tight">
+                      <span className="font-bold tabular-nums text-[var(--text)]">{m(r.revenue)}</span>
+                      <LiftLine lift={r.revenueLift} revenue={r.revenue} m={m} />
+                    </span>
                   ),
                   bar: (r) => Number(r.revenue),
                 },

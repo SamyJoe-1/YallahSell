@@ -42,6 +42,8 @@ export interface ReportFilterInput {
 export interface ReportSummary {
   revenue: string;
   revenuePrev: string;
+  /** Part of `revenue` above the primary price (final − primary). */
+  revenueLift: string;
   orders: number;
   ordersPrev: number;
   delivered: number;
@@ -90,6 +92,8 @@ export interface ReportMarketPerf {
   deliveryRate: number;
   rtoRate: number;
   revenue: string;
+  /** Part of `revenue` above the primary price (final − primary). */
+  revenueLift: string;
   marginProfit: string;
 }
 
@@ -104,6 +108,8 @@ export interface ReportProduct {
   delivered: number;
   deliveryRate: number;
   revenue: string;
+  /** Part of `revenue` above the primary price (final − primary). */
+  revenueLift: string;
   marginProfit: string;
 }
 
@@ -127,7 +133,7 @@ const REPORT_QUERY = `
       converted
       grain
       summary {
-        revenue revenuePrev
+        revenue revenuePrev revenueLift
         orders ordersPrev
         delivered deliveredPrev
         marginProfit marginProfitPrev
@@ -143,12 +149,12 @@ const REPORT_QUERY = `
       marketPerformance {
         countryId name code currency currencySymbol
         orders delivered deliveryRate rtoRate
-        revenue marginProfit
+        revenue revenueLift marginProfit
       }
       topProducts {
         productId name thumbnail category slug storefront
         orders delivered deliveryRate
-        revenue marginProfit
+        revenue revenueLift marginProfit
       }
     }
   }`;

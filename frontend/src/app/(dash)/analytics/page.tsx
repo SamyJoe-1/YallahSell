@@ -27,7 +27,8 @@ import {
   type AgentPerfDate,
   type AgentPerfPayload,
 } from "@/lib/api/agents-performance";
-import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { liftFraction, compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
+import { LiftLine } from "@/components/analytics/LiftLine";
 
 /**
  * ANALYTICS (personal) — the agent/supervisor's own scorecard.
@@ -246,6 +247,7 @@ export default function MyAnalyticsPage() {
           ["Answer rate", pct(sm.answerRate)],
           ["Return rate", pct(si.returnRate)],
           [`Revenue (${agentPerfPayload.displayCurrency})`, Number(sm.revenue)],
+          [`Revenue lift (${agentPerfPayload.displayCurrency})`, Number(sm.revenueLift)],
         ],
       },
       {
@@ -266,6 +268,8 @@ export default function MyAnalyticsPage() {
           { header: "Returned", width: 10, format: "int" },
           { header: "Return rate", width: 12, format: "percent" },
           { header: `Expected Revenue (${agentPerfPayload.displayCurrency})`, width: 20, format: "money" },
+          { header: "Exp. lift", width: 12, format: "money" },
+          { header: "Exp. lift %", width: 12, format: "percent" },
           { header: `Sales (${agentPerfPayload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: byDate.map((d) => [
@@ -283,6 +287,8 @@ export default function MyAnalyticsPage() {
           d.returned,
           d.deliveryDenom > 0 ? d.returned / d.deliveryDenom : 0,
           Number(d.expectedRevenue),
+          Number(d.expectedLift),
+          liftFraction(d.expectedLift, d.expectedRevenue) ?? 0,
           Number(d.sales),
         ]),
       },
@@ -412,7 +418,12 @@ export default function MyAnalyticsPage() {
       label: "Expected Revenue",
       align: "end",
       sortValue: (d) => Number(d.expectedRevenue),
-      render: (d) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{mAP(d.expectedRevenue)}</span>,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-semibold tabular-nums text-[var(--text-muted)]">{mAP(d.expectedRevenue)}</span>
+          <LiftLine lift={d.expectedLift} revenue={d.expectedRevenue} m={mAP} />
+        </span>
+      ),
       bar: (d) => Number(d.expectedRevenue),
     },
     {
@@ -420,7 +431,11 @@ export default function MyAnalyticsPage() {
       label: "Sales",
       align: "end",
       sortValue: (d) => Number(d.sales),
-      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{mAP(d.sales)}</span>,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-bold tabular-nums text-[var(--text)]">{mAP(d.sales)}</span>
+        </span>
+      ),
       bar: (d) => Number(d.sales),
     },
   ];

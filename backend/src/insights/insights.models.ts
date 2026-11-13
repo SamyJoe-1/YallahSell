@@ -160,10 +160,23 @@ export class InsightsAgentModel {
   @Field(() => Int) deliveryDenom!: number;
   @Field(() => Float) deliveryRate!: number;
 
+  /** Of `orders`: still on hold (pending / processing / no answer). */
+  @Field(() => Int) hold!: number;
+  @Field(() => Int) delayed!: number;
+  /** Orders that contain at least one up-sell or cross-sell line (yes/no per order). */
+  @Field(() => Int) liftOrders!: number;
+  /** Pieces sold as up-sell / cross-sell across those orders. */
+  @Field(() => Int) upPcs!: number;
+  @Field(() => Int) crossPcs!: number;
+
   /** Grand total of this agent's confirmed-or-beyond orders, in `displayCurrency`. */
   @Field() expectedRevenue!: string;
+  /** `expectedRevenue` above the primary price (final − primary), same orders. */
+  @Field() expectedLift!: string;
   /** Grand total of this agent's DELIVERED orders, in `displayCurrency`. */
   @Field() sales!: string;
+  /** `sales` above the primary price (final − primary), same orders. */
+  @Field() salesLift!: string;
 }
 
 /** One merchant row of the Merchants leaderboard. */
@@ -178,6 +191,11 @@ export class InsightsMerchantModel {
   /** Leads still on hold (pending / processing / no answer). */
   @Field(() => Int) hold!: number;
   @Field(() => Int) delayed!: number;
+  /** Leads that contain at least one up-sell or cross-sell line (yes/no per lead). */
+  @Field(() => Int) liftOrders!: number;
+  /** Pieces sold as up-sell / cross-sell across those leads. */
+  @Field(() => Int) upPcs!: number;
+  @Field(() => Int) crossPcs!: number;
 
   @Field(() => Int) confirmed!: number;
   @Field(() => Int) confirmDenom!: number;
@@ -194,7 +212,9 @@ export class InsightsMerchantModel {
   @Field(() => Float) returnRate!: number;
 
   @Field() expectedRevenue!: string;
+  @Field() expectedLift!: string;
   @Field() sales!: string;
+  @Field() salesLift!: string;
 }
 
 /** One cell of the call-load grid. Sparse: only hours that saw a contact. */
