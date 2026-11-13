@@ -89,7 +89,16 @@ export class AgentPerfRowModel {
   @Field(() => Int) answered!: number;
   @Field(() => Int) noAnswer!: number;
   @Field(() => Float) answerRate!: number;
-  @Field() revenue!: string;
+  /** Orders on hold (pending / processing / no answer). */
+  @Field(() => Int) hold!: number;
+  @Field(() => Int) delayed!: number;
+  /** cancelled + duplicated, as on the status breakdown. */
+  @Field(() => Int) cancelled!: number;
+  @Field(() => Int) returned!: number;
+  /** Grand total of confirmed-or-beyond orders (confirmed/wfd/dip/delivered/returned, any type). */
+  @Field() expectedRevenue!: string;
+  /** Grand total of DELIVERED orders. */
+  @Field() sales!: string;
 }
 
 @ObjectType()

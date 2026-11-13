@@ -26,6 +26,8 @@ interface Props<T> {
   /** Rows shown before "Show all" appears. */
   limit?: number;
   empty?: string;
+  /** Label of the button that reveals the rows past `limit`. */
+  moreLabel?: string;
   className?: string;
 }
 
@@ -49,6 +51,7 @@ export function RankTable<T>({
   ranked,
   limit,
   empty = "Nothing in this window.",
+  moreLabel,
   className,
 }: Props<T>) {
   const [expanded, setExpanded] = React.useState(false);
@@ -134,7 +137,7 @@ export function RankTable<T>({
           onClick={() => setExpanded((v) => !v)}
           className="mt-2.5 text-[12px] font-semibold text-primary-600 hover:underline dark:text-primary-300 print:hidden"
         >
-          {expanded ? "Show less" : `Show all ${rows.length}`}
+          {expanded ? "Show less" : (moreLabel ?? `Show all ${rows.length}`)}
         </button>
       )}
     </div>

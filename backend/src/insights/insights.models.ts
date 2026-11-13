@@ -114,6 +114,16 @@ export class InsightsTrendBucketModel {
  * it so the grouping is auditable rather than magic.
  */
 @ObjectType()
+export class InsightsStatusChildModel {
+  @Field() key!: string;
+  @Field() label!: string;
+  @Field(() => [String]) statuses!: string[];
+  @Field(() => Int) count!: number;
+  /** `count` ÷ the PARENT group's total (not all orders). */
+  @Field(() => Float) share!: number;
+}
+
+@ObjectType()
 export class InsightsStatusGroupModel {
   @Field() key!: string;
   @Field() label!: string;
@@ -122,6 +132,8 @@ export class InsightsStatusGroupModel {
   @Field(() => Int) count!: number;
   /** `count` ÷ all orders in the window. */
   @Field(() => Float) share!: number;
+  /** Sub-statuses merged into this group (On Hold, In transit); empty otherwise. */
+  @Field(() => [InsightsStatusChildModel]) children!: InsightsStatusChildModel[];
 }
 
 @ObjectType()
@@ -148,8 +160,41 @@ export class InsightsAgentModel {
   @Field(() => Int) deliveryDenom!: number;
   @Field(() => Float) deliveryRate!: number;
 
+  /** Grand total of this agent's confirmed-or-beyond orders, in `displayCurrency`. */
+  @Field() expectedRevenue!: string;
   /** Grand total of this agent's DELIVERED orders, in `displayCurrency`. */
-  @Field() revenue!: string;
+  @Field() sales!: string;
+}
+
+/** One merchant row of the Merchants leaderboard. */
+@ObjectType()
+export class InsightsMerchantModel {
+  @Field(() => ID) merchantId!: string;
+  /** Real name for a `users.viewPii` holder, `*******` otherwise — applied per request, never cached. */
+  @Field() name!: string;
+
+  /** Total leads (orders) created in the window. */
+  @Field(() => Int) leads!: number;
+  /** Leads still on hold (pending / processing / no answer). */
+  @Field(() => Int) hold!: number;
+  @Field(() => Int) delayed!: number;
+
+  @Field(() => Int) confirmed!: number;
+  @Field(() => Int) confirmDenom!: number;
+  @Field(() => Float) confirmRate!: number;
+
+  @Field(() => Int) cancelled!: number;
+  @Field(() => Float) cancelRate!: number;
+
+  @Field(() => Int) delivered!: number;
+  @Field(() => Int) deliveryDenom!: number;
+  @Field(() => Float) deliveryRate!: number;
+
+  @Field(() => Int) returned!: number;
+  @Field(() => Float) returnRate!: number;
+
+  @Field() expectedRevenue!: string;
+  @Field() sales!: string;
 }
 
 /** One cell of the call-load grid. Sparse: only hours that saw a contact. */
@@ -180,5 +225,6 @@ export class InsightsPayloadModel {
   @Field(() => [InsightsTrendBucketModel]) trend!: InsightsTrendBucketModel[];
   @Field(() => [InsightsStatusGroupModel]) statusGroups!: InsightsStatusGroupModel[];
   @Field(() => [InsightsAgentModel]) agents!: InsightsAgentModel[];
+  @Field(() => [InsightsMerchantModel]) merchants!: InsightsMerchantModel[];
   @Field(() => [InsightsCallCellModel]) callLoad!: InsightsCallCellModel[];
 }

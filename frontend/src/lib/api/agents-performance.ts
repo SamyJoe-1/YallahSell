@@ -58,7 +58,14 @@ interface AgentPerfRow {
   answered: number;
   noAnswer: number;
   answerRate: number;
-  revenue: string;
+  hold: number;
+  delayed: number;
+  cancelled: number;
+  returned: number;
+  /** Confirmed-or-beyond orders' grand total. */
+  expectedRevenue: string;
+  /** Delivered orders' grand total. */
+  sales: string;
 }
 
 export interface AgentPerfAgent extends AgentPerfRow {
@@ -94,7 +101,7 @@ export interface AgentPerfPayload {
   detail: AgentPerfDetail[];
 }
 
-const ROW_FIELDS = `orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate answered noAnswer answerRate revenue`;
+const ROW_FIELDS = `orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate answered noAnswer answerRate hold delayed cancelled returned expectedRevenue sales`;
 
 const AGENTS_PERFORMANCE_QUERY = `
   query AgentsPerformance($filter: ReportFilterInput!) {

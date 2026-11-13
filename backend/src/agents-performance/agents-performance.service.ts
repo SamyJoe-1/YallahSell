@@ -49,6 +49,12 @@ interface OrderDayRow {
   ship_denom: unknown;
   revenue_local: unknown;
   revenue_base: unknown;
+  expected_local: unknown;
+  expected_base: unknown;
+  hold: unknown;
+  delayed_n: unknown;
+  cancelled: unknown;
+  returned: unknown;
 }
 
 interface ContactDayRow {
@@ -71,9 +77,24 @@ interface Cell {
   shipDenom: number;
   revenueLocal: number;
   revenueBase: number;
+  expectedLocal: number;
+  expectedBase: number;
+  hold: number;
+  delayed: number;
+  cancelled: number;
+  returned: number;
   answered: number;
   noAnswer: number;
 }
+
+/**
+ * Reached confirmation OR beyond, any order type (a logistic order jumps
+ * straight to delivery and still counts; returned counts — it passed
+ * confirmation). Same definition as Insights' Expected Revenue.
+ */
+const EXPECTED_IN = Prisma.raw(
+  `o.status IN ('confirmed','wfd','dip','delivered','returned')`,
+);
 
 /**
  * Agent performance (real data).
@@ -149,7 +170,7 @@ export class AgentsPerformanceService {
       .digest('hex');
 
     const ver = await this.cache.version(AgentsPerformanceService.NS);
-    return this.cache.getOrLoad(`agp:v${ver}:${sig}`, AgentsPerformanceService.TTL, () =>
+    return this.cache.getOrLoad(`agp2:v${ver}:${sig}`, AgentsPerformanceService.TTL, () =>
       this.build(scope, grain),
     );
   }
@@ -217,7 +238,12 @@ export class AgentsPerformanceService {
           answered: t.answered,
           noAnswer: t.noAnswer,
           answerRate: rate(t.answered, t.answered + t.noAnswer),
-          revenue: money(pick(t.revenueLocal, t.revenueBase)),
+          hold: t.hold,
+          delayed: t.delayed,
+          cancelled: t.cancelled,
+          returned: t.returned,
+          expectedRevenue: money(pick(t.expectedLocal, t.expectedBase)),
+          sales: money(pick(t.revenueLocal, t.revenueBase)),
         };
       })
       .sort((a, b) => b.confirmed - a.confirmed);
@@ -244,7 +270,12 @@ export class AgentsPerformanceService {
           answered: t.answered,
           noAnswer: t.noAnswer,
           answerRate: rate(t.answered, t.answered + t.noAnswer),
-          revenue: money(pick(t.revenueLocal, t.revenueBase)),
+          hold: t.hold,
+          delayed: t.delayed,
+          cancelled: t.cancelled,
+          returned: t.returned,
+          expectedRevenue: money(pick(t.expectedLocal, t.expectedBase)),
+          sales: money(pick(t.revenueLocal, t.revenueBase)),
         };
       })
       .sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -273,7 +304,12 @@ export class AgentsPerformanceService {
           answered: c.answered,
           noAnswer: c.noAnswer,
           answerRate: rate(c.answered, c.answered + c.noAnswer),
-          revenue: money(pick(c.revenueLocal, c.revenueBase)),
+          hold: c.hold,
+          delayed: c.delayed,
+          cancelled: c.cancelled,
+          returned: c.returned,
+          expectedRevenue: money(pick(c.expectedLocal, c.expectedBase)),
+          sales: money(pick(c.revenueLocal, c.revenueBase)),
         };
       })
       .sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -353,6 +389,12 @@ export class AgentsPerformanceService {
         a.shipDenom += c.shipDenom;
         a.revenueLocal += c.revenueLocal;
         a.revenueBase += c.revenueBase;
+        a.expectedLocal += c.expectedLocal;
+        a.expectedBase += c.expectedBase;
+        a.hold += c.hold;
+        a.delayed += c.delayed;
+        a.cancelled += c.cancelled;
+        a.returned += c.returned;
         a.answered += c.answered;
         a.noAnswer += c.noAnswer;
         return a;
@@ -366,6 +408,12 @@ export class AgentsPerformanceService {
         shipDenom: 0,
         revenueLocal: 0,
         revenueBase: 0,
+        expectedLocal: 0,
+        expectedBase: 0,
+        hold: 0,
+        delayed: 0,
+        cancelled: 0,
+        returned: 0,
         answered: 0,
         noAnswer: 0,
       },
@@ -402,6 +450,12 @@ export class AgentsPerformanceService {
         shipDenom: num(r.ship_denom),
         revenueLocal: Number(new D((r.revenue_local ?? 0) as Prisma.Decimal.Value)),
         revenueBase: Number(new D((r.revenue_base ?? 0) as Prisma.Decimal.Value)),
+        expectedLocal: Number(new D((r.expected_local ?? 0) as Prisma.Decimal.Value)),
+        expectedBase: Number(new D((r.expected_base ?? 0) as Prisma.Decimal.Value)),
+        hold: num(r.hold),
+        delayed: num(r.delayed_n),
+        cancelled: num(r.cancelled),
+        returned: num(r.returned),
         answered: 0,
         noAnswer: 0,
       });
@@ -427,6 +481,12 @@ export class AgentsPerformanceService {
           shipDenom: 0,
           revenueLocal: 0,
           revenueBase: 0,
+          expectedLocal: 0,
+          expectedBase: 0,
+          hold: 0,
+          delayed: 0,
+          cancelled: 0,
+          returned: 0,
           answered: num(r.answered),
           noAnswer: num(r.no_answer),
         });
@@ -507,7 +567,13 @@ export class AgentsPerformanceService {
         SUM(o.status = 'delivered')                      AS delivered,
         SUM(${SHIPPED_IN})                                AS ship_denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base
+        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS expected_local,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base,
+        SUM(o.status IN ('pending','processing','confirmed','no_answer')) AS hold,
+        SUM(o.status = 'delayed')                        AS delayed_n,
+        SUM(o.status IN ('cancelled','duplicated'))      AS cancelled,
+        SUM(o.status = 'returned')                       AS returned
       FROM orders o
       WHERE ${scopeWhere(scope)} AND o.agent_id IS NOT NULL
       GROUP BY bucket, o.agent_id

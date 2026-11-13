@@ -661,18 +661,23 @@ type AgentPerfAgentModel {
   answerRate: Float!
   answered: Int!
   avatar: String
+  cancelled: Int!
   confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
   daysActive: Int!
+  delayed: Int!
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedRevenue: String!
   handled: Int!
+  hold: Int!
   name: String!
   noAnswer: Int!
   orders: Int!
-  revenue: String!
+  returned: Int!
+  sales: String!
   username: String!
 }
 
@@ -680,17 +685,22 @@ type AgentPerfDateModel {
   activeAgents: Int!
   answerRate: Float!
   answered: Int!
+  cancelled: Int!
   confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
   date: String!
+  delayed: Int!
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedRevenue: String!
   handled: Int!
+  hold: Int!
   noAnswer: Int!
   orders: Int!
-  revenue: String!
+  returned: Int!
+  sales: String!
 }
 
 type AgentPerfDetailModel {
@@ -698,18 +708,23 @@ type AgentPerfDetailModel {
   answerRate: Float!
   answered: Int!
   avatar: String
+  cancelled: Int!
   confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
   date: String!
+  delayed: Int!
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedRevenue: String!
   handled: Int!
+  hold: Int!
   name: String!
   noAnswer: Int!
   orders: Int!
-  revenue: String!
+  returned: Int!
+  sales: String!
   username: String!
 }
 
@@ -1665,6 +1680,17 @@ type CountryTile {
   productsCountRounded: Int!
 }
 
+input CreateAgentInput {
+  countryCode: String
+  email: String!
+  firstName: String!
+  lastName: String!
+  password: String!
+  phone: String
+  role: String
+  username: String
+}
+
 input CreateOrderInputGql {
   address: String
   areaId: ID
@@ -1680,17 +1706,6 @@ input CreateOrderInputGql {
   """
   REQUIRED for call_center / logistic / full_operation and refused on drop_shipping — ck_orders_profile and ck_orders_dropship. It is the price list the work is billed against, and on logistic/full_operation it also decides whether stock and finance are ours.
   """
-input CreateAgentInput {
-  countryCode: String
-  email: String!
-  firstName: String!
-  lastName: String!
-  password: String!
-  phone: String
-  role: String
-  username: String
-}
-
   feeProfileId: Int
 
   """Decimal degrees. Stored only with lng."""
@@ -1899,6 +1914,14 @@ enum DatePreset {
 """A date-time string at UTC, compliant with ISO-8601."""
 scalar DateTime
 
+input DecideFinalTotalRequestInput {
+  approve: Boolean!
+
+  """Optional reason, rejections only."""
+  reason: String
+  requestId: ID!
+}
+
 input DecideInvoicePaymentInput {
   decision: InvoiceDecision!
   id: ID!
@@ -1948,14 +1971,6 @@ type ExchangeRateHistoryRow {
   id: String!
   newRate: String!
   oldRate: String!
-input DecideFinalTotalRequestInput {
-  approve: Boolean!
-
-  """Optional reason, rejections only."""
-  reason: String
-  requestId: ID!
-}
-
   provider: String
   source: String!
 }
@@ -1986,6 +2001,22 @@ type FeeOption {
   key: String!
   label: String!
   labelKey: String!
+}
+
+type FinalPriceRequest {
+  createdAt: DateTime!
+  decidedAt: DateTime
+  decidedByName: String
+  id: ID!
+  newTotal: String!
+  oldTotal: String!
+  orderId: ID!
+  rejectReason: String
+  requestedById: ID!
+  requestedByName: String
+
+  """pending | approved | rejected"""
+  status: String!
 }
 
 input FlushCacheInput {
@@ -2037,22 +2068,6 @@ enum FulfillmentType {
   IN_HOUSE
   SERVICES
 }
-type FinalPriceRequest {
-  createdAt: DateTime!
-  decidedAt: DateTime
-  decidedByName: String
-  id: ID!
-  newTotal: String!
-  oldTotal: String!
-  orderId: ID!
-  rejectReason: String
-  requestedById: ID!
-  requestedByName: String
-
-  """pending | approved | rejected"""
-  status: String!
-}
-
 
 type GoogleAccount {
   email: String!
@@ -2113,11 +2128,12 @@ type InsightsAgentModel {
   delivered: Int!
   deliveryDenom: Int!
   deliveryRate: Float!
+  expectedRevenue: String!
   handled: Int!
   name: String!
   noAnswer: Int!
   orders: Int!
-  revenue: String!
+  sales: String!
   username: String!
 }
 
@@ -2130,6 +2146,26 @@ type InsightsCallCellModel {
   weekday: Int!
 }
 
+type InsightsMerchantModel {
+  cancelRate: Float!
+  cancelled: Int!
+  confirmDenom: Int!
+  confirmRate: Float!
+  confirmed: Int!
+  delayed: Int!
+  delivered: Int!
+  deliveryDenom: Int!
+  deliveryRate: Float!
+  expectedRevenue: String!
+  hold: Int!
+  leads: Int!
+  merchantId: ID!
+  name: String!
+  returnRate: Float!
+  returned: Int!
+  sales: String!
+}
+
 type InsightsPayloadModel {
   agents: [InsightsAgentModel!]!
   callLoad: [InsightsCallCellModel!]!
@@ -2137,12 +2173,22 @@ type InsightsPayloadModel {
   displayCurrency: String!
   displayCurrencySymbol: String!
   grain: String!
+  merchants: [InsightsMerchantModel!]!
   statusGroups: [InsightsStatusGroupModel!]!
   summary: InsightsSummaryModel!
   trend: [InsightsTrendBucketModel!]!
 }
 
+type InsightsStatusChildModel {
+  count: Int!
+  key: String!
+  label: String!
+  share: Float!
+  statuses: [String!]!
+}
+
 type InsightsStatusGroupModel {
+  children: [InsightsStatusChildModel!]!
   count: Int!
   key: String!
   label: String!
@@ -3112,6 +3158,7 @@ type Mutation {
   adminAssignAccountManager(input: AssignAccountManagerInput!): Int!
   adminBulkDeleteProducts(input: ProductIdsInput!): BulkProductsResultModel!
   adminBulkMoveProducts(input: BulkMoveProductsInput!): BulkProductsResultModel!
+  adminCreateAgent(input: CreateAgentInput!): ID!
   adminCreateArea(input: AreaInput!): ID!
   adminCreateCity(input: CityInput!): ID!
   adminCreateCountry(input: CountryInput!): Int!
@@ -3139,6 +3186,8 @@ type Mutation {
   adminSaveTrader(input: TraderInput!): Int!
   adminSaveUser(input: UserInput!): ID!
   adminSaveUserProfile(input: SaveProfileInput!): ID!
+  adminSetAgentActive(active: Boolean!, id: ID!): Boolean!
+  adminSetAgentPassword(input: SetAgentPasswordInput!): Boolean!
   adminSetProductAvailability(available: Boolean!, productId: Int!): Boolean!
   adminSetUserActive(active: Boolean!, userId: ID!): Boolean!
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
@@ -3147,6 +3196,7 @@ type Mutation {
   adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
   adminSyncExchangeRates: ExchangeRateSyncResult!
   adminTransitionProduct(input: ProductTransitionInput!): String!
+  adminUpdateAgent(input: UpdateAgentInput!): ID!
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
   adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
   adminUpdateServiceRequest(input: ServiceRequestUpdateInput!): Boolean!
@@ -3158,7 +3208,6 @@ type Mutation {
   advanceOrderDispatch(input: AdvanceOrderDispatchInput!): Boolean!
   affiliateGenerateCode(code: String!, userId: ID!): String!
   affiliateSetRates(input: AffiliateSetRatesInput!): Int!
-  adminCreateAgent(input: CreateAgentInput!): ID!
 
   """
   Generate a structured PDF of the current agent performance view. xlsx is produced client-side.
@@ -3186,8 +3235,6 @@ type Mutation {
 
   """
   Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
-  adminSetAgentActive(active: Boolean!, id: ID!): Boolean!
-  adminSetAgentPassword(input: SetAgentPasswordInput!): Boolean!
   """
   assignOrders(input: AssignOrdersInput!): Int!
 
@@ -3196,7 +3243,6 @@ type Mutation {
   """
   backToPending(orderId: ID!): Boolean!
   blockPhone(input: BlockPhoneInput!): Boolean!
-  adminUpdateAgent(input: UpdateAgentInput!): ID!
   bulkActionRun(input: BulkActionRunInput!): BulkActionResult!
 
   """
@@ -3250,6 +3296,11 @@ type Mutation {
   Admin approves (moves the balance) or rejects (moves nothing) a merchant request.
   """
   decideInvoicePayment(input: DecideInvoicePaymentInput!): InvoicePaymentModel!
+
+  """
+  Approve (applies the price through the same path as a direct edit) or reject a pending final-price request.
+  """
+  decideOrderFinalTotalRequest(input: DecideFinalTotalRequestInput!): Boolean!
   deleteBlogAdCreative(id: Int!): [BlogAdminSlotModel!]!
   deleteBlogCategory(id: Int!): Boolean!
   deleteBlogPost(id: ID!): Boolean!
@@ -3334,11 +3385,6 @@ type Mutation {
   merchantSaveProducts(input: SaveMyProductsInput!): Int!
 
   """
-
-  """
-  Approve (applies the price through the same path as a direct edit) or reject a pending final-price request.
-  """
-  decideOrderFinalTotalRequest(input: DecideFinalTotalRequestInput!): Boolean!
   Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
   """
   ordersStartExport(
@@ -3438,6 +3484,11 @@ type Mutation {
   Merchant submits an invoice payment for review. Nothing moves until an admin approves it.
   """
   requestInvoicePayment(input: RequestInvoicePaymentInput!): InvoicePaymentModel!
+
+  """
+  "Send to Review": file a final-price change for a supervisor. Replaces this order’s previous pending/rejected request.
+  """
+  requestOrderFinalTotal(input: RequestFinalTotalInput!): Boolean!
   requestPasswordReset(input: RequestPasswordResetInput!): OkResult!
 
   """
@@ -3522,11 +3573,6 @@ type Mutation {
 
   """
   Change ONE owner rows SKU code. The row moves to that code (created if new); with several owners the others keep the old code. Refused if another product owns the code or this owner already has it.
-
-  """
-  "Send to Review": file a final-price change for a supervisor. Replaces this order’s previous pending/rejected request.
-  """
-  requestOrderFinalTotal(input: RequestFinalTotalInput!): Boolean!
   """
   skuRowSetCode(input: SkuRowCodeInput!): SkuListEntry!
 
@@ -3787,6 +3833,11 @@ type OrderCapabilities {
   editPrimaryTotal: Boolean!
   editSellPrice: Boolean!
   logContact: Boolean!
+
+  """
+  `orders.finalTotal.request` and NOT `finalTotal.edit`: may file a final-price change for review ("Send to Review").
+  """
+  requestFinalTotal: Boolean!
   resetOrder: Boolean!
   viewCompanyFinance: Boolean!
   viewFees: Boolean!
@@ -3871,11 +3922,6 @@ type OrderDetail {
   """
   can: OrderCapabilities!
   canBackToPending: Boolean!
-
-  """
-  `orders.finalTotal.request` and NOT `finalTotal.edit`: may file a final-price change for review ("Send to Review").
-  """
-  requestFinalTotal: Boolean!
   cancelReason: String
   clientAddress: String
   clientArea: OrderPlace
@@ -4168,6 +4214,11 @@ type OrderListItem {
   currencySymbol: String!
   dispatchStage: OrderDispatchStage
   dispatchStageLabelKey: String
+
+  """
+  Id of the PENDING final-price request on this order (121), or NULL. Drives the pen icon and the heartbeat dot in the queue.
+  """
+  finalRequestId: ID
   financeManaged: Boolean!
 
   """Same, Arabic."""
@@ -4252,11 +4303,6 @@ type OrderMoney {
 
   """
   Free-gift cost the marketer’s lift could not cover, absorbed by the company. Non-zero means someone gave away more than the up/cross-sell profit justified.
-
-  """
-  Id of the PENDING final-price request on this order (121), or NULL. Drives the pen icon and the heartbeat dot in the queue.
-  """
-  finalRequestId: ID
   """
   giftOverflow: String!
   grandTotal: String!
@@ -5187,6 +5233,8 @@ type Query {
   adminAccountManagerOptions: [AccountManagerOption!]!
   adminActivityActors(search: String): [AdminActivityActor!]!
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
+  adminAgent(id: ID!): AdminAgentRow!
+  adminAgents(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
   adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
   adminAreas(active: Boolean, cityId: ID, countryId: Int, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminAreaPage!
@@ -5233,8 +5281,6 @@ type Query {
 
   """
   Agent performance for a window and set of filters: the desk summary, the per-agent scorecard, the daily desk board and the agent-by-day detail. Same filter input and same grants as `report` / `insights`.
-  adminAgent(id: ID!): AdminAgentRow!
-  adminAgents(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
   """
   agentsPerformance(filter: ReportFilterInput!): AgentPerfPayloadModel!
 
@@ -5496,6 +5542,7 @@ type Query {
     limit: Int
     search: String
   ): [OrderSkuFilterOption!]!
+  orderFinalPriceRequest(orderId: ID, requestId: ID): FinalPriceRequest
 
   """The global free-gift pool."""
   orderFreeGiftOptions: [ProductOption!]!
@@ -5582,7 +5629,6 @@ type Query {
     agentId: ID
     callCount: String
 
-  orderFinalPriceRequest(orderId: ID, requestId: ID): FinalPriceRequest
     """Cancellation reason id."""
     cancelReasonId: Int
     cityId: ID
@@ -5966,6 +6012,13 @@ type ReportTrendBucketModel {
   upsellOrders: Int!
 }
 
+input RequestFinalTotalInput {
+  orderId: ID!
+
+  """Decimal string. Must be >= primaryTotal."""
+  total: String!
+}
+
 input RequestInvoicePaymentInput {
   amountSrc: String!
   bankAccountId: ID
@@ -6052,13 +6105,6 @@ input SaveLandingPageInput {
   publish: Boolean! = false
   reviews: LandingReviewsInput
   skus: [LandingSkuPriceInput!]!
-input RequestFinalTotalInput {
-  orderId: ID!
-
-  """Decimal string. Must be >= primaryTotal."""
-  total: String!
-}
-
   slug: String!
   template: LandingTemplate!
   thankYouMessage: String
@@ -6197,6 +6243,11 @@ type SessionModel {
   userAgent: String
 }
 
+input SetAgentPasswordInput {
+  id: ID!
+  newPassword: String!
+}
+
 input SetFinalTotalInput {
   orderId: ID!
 
@@ -6243,11 +6294,6 @@ type SheetFetchResult {
   scanned: Int!
   skippedCount: Int!
 }
-input SetAgentPasswordInput {
-  id: ID!
-  newPassword: String!
-}
-
 
 type SheetHeaders {
   dataRows: Int!
@@ -6963,6 +7009,16 @@ input TransitionOrderInput {
   to: OrderStatus!
 }
 
+input UpdateAgentInput {
+  countryCode: String
+  email: String!
+  firstName: String!
+  id: ID!
+  lastName: String!
+  phone: String
+  username: String
+}
+
 input UpdateAppSettingInput {
   key: String!
   value: Boolean!
@@ -7009,16 +7065,6 @@ input UpdateOrderItemInput {
   itemId: ID!
   qty: Int
   unitPrice: String
-input UpdateAgentInput {
-  countryCode: String
-  email: String!
-  firstName: String!
-  id: ID!
-  lastName: String!
-  phone: String
-  username: String
-}
-
 }
 
 input UpdateUserTimezoneInput {

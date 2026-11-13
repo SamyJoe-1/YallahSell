@@ -253,25 +253,37 @@ export default function MyAnalyticsPage() {
         notes,
         columns: [
           { header: "Date", width: 12 },
-          { header: "Answered", width: 11, format: "int" },
-          { header: "Answer rate", width: 13, format: "percent" },
+          { header: "Leads", width: 10, format: "int" },
+          { header: "Hold", width: 10, format: "int" },
+          { header: "Delayed", width: 10, format: "int" },
           { header: "Confirmed", width: 12, format: "int" },
-          { header: "Handled", width: 11, format: "int" },
           { header: "Confirm rate", width: 13, format: "percent" },
-          { header: "Delivered", width: 12, format: "int" },
-          { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Revenue (${agentPerfPayload.displayCurrency})`, width: 16, format: "money" },
+          { header: "Cancelled", width: 11, format: "int" },
+          { header: "Cancel rate", width: 12, format: "percent" },
+          { header: "Delivered", width: 11, format: "int" },
+          { header: "Shipped", width: 10, format: "int" },
+          { header: "Delivery rate", width: 13, format: "percent" },
+          { header: "Returned", width: 10, format: "int" },
+          { header: "Return rate", width: 12, format: "percent" },
+          { header: `Expected Revenue (${agentPerfPayload.displayCurrency})`, width: 20, format: "money" },
+          { header: `Sales (${agentPerfPayload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: byDate.map((d) => [
           d.date,
-          d.answered,
-          d.answerRate,
+          d.orders,
+          d.hold,
+          d.delayed,
           d.confirmed,
-          d.handled,
           d.confirmRate,
+          d.cancelled,
+          d.orders > 0 ? d.cancelled / d.orders : 0,
           d.delivered,
+          d.deliveryDenom,
           d.deliveryRate,
-          Number(d.revenue),
+          d.returned,
+          d.deliveryDenom > 0 ? d.returned / d.deliveryDenom : 0,
+          Number(d.expectedRevenue),
+          Number(d.sales),
         ]),
       },
       {
@@ -319,41 +331,55 @@ export default function MyAnalyticsPage() {
       render: (d) => <span className="font-semibold text-[var(--text)]">{d.date}</span>,
     },
     {
-      key: "calls",
-      label: "Answered / reachable",
+      key: "leads",
+      label: "Leads",
       align: "end",
-      secondary: true,
-      sortValue: (d) => d.answered,
+      sortValue: (d) => d.orders,
       render: (d) => (
         <span className="flex flex-col items-end leading-tight">
-          <span className="tabular-nums">
-            {num(d.answered)}
-            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.answered + d.noAnswer)}</span>
+          <span className="font-medium tabular-nums">{num(d.orders)}</span>
+          <span className="whitespace-nowrap text-[10.5px] font-semibold">
+            <span style={{ color: "#f97316" }}>Hold: {num(d.hold)}</span>
+            <span className="text-[var(--text-muted)]"> · </span>
+            <span className="text-amber-600 dark:text-amber-400">Delayed: {num(d.delayed)}</span>
           </span>
-          <RateCell value={d.answerRate} denom={d.answered + d.noAnswer} className="text-[11px] font-semibold" />
         </span>
       ),
-      bar: (d) => d.answered + d.noAnswer,
+      bar: (d) => d.orders,
     },
     {
       key: "confirmed",
-      label: "Confirmed",
+      label: "Confirmation",
       align: "end",
       sortValue: (d) => d.confirmed,
       render: (d) => (
         <span className="flex flex-col items-end leading-tight">
-          <span className="font-semibold tabular-nums">
+          <span className="font-medium tabular-nums">
             {num(d.confirmed)}
             <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.confirmDenom)}</span>
           </span>
-          <RateCell value={d.confirmRate} denom={d.confirmDenom} className="text-[11px] font-semibold" />
+          <RateCell value={d.confirmRate} denom={d.confirmDenom} kind="confirmation" className="text-[11px] font-semibold" />
         </span>
       ),
-      bar: (d) => d.confirmed,
+    },
+    {
+      key: "cancelled",
+      label: "Cancellation",
+      align: "end",
+      sortValue: (d) => d.cancelled,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-medium tabular-nums">
+            {num(d.cancelled)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.orders)}</span>
+          </span>
+          <RateCell value={d.orders > 0 ? d.cancelled / d.orders : 0} denom={d.orders} kind="rto" className="text-[11px] font-semibold" />
+        </span>
+      ),
     },
     {
       key: "delivered",
-      label: "Delivered",
+      label: "Delivery",
       align: "end",
       sortValue: (d) => d.delivered,
       render: (d) => (
@@ -362,17 +388,40 @@ export default function MyAnalyticsPage() {
             {num(d.delivered)}
             <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.deliveryDenom)}</span>
           </span>
-          <RateCell value={d.deliveryRate} denom={d.deliveryDenom} className="text-[11px] font-semibold" />
+          <RateCell value={d.deliveryRate} denom={d.deliveryDenom} kind="delivery" className="text-[11px] font-semibold" />
         </span>
       ),
     },
     {
-      key: "revenue",
-      label: "Revenue",
+      key: "returned",
+      label: "Return",
       align: "end",
-      sortValue: (d) => Number(d.revenue),
-      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{mAP(d.revenue)}</span>,
-      bar: (d) => Number(d.revenue),
+      sortValue: (d) => d.returned,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-medium tabular-nums">
+            {num(d.returned)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.deliveryDenom)}</span>
+          </span>
+          <RateCell value={d.deliveryDenom > 0 ? d.returned / d.deliveryDenom : 0} denom={d.deliveryDenom} kind="rto" className="text-[11px] font-semibold" />
+        </span>
+      ),
+    },
+    {
+      key: "expected",
+      label: "Expected Revenue",
+      align: "end",
+      sortValue: (d) => Number(d.expectedRevenue),
+      render: (d) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{mAP(d.expectedRevenue)}</span>,
+      bar: (d) => Number(d.expectedRevenue),
+    },
+    {
+      key: "sales",
+      label: "Sales",
+      align: "end",
+      sortValue: (d) => Number(d.sales),
+      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{mAP(d.sales)}</span>,
+      bar: (d) => Number(d.sales),
     },
   ];
 
@@ -386,6 +435,17 @@ export default function MyAnalyticsPage() {
         exportBase="My-analytics"
         server={{ start: startAgentsPerformanceExport, poll: pollAgentsPerformanceExportJob }}
       />
+
+      {viewingOther && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[13px]">
+          <span>
+            Viewing the analytics of <strong>{viewedName}</strong>
+          </span>
+          <Link href="/agents" className="font-semibold text-[var(--color-primary)] hover:underline">
+            ← Back to Agents
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">
@@ -436,17 +496,6 @@ export default function MyAnalyticsPage() {
             sub="sent excluded"
             tone="sky"
             value={sp ? pct(sp.answerRate) : "—"}
-      {viewingOther && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[13px]">
-          <span>
-            Viewing the analytics of <strong>{viewedName}</strong>
-          </span>
-          <Link href="/agents" className="font-semibold text-[var(--color-primary)] hover:underline">
-            ← Back to Agents
-          </Link>
-        </div>
-      )}
-
             delta={sp ? delta(sp.answerRate, sp.answerRatePrev) : null}
             trend={apTrend.map((b) => (b.answered + b.noAnswer > 0 ? b.answered / (b.answered + b.noAnswer) : 0))}
             trendLabels={labels}

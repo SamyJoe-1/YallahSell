@@ -189,7 +189,8 @@ export class AgentsPerformanceExportService {
           { header: 'Confirm rate', align: 'right' },
           { header: 'Delivered', align: 'right' },
           { header: 'Deliv. rate', align: 'right' },
-          { header: `Revenue (${cur})`, align: 'right' },
+          { header: `Expected Revenue (${cur})`, align: 'right' },
+          { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.byAgent.map((a) => [
           a.name,
@@ -201,7 +202,8 @@ export class AgentsPerformanceExportService {
           rate(a.confirmRate),
           a.delivered,
           rate(a.deliveryRate),
-          a.revenue,
+          a.expectedRevenue,
+          a.sales,
         ]),
       },
       {
@@ -212,7 +214,8 @@ export class AgentsPerformanceExportService {
           { header: 'Answered', align: 'right' },
           { header: 'Confirmed', align: 'right' },
           { header: 'Delivered', align: 'right' },
-          { header: `Revenue (${cur})`, align: 'right' },
+          { header: `Expected Revenue (${cur})`, align: 'right' },
+          { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.byDate.map((d) => [
           d.date,
@@ -220,7 +223,8 @@ export class AgentsPerformanceExportService {
           d.answered,
           d.confirmed,
           d.delivered,
-          d.revenue,
+          d.expectedRevenue,
+          d.sales,
         ]),
       },
       {
@@ -232,7 +236,8 @@ export class AgentsPerformanceExportService {
           { header: 'Answered', align: 'right' },
           { header: 'Confirmed', align: 'right' },
           { header: 'Delivered', align: 'right' },
-          { header: `Revenue (${cur})`, align: 'right' },
+          { header: `Expected Revenue (${cur})`, align: 'right' },
+          { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.detail.map((r) => [
           r.date,
@@ -240,7 +245,8 @@ export class AgentsPerformanceExportService {
           r.answered,
           r.confirmed,
           r.delivered,
-          r.revenue,
+          r.expectedRevenue,
+          r.sales,
         ]),
       },
     ];

@@ -72,6 +72,15 @@ export interface InsightsTrendBucket {
   calls: number;
 }
 
+export interface InsightsStatusChild {
+  key: string;
+  label: string;
+  statuses: string[];
+  count: number;
+  /** Share of the PARENT group's total (not of all orders). */
+  share: number;
+}
+
 export interface InsightsStatusGroup {
   key: string;
   label: string;
@@ -79,6 +88,8 @@ export interface InsightsStatusGroup {
   statuses: string[];
   count: number;
   share: number;
+  /** On Hold / In transit break down into these; empty otherwise. */
+  children: InsightsStatusChild[];
 }
 
 export interface InsightsAgent {
@@ -102,7 +113,31 @@ export interface InsightsAgent {
   deliveryDenom: number;
   deliveryRate: number;
 
-  revenue: string;
+  /** Grand total of confirmed-or-beyond orders. */
+  expectedRevenue: string;
+  /** Grand total of delivered orders. */
+  sales: string;
+}
+
+export interface InsightsMerchant {
+  merchantId: string;
+  /** `*******` without the users.viewPii grant. */
+  name: string;
+  leads: number;
+  hold: number;
+  delayed: number;
+  confirmed: number;
+  confirmDenom: number;
+  confirmRate: number;
+  cancelled: number;
+  cancelRate: number;
+  delivered: number;
+  deliveryDenom: number;
+  deliveryRate: number;
+  returned: number;
+  returnRate: number;
+  expectedRevenue: string;
+  sales: string;
 }
 
 export interface InsightsCallCell {
@@ -126,6 +161,7 @@ export interface InsightsPayload {
   trend: InsightsTrendBucket[];
   statusGroups: InsightsStatusGroup[];
   agents: InsightsAgent[];
+  merchants: InsightsMerchant[];
   /** Sparse: only the hours that saw a contact. The page expands the grid. */
   callLoad: InsightsCallCell[];
 }
@@ -147,12 +183,18 @@ const INSIGHTS_QUERY = `
         pending
       }
       trend { key label orders handled confirmed confirmDenom delivered returned deliveryDenom inTransit calls }
-      statusGroups { key label statuses count share }
+      statusGroups { key label statuses count share children { key label statuses count share } }
       agents {
         agentId name username avatar
         answered noAnswer calls answerRate
         orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate
-        revenue
+        expectedRevenue sales
+      }
+      merchants {
+        merchantId name leads hold delayed
+        confirmed confirmDenom confirmRate cancelled cancelRate
+        delivered deliveryDenom deliveryRate returned returnRate
+        expectedRevenue sales
       }
       callLoad { weekday hour calls answered noAnswer sent }
     }

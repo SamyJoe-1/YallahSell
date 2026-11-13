@@ -148,7 +148,8 @@ export default function AgentsPerformancePage() {
           { header: "Confirm rate", width: 13, format: "percent" },
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: byAgent.map((a) => [
           a.agentId,
@@ -163,7 +164,8 @@ export default function AgentsPerformancePage() {
           a.confirmRate,
           a.delivered,
           a.deliveryRate,
-          Number(a.revenue),
+          Number(a.expectedRevenue),
+          Number(a.sales),
         ]),
       },
       {
@@ -179,7 +181,8 @@ export default function AgentsPerformancePage() {
           { header: "Confirm rate", width: 13, format: "percent" },
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: byDate.map((d) => [
           d.date,
@@ -191,7 +194,8 @@ export default function AgentsPerformancePage() {
           d.confirmRate,
           d.delivered,
           d.deliveryRate,
-          Number(d.revenue),
+          Number(d.expectedRevenue),
+          Number(d.sales),
         ]),
       },
       {
@@ -204,7 +208,8 @@ export default function AgentsPerformancePage() {
           { header: "Answered", width: 11, format: "int" },
           { header: "Confirmed", width: 12, format: "int" },
           { header: "Delivered", width: 12, format: "int" },
-          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: detail.map((r) => [
           r.date,
@@ -213,7 +218,8 @@ export default function AgentsPerformancePage() {
           r.answered,
           r.confirmed,
           r.delivered,
-          Number(r.revenue),
+          Number(r.expectedRevenue),
+          Number(r.sales),
         ]),
       },
     ];
@@ -294,12 +300,20 @@ export default function AgentsPerformancePage() {
       ),
     },
     {
-      key: "revenue",
-      label: "Revenue",
+      key: "expected",
+      label: "Expected Revenue",
       align: "end",
-      sortValue: (a) => Number(a.revenue),
-      render: (a) => <span className="font-bold tabular-nums text-[var(--text)]">{m(a.revenue)}</span>,
-      bar: (a) => Number(a.revenue),
+      sortValue: (a) => Number(a.expectedRevenue),
+      render: (a) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(a.expectedRevenue)}</span>,
+      bar: (a) => Number(a.expectedRevenue),
+    },
+    {
+      key: "sales",
+      label: "Sales",
+      align: "end",
+      sortValue: (a) => Number(a.sales),
+      render: (a) => <span className="font-bold tabular-nums text-[var(--text)]">{m(a.sales)}</span>,
+      bar: (a) => Number(a.sales),
     },
   ];
 
@@ -368,12 +382,20 @@ export default function AgentsPerformancePage() {
       ),
     },
     {
-      key: "revenue",
-      label: "Revenue",
+      key: "expected",
+      label: "Expected Revenue",
       align: "end",
-      sortValue: (d) => Number(d.revenue),
-      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{m(d.revenue)}</span>,
-      bar: (d) => Number(d.revenue),
+      sortValue: (d) => Number(d.expectedRevenue),
+      render: (d) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(d.expectedRevenue)}</span>,
+      bar: (d) => Number(d.expectedRevenue),
+    },
+    {
+      key: "sales",
+      label: "Sales",
+      align: "end",
+      sortValue: (d) => Number(d.sales),
+      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{m(d.sales)}</span>,
+      bar: (d) => Number(d.sales),
     },
   ];
 
@@ -426,12 +448,20 @@ export default function AgentsPerformancePage() {
       render: (r) => <span className="tabular-nums text-[var(--text-muted)]">{num(r.delivered)}</span>,
     },
     {
-      key: "revenue",
-      label: "Revenue",
+      key: "expected",
+      label: "Expected Revenue",
       align: "end",
-      sortValue: (r) => Number(r.revenue),
-      render: (r) => <span className="font-semibold tabular-nums text-[var(--text)]">{m(r.revenue)}</span>,
-      bar: (r) => Number(r.revenue),
+      sortValue: (r) => Number(r.expectedRevenue),
+      render: (r) => <span className="font-semibold tabular-nums text-[var(--text-muted)]">{m(r.expectedRevenue)}</span>,
+      bar: (r) => Number(r.expectedRevenue),
+    },
+    {
+      key: "sales",
+      label: "Sales",
+      align: "end",
+      sortValue: (r) => Number(r.sales),
+      render: (r) => <span className="font-bold tabular-nums text-[var(--text)]">{m(r.sales)}</span>,
+      bar: (r) => Number(r.sales),
     },
   ];
 

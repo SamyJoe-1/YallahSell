@@ -82,6 +82,7 @@ export class InsightsExportService {
   async start(
     ownerId: bigint,
     filter: ReportFilterInput,
+    viewNames = false,
   ): Promise<ExportJobModel> {
     const id = randomUUID();
     const scope =
@@ -92,7 +93,7 @@ export class InsightsExportService {
     const windowLabel = `${filter.from} -> ${filter.to}`;
 
     try {
-      const payload = await this.insights.insights(filter);
+      const payload = await this.insights.insights(filter, viewNames);
       const buf = await this.pdf.render({
         title: 'YallahSell — Insights & performance',
         meta: this.metaLines(filter, payload),
@@ -223,11 +224,16 @@ export class InsightsExportService {
           { header: 'Orders', align: 'right' },
           { header: 'Share', align: 'right' },
         ],
-        rows: p.statusGroups.map((g) => [
-          g.label,
-          g.statuses.join(', '),
-          g.count,
-          rate(g.share),
+        // Sub-rows (On Hold / In transit breakdown) follow their group; their
+        // share is of the GROUP total, not of all orders.
+        rows: p.statusGroups.flatMap((g) => [
+          [g.label, g.statuses.join(', '), g.count, rate(g.share)],
+          ...g.children.map((c) => [
+            `   • ${c.label} (of ${g.label})`,
+            c.statuses.join(', '),
+            c.count,
+            rate(c.share),
+          ]),
         ]),
       },
       {
@@ -255,7 +261,7 @@ export class InsightsExportService {
       },
       {
         heading: 'Call-center leaderboard',
-        note: 'Calls exclude `sent` (a one-way message is not a call that went unanswered). Revenue is the grand total of this agent’s delivered orders.',
+        note: 'Calls exclude `sent` (a one-way message is not a call that went unanswered). Expected revenue is the grand total of confirmed orders (incl. wfd/dip/delivered/returned); Sales is the grand total of delivered orders.',
         columns: [
           { header: 'Agent', width: '*' },
           { header: 'Username', width: 90 },
@@ -266,7 +272,8 @@ export class InsightsExportService {
           { header: 'Conf. rate', align: 'right' },
           { header: 'Delivered', align: 'right' },
           { header: 'Deliv. rate', align: 'right' },
-          { header: `Revenue (${cur})`, align: 'right' },
+          { header: `Expected revenue (${cur})`, align: 'right' },
+          { header: `Sales (${cur})`, align: 'right' },
         ],
         rows: p.agents.map((a) => [
           a.name,
@@ -278,7 +285,48 @@ export class InsightsExportService {
           rate(a.confirmRate),
           a.delivered,
           rate(a.deliveryRate),
-          a.revenue,
+          a.expectedRevenue,
+          a.sales,
+        ]),
+      },
+      {
+        heading: 'Merchants leaderboard',
+        note: 'Leads = orders created in the window; Hold = pending/processing/no answer. Cancellation and return rates are over leads and shipped orders respectively. Merchant names are masked without the users.viewPii grant.',
+        columns: [
+          { header: 'Merchant', width: '*' },
+          { header: 'ID', width: 50 },
+          { header: 'Leads', align: 'right' },
+          { header: 'Hold', align: 'right' },
+          { header: 'Delayed', align: 'right' },
+          { header: 'Confirmed', align: 'right' },
+          { header: 'Conf. rate', align: 'right' },
+          { header: 'Cancelled', align: 'right' },
+          { header: 'Canc. rate', align: 'right' },
+          { header: 'Delivered', align: 'right' },
+          { header: 'Shipped', align: 'right' },
+          { header: 'Deliv. rate', align: 'right' },
+          { header: 'Returned', align: 'right' },
+          { header: 'Ret. rate', align: 'right' },
+          { header: `Expected revenue (${cur})`, align: 'right' },
+          { header: `Sales (${cur})`, align: 'right' },
+        ],
+        rows: p.merchants.map((m) => [
+          m.name,
+          `#${m.merchantId}`,
+          m.leads,
+          m.hold,
+          m.delayed,
+          m.confirmed,
+          rate(m.confirmRate),
+          m.cancelled,
+          rate(m.cancelRate),
+          m.delivered,
+          m.deliveryDenom,
+          rate(m.deliveryRate),
+          m.returned,
+          rate(m.returnRate),
+          m.expectedRevenue,
+          m.sales,
         ]),
       },
       {

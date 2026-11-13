@@ -5,6 +5,7 @@ import { ReportHeader } from "@/components/analytics/ReportHeader";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard } from "@/components/analytics/ChartCard";
 import { RankTable } from "@/components/analytics/RankTable";
+import { merchantColumns } from "@/components/analytics/merchantColumns";
 import { StatusBreakdown } from "@/components/analytics/StatusBreakdown";
 import { BAND, RateCell, gaugeThresholds } from "@/components/analytics/RateCell";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
@@ -18,6 +19,7 @@ import {
   pollInsightsExportJob,
   startInsightsExport,
   type InsightsAgent,
+  type InsightsMerchant,
   type InsightsPayload,
   type InsightsTrendBucket,
 } from "@/lib/api/insights";
@@ -203,11 +205,15 @@ export default function InsightsPage() {
           { header: "Orders", width: 11, format: "int" },
           { header: "Share", width: 11, format: "percent" },
         ],
-        rows: payload.statusGroups.map((g) => [
-          g.label,
-          g.statuses.join(", "),
-          g.count,
-          g.share,
+        // Sub-rows follow their group; their share is of the GROUP total.
+        rows: payload.statusGroups.flatMap((g) => [
+          [g.label, g.statuses.join(", "), g.count, g.share],
+          ...g.children.map((c) => [
+            `   • ${c.label} (of ${g.label})`,
+            c.statuses.join(", "),
+            c.count,
+            c.share,
+          ]),
         ]),
       },
       {
@@ -249,7 +255,8 @@ export default function InsightsPage() {
           { header: "Confirm rate", width: 14, format: "percent" },
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
-          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
         rows: payload.agents.map((a) => [
           a.name,
@@ -261,7 +268,48 @@ export default function InsightsPage() {
           a.confirmRate,
           a.delivered,
           a.deliveryRate,
-          Number(a.revenue),
+          Number(a.expectedRevenue),
+          Number(a.sales),
+        ]),
+      },
+      {
+        name: "Merchants",
+        notes,
+        columns: [
+          { header: "Merchant", width: 24 },
+          { header: "ID", width: 10 },
+          { header: "Leads", width: 10, format: "int" },
+          { header: "Hold", width: 10, format: "int" },
+          { header: "Delayed", width: 10, format: "int" },
+          { header: "Confirmed", width: 12, format: "int" },
+          { header: "Confirm rate", width: 13, format: "percent" },
+          { header: "Cancelled", width: 11, format: "int" },
+          { header: "Cancel rate", width: 12, format: "percent" },
+          { header: "Delivered", width: 11, format: "int" },
+          { header: "Shipped", width: 10, format: "int" },
+          { header: "Delivery rate", width: 13, format: "percent" },
+          { header: "Returned", width: 10, format: "int" },
+          { header: "Return rate", width: 12, format: "percent" },
+          { header: `Expected Revenue (${payload.displayCurrency})`, width: 20, format: "money" },
+          { header: `Sales (${payload.displayCurrency})`, width: 16, format: "money" },
+        ],
+        rows: payload.merchants.map((x) => [
+          x.name,
+          `#${x.merchantId}`,
+          x.leads,
+          x.hold,
+          x.delayed,
+          x.confirmed,
+          x.confirmRate,
+          x.cancelled,
+          x.cancelRate,
+          x.delivered,
+          x.deliveryDenom,
+          x.deliveryRate,
+          x.returned,
+          x.returnRate,
+          Number(x.expectedRevenue),
+          Number(x.sales),
         ]),
       },
       {
@@ -454,7 +502,8 @@ export default function InsightsPage() {
               ranked
               rows={payload?.agents ?? []}
               rowKey={(a: InsightsAgent) => a.agentId}
-              limit={8}
+              limit={5}
+              moreLabel="Show more"
               columns={[
                 {
                   key: "agent",
@@ -544,17 +593,42 @@ export default function InsightsPage() {
                   ),
                 },
                 {
-                  key: "revenue",
-                  label: "Revenue",
+                  key: "expected",
+                  label: "Expected Revenue",
+                  align: "end",
+                  render: (a: InsightsAgent) => (
+                    <span className="font-semibold tabular-nums text-[var(--text-muted)]">
+                      {m(a.expectedRevenue)}
+                    </span>
+                  ),
+                  bar: (a: InsightsAgent) => Number(a.expectedRevenue),
+                },
+                {
+                  key: "sales",
+                  label: "Sales",
                   align: "end",
                   render: (a: InsightsAgent) => (
                     <span className="font-bold tabular-nums text-[var(--text)]">
-                      {m(a.revenue)}
+                      {m(a.sales)}
                     </span>
                   ),
-                  bar: (a: InsightsAgent) => Number(a.revenue),
+                  bar: (a: InsightsAgent) => Number(a.sales),
                 },
               ]}
+            />
+          </ChartCard>
+          )}
+
+          {/* Staff only — same component as the agents board, per merchant. */}
+          {!isMerchant && (
+          <ChartCard title="Merchants leaderboard">
+            <RankTable
+              ranked
+              rows={payload?.merchants ?? []}
+              rowKey={(x: InsightsMerchant) => x.merchantId}
+              limit={5}
+              moreLabel="Show more"
+              columns={merchantColumns(m, { showMerchant: true })}
             />
           </ChartCard>
           )}

@@ -8,10 +8,8 @@ import type { InsightsStatusGroup } from "@/lib/api/insights";
 /** Order status mix: one 100% bar plus one row per group. */
 
 const COLORS: Record<string, string> = {
-  pending: "#fa9c1b",
-  processing: "#2563ff",
-  no_answer: "#8b5cf6",
-  delayed: "#f97316",
+  on_hold: "#f97316",
+  delayed: "#d946ef",
   cancelled: "#94a3b8",
   in_transit: "#0ea5e9",
   delivered: "#16a34a",
@@ -60,9 +58,10 @@ export function StatusBreakdown({
 
       <ul className="mt-3 divide-y divide-[var(--border)]/50">
         {groups.map((g) => {
-          const untouched = g.key === "pending";
+          const kids = g.children ?? [];
           return (
-            <li key={g.key} className="flex items-center gap-3 py-2">
+            <li key={g.key} className="py-2">
+              <div className="flex items-center gap-3">
               <span
                 aria-hidden
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -71,9 +70,6 @@ export function StatusBreakdown({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[12.5px] font-semibold text-[var(--text)]">
                   {g.label}
-                  {untouched && (
-                    <span className="text-[var(--text-muted)]"> - untouched</span>
-                  )}
                 </span>
               </span>
 
@@ -98,6 +94,31 @@ export function StatusBreakdown({
               <span className="w-14 shrink-0 text-end text-[11.5px] tabular-nums text-[var(--text-muted)]">
                 {pct(g.share)}
               </span>
+              </div>
+
+              {/* Merged statuses, each as a share of THIS group's total. */}
+              {kids.length > 0 && (
+                <ul className="mt-1.5 space-y-1 ps-[22px]">
+                  {kids.map((c) => (
+                    <li key={c.key} className="flex items-center gap-3 text-[12px]">
+                      <span
+                        aria-hidden
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ background: COLORS[g.key] ?? "#94a3b8" }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[var(--text-muted)]">
+                        {c.label}
+                      </span>
+                      <span className="w-16 shrink-0 text-end font-semibold tabular-nums text-[var(--text)]">
+                        {num(c.count)}
+                      </span>
+                      <span className="w-14 shrink-0 text-end text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                        {pct(c.share)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           );
         })}

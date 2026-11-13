@@ -220,6 +220,7 @@ const agentPerms = [
   'orders.items.edit',
   'orders.sellPrice.edit',
   'orders.client.edit',
+  'orders.finalTotal.request',
   'orders.create',
   'orders.export',
   'reports.viewOwnAgent',
@@ -230,7 +231,6 @@ const agentPerms = [
  * Marketing — Products and Users READ-ONLY; full control of the Content
  * toggler (categories, collections, banners).
  */
-  'orders.finalTotal.request',
 const marketingPerms = [
   'dashboard.view',
   'profile.manage',

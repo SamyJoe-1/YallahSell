@@ -73,6 +73,11 @@ export class InsightsResolver {
     throw AppException.forbidden();
   }
 
+  /** Merchant names on the leaderboard are PII-gated like everywhere else. */
+  private canViewNames(me: AuthContextUser): Promise<boolean> {
+    return this.authz.hasAll(me.id, ['users.viewPii']);
+  }
+
   @Query(() => InsightsPayloadModel, {
     description:
       'Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-center leaderboard and the call-load grid. Same filter input and same grants as `report`.',
@@ -81,7 +86,8 @@ export class InsightsResolver {
     @Args('filter') filter: ReportFilterInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<InsightsPayloadModel> {
-    return this.service.insights(await this.scopeFilter(filter, me));
+    const scoped = await this.scopeFilter(filter, me);
+    return this.service.insights(scoped, await this.canViewNames(me));
   }
 
   @Mutation(() => ExportJobModel, {
@@ -99,7 +105,8 @@ export class InsightsResolver {
         'Only PDF is generated server-side; xlsx is built in the browser.',
       );
     }
-    return this.exports.start(me.id, await this.scopeFilter(filter, me));
+    const scoped = await this.scopeFilter(filter, me);
+    return this.exports.start(me.id, scoped, await this.canViewNames(me));
   }
 
   @Query(() => ExportJobModel, {

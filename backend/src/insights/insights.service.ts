@@ -27,6 +27,7 @@ import {
 import {
   InsightsAgentModel,
   InsightsCallCellModel,
+  InsightsMerchantModel,
   InsightsPayloadModel,
   InsightsStatusGroupModel,
 } from './insights.models';
@@ -40,6 +41,18 @@ const rate = (a: number, b: number): number => (b > 0 ? a / b : 0);
 
 /** Leaderboard head. The page shows a slice; the export takes the whole list. */
 const AGENT_LIMIT = 50;
+const MERCHANT_LIMIT = 100;
+/** Shown instead of a merchant's name to a viewer without `users.viewPii`. */
+const MASKED_NAME = '*******';
+/**
+ * Reached confirmation OR beyond, regardless of order type. A logistic order is
+ * handed over already confirmed and jumps straight to delivery, so type is NOT
+ * excluded here (unlike `DENOM_IN`), and returned still counts: it passed the
+ * confirmation step.
+ */
+const EXPECTED_IN = Prisma.raw(
+  `o.status IN ('confirmed','wfd','dip','delivered','returned')`,
+);
 
 /**
  * The ten `orders.status` values folded into the seven groups this page reports.
@@ -52,30 +65,49 @@ const AGENT_LIMIT = 50;
  * failure of the operation rather than an outcome of it: an order nobody has
  * called yet. Merging it into "processing" is what hides a growing backlog.
  */
+export interface StatusChildDef {
+  key: string;
+  label: string;
+  statuses: readonly string[];
+}
 export const STATUS_GROUPS: ReadonlyArray<{
   key: string;
   label: string;
   statuses: readonly string[];
+  /** Sub-rows shown under the group, each a share of the GROUP total. */
+  children?: readonly StatusChildDef[];
 }> = [
-  { key: 'pending', label: 'Pending', statuses: ['pending'] },
+  // Pending + Processing + No answer are one "On Hold" pile: orders the call
+  // center has not settled yet. The three stay visible as children.
   {
-    key: 'processing',
-    label: 'Processing',
-    statuses: ['processing', 'confirmed'],
+    key: 'on_hold',
+    label: 'On Hold',
+    statuses: ['pending', 'processing', 'confirmed', 'no_answer'],
+    children: [
+      { key: 'pending', label: 'Pending', statuses: ['pending'] },
+      { key: 'processing', label: 'Processing', statuses: ['processing', 'confirmed'] },
+      { key: 'no_answer', label: 'No answer', statuses: ['no_answer'] },
+    ],
   },
-  // `delayed` gets its own group here — same call-center parking rationale as
-  // `pending` standing alone: folding it into "Processing" would hide orders
-  // actively waiting on a scheduled call-back behind ones being worked right
-  // now. Every OTHER Reports/Insights aggregate keeps delayed lumped with
-  // processing; this widget (order status breakdown) is the one exception the
-  // owner asked for, mirroring the fulfilment-mix widget's `mixDelayed`.
+  // `delayed` stays its own group: orders waiting on a scheduled call-back.
   { key: 'delayed', label: 'Delayed', statuses: ['delayed'] },
-  { key: 'no_answer', label: 'No answer', statuses: ['no_answer'] },
   { key: 'cancelled', label: 'Cancelled', statuses: ['cancelled', 'duplicated'] },
-  { key: 'in_transit', label: 'In transit', statuses: ['wfd', 'dip'] },
+  {
+    key: 'in_transit',
+    label: 'In transit',
+    statuses: ['wfd', 'dip'],
+    children: [
+      { key: 'wfd', label: 'Waiting for delivery', statuses: ['wfd'] },
+      { key: 'dip', label: 'Delivery in progress', statuses: ['dip'] },
+    ],
+  },
   { key: 'delivered', label: 'Delivered', statuses: ['delivered'] },
   { key: 'returned', label: 'Returned', statuses: ['returned'] },
 ];
+
+const holdIn = Prisma.raw(
+  `o.status IN (${STATUS_GROUPS[0].statuses.map((x) => `'${x}'`).join(',')})`,
+);
 
 interface CoreRow {
   orders: unknown;
@@ -130,6 +162,25 @@ interface AgentOrderRow {
   ship_denom: unknown;
   revenue_local: unknown;
   revenue_base: unknown;
+  expected_local: unknown;
+  expected_base: unknown;
+}
+
+interface MerchantRow {
+  merchant_id: unknown;
+  leads: unknown;
+  hold: unknown;
+  delayed_n: unknown;
+  confirmed: unknown;
+  confirm_denom: unknown;
+  cancelled: unknown;
+  delivered: unknown;
+  returned: unknown;
+  ship_denom: unknown;
+  revenue_local: unknown;
+  revenue_base: unknown;
+  expected_local: unknown;
+  expected_base: unknown;
 }
 
 interface AgentCallRow {
@@ -188,7 +239,10 @@ export class InsightsService {
     private readonly cache: CacheService,
   ) {}
 
-  async insights(input: ReportFilterInput): Promise<InsightsPayloadModel> {
+  async insights(
+    input: ReportFilterInput,
+    viewNames = false,
+  ): Promise<InsightsPayloadModel> {
     const window: ReportWindow = {
       from: parseWindowBound(input.from, false),
       to: parseWindowBound(input.to, true),
@@ -241,13 +295,18 @@ export class InsightsService {
      * they are merged here. Two Redis GETs on a warm read; still zero MySQL.
      */
     const [payload, counts] = await Promise.all([
-      this.cache.getOrLoad(`ins:v${ver}:${sig}`, InsightsService.TTL, () =>
+      this.cache.getOrLoad(`ins2:v${ver}:${sig}`, InsightsService.TTL, () =>
         this.build(scope, grain),
       ),
       this.marketplaceCounts(scope),
     ]);
 
-    return { ...payload, summary: { ...payload.summary, ...counts } };
+    // Merchant names are viewer-dependent (`users.viewPii`), so the cached
+    // document keeps the real name and the mask is applied here, per request.
+    const merchants = viewNames
+      ? payload.merchants
+      : payload.merchants.map((m) => ({ ...m, name: MASKED_NAME }));
+    return { ...payload, merchants, summary: { ...payload.summary, ...counts } };
   }
 
   /**
@@ -357,6 +416,7 @@ export class InsightsService {
       agentOrders,
       agentCalls,
       callLoad,
+      merchantRows,
     ] = await Promise.all([
       this.queryCore(scope),
       this.queryCore(prevScope),
@@ -368,6 +428,7 @@ export class InsightsService {
       this.queryAgentOrders(scope),
       this.queryAgentCalls(scope),
       this.queryCallLoad(scope),
+      this.queryMerchants(scope),
     ]);
 
     // Currency resolved ONCE from the current window and applied to every money
@@ -403,13 +464,26 @@ export class InsightsService {
     const byStatus = new Map(statuses.map((r) => [r.status, num(r.c)]));
     const totalOrders = num(core.orders);
     const statusGroups: InsightsStatusGroupModel[] = STATUS_GROUPS.map((g) => {
-      const count = g.statuses.reduce((a, s) => a + (byStatus.get(s) ?? 0), 0);
+      const sum = (sts: readonly string[]): number =>
+        sts.reduce((a, s) => a + (byStatus.get(s) ?? 0), 0);
+      const count = sum(g.statuses);
       return {
         key: g.key,
         label: g.label,
         statuses: [...g.statuses],
         count,
         share: rate(count, totalOrders),
+        children: (g.children ?? []).map((c) => {
+          const cc = sum(c.statuses);
+          return {
+            key: c.key,
+            label: c.label,
+            statuses: [...c.statuses],
+            count: cc,
+            // Share of the PARENT group, not of all orders.
+            share: rate(cc, count),
+          };
+        }),
       };
     });
 
@@ -434,6 +508,7 @@ export class InsightsService {
     });
 
     const agents = await this.buildAgents(agentOrders, agentCalls, pick);
+    const merchants = await this.buildMerchants(merchantRows, pick);
 
     return {
       displayCurrency,
@@ -470,6 +545,7 @@ export class InsightsService {
       trend: trendOut,
       statusGroups,
       agents,
+      merchants,
       callLoad: callLoad.map(
         (r): InsightsCallCellModel => ({
           weekday: num(r.weekday),
@@ -583,14 +659,89 @@ export class InsightsService {
           delivered,
           deliveryDenom,
           deliveryRate: rate(delivered, deliveryDenom),
-          revenue: pick(o?.revenue_local, o?.revenue_base),
+          expectedRevenue: pick(o?.expected_local, o?.expected_base),
+          sales: pick(o?.revenue_local, o?.revenue_base),
         };
       })
       .sort((a, b) => b.confirmed - a.confirmed || b.calls - a.calls)
       .slice(0, AGENT_LIMIT);
   }
 
+  private async buildMerchants(
+    rows: MerchantRow[],
+    pick: (local: unknown, base: unknown) => string,
+  ): Promise<InsightsMerchantModel[]> {
+    const ids = rows
+      .map((r) => String(r.merchant_id))
+      .filter((i) => i && i !== 'null');
+    if (ids.length === 0) return [];
+    const people = await this.db.users.findMany({
+      where: { id: { in: ids.map((i) => BigInt(i)) } },
+      select: { id: true, first_name: true, last_name: true, username: true },
+    });
+    const person = new Map(people.map((u) => [String(u.id), u]));
+    return rows
+      .filter((r) => r.merchant_id != null)
+      .map((r): InsightsMerchantModel => {
+        const id = String(r.merchant_id);
+        const u = person.get(id);
+        const leads = num(r.leads);
+        const confirmed = num(r.confirmed);
+        const confirmDenom = num(r.confirm_denom);
+        const cancelled = num(r.cancelled);
+        const delivered = num(r.delivered);
+        const returned = num(r.returned);
+        const deliveryDenom = num(r.ship_denom);
+        return {
+          merchantId: id,
+          name: u
+            ? `${u.first_name} ${u.last_name}`.trim() || u.username
+            : `#${id}`,
+          leads,
+          hold: num(r.hold),
+          delayed: num(r.delayed_n),
+          confirmed,
+          confirmDenom,
+          confirmRate: rate(confirmed, confirmDenom),
+          cancelled,
+          cancelRate: rate(cancelled, leads),
+          delivered,
+          deliveryDenom,
+          deliveryRate: rate(delivered, deliveryDenom),
+          returned,
+          returnRate: rate(returned, deliveryDenom),
+          expectedRevenue: pick(r.expected_local, r.expected_base),
+          sales: pick(r.revenue_local, r.revenue_base),
+        };
+      })
+      .sort((a, b) => b.leads - a.leads || b.delivered - a.delivered)
+      .slice(0, MERCHANT_LIMIT);
+  }
+
   // -- queries --------------------------------------------------------------
+
+  private async queryMerchants(scope: ReportScope): Promise<MerchantRow[]> {
+    return this.db.$queryRaw<MerchantRow[]>(Prisma.sql`
+      SELECT
+        o.merchant_id                             AS merchant_id,
+        COUNT(*)                                  AS leads,
+        SUM(${holdIn})                            AS hold,
+        SUM(o.status = 'delayed')                 AS delayed_n,
+        SUM(${DENOM_IN})                          AS confirmed,
+        SUM(${CONFIRMATION_ELIGIBLE})             AS confirm_denom,
+        SUM(o.status IN ('cancelled','duplicated')) AS cancelled,
+        SUM(o.status = 'delivered')               AS delivered,
+        SUM(o.status = 'returned')                AS returned,
+        SUM(${SHIPPED_IN})                        AS ship_denom,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
+        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS expected_local,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base
+      FROM orders o
+      WHERE ${scopeWhere(scope)} AND o.merchant_id IS NOT NULL
+      GROUP BY o.merchant_id
+    `);
+  }
 
   /** Headline counts + the currency probe, in one scan. */
   private async queryCore(scope: ReportScope): Promise<CoreRow> {
@@ -694,7 +845,9 @@ export class InsightsService {
         SUM(o.status = 'delivered')               AS delivered,
         SUM(${SHIPPED_IN})                        AS ship_denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
-        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base
+        SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS expected_local,
+        SUM(CASE WHEN ${EXPECTED_IN} THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS expected_base
       FROM orders o
       WHERE ${scopeWhere(scope)} AND o.agent_id IS NOT NULL
       GROUP BY o.agent_id
