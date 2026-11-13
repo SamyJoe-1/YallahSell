@@ -165,6 +165,7 @@ const en = {
   "notif.live": "Live",
   "notif.offline": "Reconnecting…",
   "orders.bulkWorking": "Updating {n} orders… please wait",
+  "orders.bulkWorking": "Updating {n} orders… please wait",
   "notif.loadMore": "Load more",
   "notif.seeAll": "See all notifications",
   "notif.clearAll": "Clear all",
@@ -650,6 +651,7 @@ const en = {
   "col.cost": "Cost",
   "col.unitPrice": "Unit price",
 
+  "common.working": "Working… please wait",
   "common.loading": "Loading...",
   "common.loadMore": "Load more",
   "common.remove": "Remove",
@@ -1820,6 +1822,7 @@ const ar: Record<MessageKey, string> = {
   "notif.settingsHint": "اختر ما يصلك في جرس الإشعارات. إيقاف نوع يخفيه من هذه اللوحة فقط، ولا يمنع حدوثه.",
   "notif.settingsEmpty": "لا توجد إشعارات قابلة للتخصيص بعد.",
   "notif.back": "رجوع",
+  "orders.bulkWorking": "جارٍ تحديث {n} طلب… يرجى الانتظار",
   "notif.live": "مباشر",
   "notif.offline": "جارٍ إعادة الاتصال…",
   "notif.loadMore": "تحميل المزيد",
@@ -2286,6 +2289,7 @@ const ar: Record<MessageKey, string> = {
   "col.kind": "النوع",
   "col.qty": "الكمية",
   "col.cost": "التكلفة",
+  "common.working": "جارٍ التنفيذ… يرجى الانتظار",
   "col.unitPrice": "سعر الوحدة",
 
   "common.loading": "جارٍ التحميل...",
