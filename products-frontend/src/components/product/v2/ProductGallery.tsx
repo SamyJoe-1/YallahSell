@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
-import { SmartImg } from "@/components/ui/SmartImg";
+import { SmartMedia } from "@/components/ui/SmartMedia";
+import { isVideoUrl } from "@/lib/media";
 import { ImageLightbox } from "./ImageLightbox";
 import { Assurance } from "./Assurance";
 import { snapTrack, isTrackTransition } from "@/lib/carousel";
@@ -93,6 +94,8 @@ export function ProductGallery({
   const [pausedUntil, setPausedUntil] = React.useState(0);
   const [hovering, setHovering] = React.useState(false);
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
+  // A playing gallery video holds the carousel; a paused one does not.
+  const [videoPlaying, setVideoPlaying] = React.useState(false);
 
   const slides = loop ? [images[count - 1], ...images, images[0]] : images;
   const active = loop ? (pos - 1 + count) % count : 0;
@@ -115,14 +118,14 @@ export function ProductGallery({
 
   // ── Autoplay ────────────────────────────────────────────────────────────────
   React.useEffect(() => {
-    if (!loop || hovering) return;
+    if (!loop || hovering || videoPlaying) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setInterval(() => {
       if (Date.now() < pausedUntil) return;
       setPos((p) => fold(p) + 1);
     }, AUTOPLAY_MS);
     return () => window.clearInterval(id);
-  }, [loop, hovering, pausedUntil, fold]);
+  }, [loop, hovering, videoPlaying, pausedUntil, fold]);
 
   /**
    * ── Clone snap ───────────────────────────────────────────────────────────
@@ -210,6 +213,8 @@ export function ProductGallery({
       swipe that just repositioned the track never also opens the lightbox. */
   const onStageClick = () => {
     if (dragStart.current.moved > DRAG_SLOP_PX) return;
+    // A tap on a video is the player's (play/pause/scrub), not "open zoom".
+    if (isVideoUrl(images[active])) return;
     setLightboxOpen(true);
   };
 
@@ -320,7 +325,7 @@ export function ProductGallery({
                     : "border-[var(--border)] opacity-55 hover:border-[var(--border-strong)] hover:opacity-100",
                 )}
               >
-                <SmartImg src={src} alt="" className="h-full w-full object-cover" />
+                <SmartMedia src={src} alt="" mode="thumb" className="h-full w-full object-cover" />
               </button>
             ))}
           </div>
@@ -372,8 +377,12 @@ export function ProductGallery({
               const isClone = loop && (i === 0 || i === slides.length - 1);
               return (
                 <div key={`${src}-${i}`} className="h-full w-full shrink-0">
-                  <SmartImg
+                  <SmartMedia
                     src={src}
+                    mode="stage"
+                    active={i === pos}
+                    eager={!isClone}
+                    onPlayingChange={setVideoPlaying}
                     alt={!isClone && i === pos ? title : ""}
                     className="h-full w-full select-none object-cover"
                     loading={i <= 1 ? "eager" : "lazy"}

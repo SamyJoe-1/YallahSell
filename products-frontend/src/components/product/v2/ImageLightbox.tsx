@@ -3,6 +3,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
+import { isVideoUrl } from "@/lib/media";
+import { GalleryVideo } from "@/components/ui/GalleryVideo";
 
 /**
  * Fullscreen zoom viewer for the product gallery.
@@ -73,7 +75,7 @@ export function ImageLightbox({
   const count = images?.length ?? 0;
 
   const stageRef = React.useRef<HTMLDivElement>(null);
-  const imgRef = React.useRef<HTMLImageElement>(null);
+  const imgRef = React.useRef<HTMLImageElement & HTMLVideoElement>(null);
 
   const view = React.useRef<View>({ scale: 1, tx: 0, ty: 0 });
   const [i, setI] = React.useState(index);
@@ -201,17 +203,19 @@ export function ImageLightbox({
     const stage = stageRef.current;
     if (!open || !stage) return;
     const onWheel = (e: WheelEvent) => {
+      if (isVideoUrl(images[i])) return; // no zoom on a video
       e.preventDefault();
       zoomTo(view.current.scale * Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY);
     };
     stage.addEventListener("wheel", onWheel, { passive: false });
     return () => stage.removeEventListener("wheel", onWheel);
-  }, [open, zoomTo]);
+  }, [open, zoomTo, images, i]);
 
   // Preload the neighbours so a swipe inside the viewer is instant.
   React.useEffect(() => {
     if (!open || count < 2) return;
     [(i + 1) % count, (i - 1 + count) % count].forEach((n) => {
+      if (isVideoUrl(images[n])) return; // never prefetch a whole video
       const im = new Image();
       im.src = images[n];
     });
@@ -220,6 +224,8 @@ export function ImageLightbox({
   // ── Pointer handling ───────────────────────────────────────────────────────
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // A video owns its pointer (play/pause/scrub): no pan, pinch or swipe on it.
+    if (isVideoUrl(images[i])) return;
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moved.current = 0;
@@ -301,6 +307,7 @@ export function ImageLightbox({
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
+    if (isVideoUrl(images[i])) return;
     zoomTo(view.current.scale > 1 ? 1 : DOUBLE_SCALE, e.clientX, e.clientY, true);
   };
 
@@ -350,15 +357,28 @@ export function ImageLightbox({
         onDoubleClick={onDoubleClick}
         onClick={onStageClick}
       >
-        <img
-          ref={imgRef}
-          key={images[i]}
-          src={images[i]}
-          alt={title}
-          draggable={false}
-          className="max-h-[88vh] max-w-[92vw] object-contain will-change-transform"
-          style={{ transform: "translate3d(0px, 0px, 0) scale(1)", cursor: zoomed ? "grab" : "zoom-in" }}
-        />
+        {isVideoUrl(images[i]) ? (
+          <div
+            key={images[i]}
+            // Leave room for the thumbnail strip so it never covers the controls.
+            className={cn(
+              "w-[92vw] overflow-hidden rounded-[var(--radius-md)]",
+              count > 1 ? "h-[calc(100dvh-9rem)]" : "h-[88vh]",
+            )}
+          >
+            <GalleryVideo src={images[i]} title={title} autoPlay />
+          </div>
+        ) : (
+          <img
+            ref={imgRef}
+            key={images[i]}
+            src={images[i]}
+            alt={title}
+            draggable={false}
+            className="max-h-[88vh] max-w-[92vw] object-contain will-change-transform"
+            style={{ transform: "translate3d(0px, 0px, 0) scale(1)", cursor: zoomed ? "grab" : "zoom-in" }}
+          />
+        )}
       </div>
 
       {count > 1 && (
@@ -392,7 +412,11 @@ export function ImageLightbox({
                     n === i ? "border-white" : "border-transparent opacity-60 hover:opacity-100",
                   )}
                 >
-                  <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
+                  {isVideoUrl(src) ? (
+                    <video src={`${src}#t=0.1`} muted playsInline preload="metadata" className="pointer-events-none h-full w-full object-cover" />
+                  ) : (
+                    <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
+                  )}
                 </button>
               ))}
             </div>
