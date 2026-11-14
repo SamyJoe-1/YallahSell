@@ -74,7 +74,11 @@ function MiniPanel({
         <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
           {title}
         </span>
-        {trailing}
+        {trailing && (
+          <div className="ms-auto flex items-center justify-end gap-1.5 [&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[11px]">
+            {trailing}
+          </div>
+        )}
       </div>
       {children}
     </div>

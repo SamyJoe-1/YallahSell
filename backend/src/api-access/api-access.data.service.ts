@@ -26,7 +26,7 @@ import { CacheService } from '../cache/cache.service';
 import { OrdersService, type OrderListFilter } from '../orders/orders.service';
 import { DatePreset, SortDir } from '../admin/admin.args';
 import { publicProductSql } from '../catalog/product-status';
-import { parseImages, parseSpecs } from '../catalog/catalog.product.service';
+import { parseImages, parseSpecs, parseVarietyKey } from '../catalog/catalog.product.service';
 import { Locale } from '../catalog/catalog.models';
 import { AppException } from '../common/errors/app.exception';
 
@@ -330,7 +330,7 @@ export class ApiAccessDataService {
                                   WHERE o.product_id = s.product_id AND o.country_id = s.country_id
                                     AND o.active = 1 AND o.deleted_at IS NULL)`;
     const rows = await this.db.$queryRaw<ProductHitRow[]>`
-      SELECT s.id AS sku_id, l.code, c.code AS country, s.trader_price, s.stock, s.virtual_stock,
+      SELECT s.id AS sku_id, l.code, c.code AS country, c.currency_code AS currency, s.variety_key, s.trader_price, s.stock, s.virtual_stock,
              s.active, s.updated_at,
              p.id AS pid, p.title_ar, p.title_en, p.title_ru, p.description_en, p.description_ar,
              p.details, p.images, p.thumbnail
@@ -351,6 +351,8 @@ export class ApiAccessDataService {
     return {
       sku: r.code,
       country: r.country,
+      currency: r.currency,
+      variants: variantsOf(r.variety_key),
       product: {
         id: String(r.pid),
         title: r.title_en,
@@ -425,7 +427,7 @@ export class ApiAccessDataService {
         : [];
       const skus = ids.length
         ? await this.db.$queryRaw<SkuRow[]>`
-            SELECT s.product_id, l.code, c.code AS country, s.trader_price, s.stock, s.virtual_stock, s.updated_at
+            SELECT s.product_id, l.code, c.code AS country, c.currency_code AS currency, s.variety_key, s.trader_price, s.stock, s.virtual_stock, s.updated_at
               FROM product_skus s
               JOIN sku_list l ON l.id = s.sku_list_id
               JOIN countries c ON c.id = s.country_id
@@ -454,10 +456,13 @@ export class ApiAccessDataService {
               description: r.description_en,
               images: parseImages(r.images, r.thumbnail),
               properties: props,
+              countries: [...new Set((skuBy.get(Number(h.id)) ?? []).map((s) => s.country))].sort(),
               stockUpdatedAt: iso(h.stock_updated_at),
               skus: (skuBy.get(Number(h.id)) ?? []).map((s) => ({
                 sku: s.code,
                 country: s.country,
+                currency: s.currency,
+                variants: variantsOf(s.variety_key),
                 price: s.trader_price == null ? null : Number(s.trader_price).toFixed(2),
                 // Marketplace: virtual stock only — see productBySku.
                 stock: own ? Number(s.stock) : Number(s.virtual_stock),
@@ -476,6 +481,8 @@ interface ProductHitRow {
   sku_id: bigint;
   code: string;
   country: string;
+  currency: string;
+  variety_key: string | null;
   trader_price: Prisma.Decimal | string | null;
   stock: number;
   virtual_stock: number;
@@ -504,8 +511,15 @@ interface SkuRow {
   product_id: number;
   code: string;
   country: string;
+  currency: string;
+  variety_key: string | null;
   trader_price: Prisma.Decimal | string | null;
   stock: number;
   virtual_stock: number;
   updated_at: Date;
+}
+
+/** `color:black|size:m` -> `{ color: 'black', size: 'm' }`; `{}` for a product without variants. */
+function variantsOf(key: string | null): Record<string, string> {
+  return Object.fromEntries(parseVarietyKey(key ?? '').map((v) => [v.key, v.value]));
 }

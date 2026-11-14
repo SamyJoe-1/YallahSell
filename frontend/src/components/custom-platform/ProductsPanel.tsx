@@ -26,21 +26,31 @@ import {
 import { bytes, card, input, label, when } from "./shared";
 
 const FIELD_LABEL: Record<string, string> = {
-  id: "Product ID (required by some APIs)",
+  id: "Product ID",
   title: "Title",
   description: "Description",
   properties: "Properties",
   images: "Images links",
   skus: "SKUs",
   sku: "SKU",
-  price: "Price (trader price / lowest at product level)",
-  stock: "Stock (virtual / total at product level)",
+  price: "Price",
+  stock: "Stock",
   country: "Country",
+  currency: "Currency",
+  variants: "Variants",
+  countries: "Countries",
 };
 
 // ── client-side mirror of the server mapping, for the live body preview ─────
 
-interface Sku { sku: string; price: number | null; stock: number; country: string }
+interface Sku {
+  sku: string;
+  price: number | null;
+  stock: number;
+  country: string;
+  currency: string;
+  variants: Record<string, string>;
+}
 interface Product {
   id: string;
   price: number | null;
@@ -50,6 +60,7 @@ interface Product {
   properties: Record<string, string>;
   images: string[];
   skus: Sku[];
+  countries: string[];
 }
 
 function setPath(o: Record<string, unknown>, path: string, v: unknown): void {
@@ -270,7 +281,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
           <p className="mb-3 text-xs text-[var(--text-body)]">
             The key name each field is sent under. Leave empty to not send it. Use dots to nest (pricing.amount).
           </p>
-          <KeyRow label="Products list key" hint="empty = body is the array" value={mapping.wrapper} onChange={(v) => setMapping({ ...mapping, wrapper: v })} />
+          <KeyRow label="Products list key" value={mapping.wrapper} onChange={(v) => setMapping({ ...mapping, wrapper: v })} />
           <div className="my-3 border-t border-[var(--border)]" />
           {PRODUCT_FIELDS.map((f) => (
             <KeyRow key={f} label={FIELD_LABEL[f]} value={mapping.product[f]} onChange={(v) => setProd(f, v)} />
@@ -362,6 +373,7 @@ function ProductView({ p }: { p: Product }) {
       <Field name="Price / Stock (product level)">
         {p.price ?? "—"} / {p.stock}
       </Field>
+      <Field name="Countries">{(p.countries ?? []).join(", ") || "—"}</Field>
       <Field name="Description">
         <p className="max-h-32 overflow-auto whitespace-pre-wrap text-[var(--text-body)]">{p.description || "—"}</p>
       </Field>
@@ -399,6 +411,7 @@ function ProductView({ p }: { p: Product }) {
             <thead className="text-[var(--text-body)]">
               <tr>
                 <th className="py-1 text-start">SKU</th>
+                <th className="text-start">Variants</th>
                 <th className="text-end">Price</th>
                 <th className="text-end">Stock</th>
                 <th className="text-end">Country</th>
@@ -408,7 +421,14 @@ function ProductView({ p }: { p: Product }) {
               {p.skus.map((s) => (
                 <tr key={`${s.country}-${s.sku}`} className="border-t border-[var(--border)]">
                   <td className="py-1" dir="ltr">{s.sku}</td>
-                  <td className="text-end">{s.price ?? "—"}</td>
+                  <td>
+                    {Object.keys(s.variants ?? {}).length === 0
+                      ? "—"
+                      : Object.entries(s.variants).map(([k, v]) => `${k}: ${v}`).join(", ")}
+                  </td>
+                  <td className="text-end">
+                    {s.price ?? "—"} {s.currency}
+                  </td>
                   <td className="text-end">{s.stock}</td>
                   <td className="text-end">{s.country}</td>
                 </tr>

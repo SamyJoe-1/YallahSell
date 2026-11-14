@@ -28,8 +28,8 @@ export interface CustomPlatformInput {
   headers: { key: string; value: string }[];
 }
 
-export const PRODUCT_FIELDS = ["id", "title", "price", "stock", "description", "properties", "images", "skus"] as const;
-export const SKU_FIELDS = ["sku", "price", "stock", "country"] as const;
+export const PRODUCT_FIELDS = ["id", "title", "price", "stock", "description", "properties", "images", "skus", "countries"] as const;
+export const SKU_FIELDS = ["sku", "price", "stock", "country", "currency", "variants"] as const;
 export type ProductField = (typeof PRODUCT_FIELDS)[number];
 export type SkuField = (typeof SKU_FIELDS)[number];
 

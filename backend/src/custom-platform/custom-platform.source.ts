@@ -3,7 +3,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { ConfigService } from '@nestjs/config';
 import { publicProductSql } from '../catalog/product-status';
-import { parseImages, parseSpecs } from '../catalog/catalog.product.service';
+import { parseImages, parseSpecs, parseVarietyKey } from '../catalog/catalog.product.service';
 import { pickLocale } from '../catalog/catalog.mappers';
 import { Locale } from '../catalog/catalog.models';
 import type { CanonicalProduct, CanonicalSku } from './custom-platform.mapping';
@@ -27,6 +27,8 @@ interface SkuRow {
   trader_price: Prisma.Decimal | string | null;
   virtual_stock: number;
   country: string;
+  currency: string;
+  variety_key: string | null;
 }
 
 /**
@@ -92,7 +94,8 @@ export class CustomPlatformSource {
 
     const ids = rows.map((r) => Number(r.id));
     const skus = await this.db.$queryRaw<SkuRow[]>`
-      SELECT s.product_id, l.code, s.trader_price, s.virtual_stock, c.code AS country
+      SELECT s.product_id, l.code, s.trader_price, s.virtual_stock, c.code AS country,
+             c.currency_code AS currency, s.variety_key
         FROM product_skus s
         JOIN sku_list l ON l.id = s.sku_list_id
         JOIN countries c ON c.id = s.country_id
@@ -112,6 +115,8 @@ export class CustomPlatformSource {
         price: s.trader_price === null ? null : Number(s.trader_price),
         stock: Number(s.virtual_stock),
         country: s.country,
+        currency: s.currency,
+        variants: Object.fromEntries(parseVarietyKey(s.variety_key ?? '').map((v) => [v.key, v.value])),
       });
       byProduct.set(k, list);
     }
@@ -137,6 +142,7 @@ export class CustomPlatformSource {
         properties: props,
         images: parseImages(r.images, r.thumbnail).map((u) => this.absolute(u)),
         skus: skuList,
+        countries: [...new Set(skuList.map((k) => k.country))].sort(),
       };
       return { id, product };
     });

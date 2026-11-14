@@ -3,6 +3,7 @@ import {
   DEFAULT_MAPPING,
   feedUrl,
   normaliseMapping,
+  fingerprintMapping,
   type CanonicalProduct,
 } from './custom-platform.mapping';
 
@@ -14,15 +15,18 @@ const product: CanonicalProduct = {
   description: 'A lamp',
   properties: { Color: 'Black' },
   images: ['https://x/1.jpg'],
-  skus: [{ sku: 'SA-L-1', price: 99.5, stock: 7, country: 'SA' }],
+  skus: [
+    { sku: 'SA-L-1', price: 99.5, stock: 7, country: 'SA', currency: 'SAR', variants: { color: 'black' } },
+  ],
+  countries: ['SA'],
 };
 
 describe('custom platform mapping', () => {
   it('renames keys, nests dotted keys and wraps the list', () => {
     const m = normaliseMapping({
       wrapper: 'data.items',
-      product: { title: 'name', description: 'desc', images: 'media', skus: 'variants' },
-      sku: { sku: 'code', price: 'pricing.amount', stock: 'qty', country: 'cc' },
+      product: { title: 'name', description: 'desc', images: 'media', skus: 'variants', countries: '' },
+      sku: { sku: 'code', price: 'pricing.amount', stock: 'qty', country: 'cc', currency: '', variants: '' },
     });
     expect(buildBody([product], m)).toEqual({
       data: {
@@ -47,7 +51,7 @@ describe('custom platform mapping', () => {
       normaliseMapping({ product: { title: 'a', description: 'a' }, sku: {} }),
     ).toThrow(/same key/);
     expect(() => normaliseMapping({ product: { title: '__proto__.x' }, sku: {} })).toThrow();
-    expect(() => normaliseMapping({ product: {}, sku: {} })).toThrow(/at least one/);
+    expect(() => normaliseMapping({ product: { countries: '' }, sku: {} })).toThrow(/at least one/);
   });
 
   it('builds URLs and refuses non-http', () => {
@@ -55,5 +59,18 @@ describe('custom platform mapping', () => {
     expect(() => feedUrl('ftp://a.com', 'x')).toThrow();
     expect(() => feedUrl('http://a.com', 'x')).toThrow(/https/);
     expect(() => feedUrl('https://127.0.0.1', 'x')).toThrow(/Internal/);
+  });
+
+  it('old saved mappings pick up the added fields without changing their tested fingerprint', () => {
+    const legacy = {
+      wrapper: 'products',
+      product: { id: '', title: 't', price: '', stock: '', description: 'd', properties: 'p', images: 'i', skus: 's' },
+      sku: { sku: 'sku', price: 'price', stock: 'stock', country: 'country' },
+    };
+    const m = normaliseMapping(legacy);
+    expect(m.product.countries).toBe('countries');
+    expect(m.sku.currency).toBe('currency');
+    expect(m.sku.variants).toBe('variants');
+    expect(JSON.stringify(fingerprintMapping(m))).toBe(JSON.stringify(legacy));
   });
 });

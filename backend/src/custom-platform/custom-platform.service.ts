@@ -16,6 +16,7 @@ import {
   DEFAULT_MAPPING,
   feedUrl,
   normaliseMapping,
+  fingerprintMapping,
   type CanonicalProduct,
   type FieldMapping,
 } from './custom-platform.mapping';
@@ -298,7 +299,7 @@ export class CustomPlatformService {
           feedUrl(p.base_url, f.path),
           this.headersOf(p),
           p.locale,
-          f.mapping,
+          fingerprintMapping(f.mapping),
         ]),
       )
       .digest('hex');

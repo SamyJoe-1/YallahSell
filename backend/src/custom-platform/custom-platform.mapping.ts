@@ -11,6 +11,10 @@ export interface CanonicalSku {
   price: number | null;
   stock: number;
   country: string;
+  /** ISO-4217 code of the SKU's country (the currency `price` is in). */
+  currency: string;
+  /** Chosen options of this SKU, e.g. `{ color: 'black', size: 'm' }`; `{}` when none. */
+  variants: Record<string, string>;
 }
 
 /** One drop-shipping product exactly as WE describe it — the left panel. */
@@ -26,6 +30,8 @@ export interface CanonicalProduct {
   properties: Record<string, string>;
   images: string[];
   skus: CanonicalSku[];
+  /** Distinct ISO country codes the product is sold in (one or many), sorted. */
+  countries: string[];
 }
 
 export const PRODUCT_FIELDS = [
@@ -37,8 +43,13 @@ export const PRODUCT_FIELDS = [
   'properties',
   'images',
   'skus',
+  'countries',
 ] as const;
-export const SKU_FIELDS = ['sku', 'price', 'stock', 'country'] as const;
+export const SKU_FIELDS = ['sku', 'price', 'stock', 'country', 'currency', 'variants'] as const;
+
+/** Fields added after the first release. Their keys never take part in the tested fingerprint. */
+export const ADDED_PRODUCT_FIELDS: readonly string[] = ['countries'];
+export const ADDED_SKU_FIELDS: readonly string[] = ['currency', 'variants'];
 
 export type ProductField = (typeof PRODUCT_FIELDS)[number];
 export type SkuField = (typeof SKU_FIELDS)[number];
@@ -65,8 +76,16 @@ export const DEFAULT_MAPPING: FieldMapping = {
     properties: 'properties',
     images: 'images',
     skus: 'skus',
+    countries: 'countries',
   },
-  sku: { sku: 'sku', price: 'price', stock: 'stock', country: 'country' },
+  sku: {
+    sku: 'sku',
+    price: 'price',
+    stock: 'stock',
+    country: 'country',
+    currency: 'currency',
+    variants: 'variants',
+  },
 };
 
 const KEY_RE = /^[A-Za-z0-9_\-$]+(\.[A-Za-z0-9_\-$]+)*$/;
@@ -89,9 +108,17 @@ export function normaliseMapping(raw: unknown): FieldMapping {
     return s;
   };
   const product = {} as Record<ProductField, string>;
-  for (const f of PRODUCT_FIELDS) product[f] = key(src.product?.[f], f);
+  // A field ABSENT from a mapping saved before it existed gets its default key;
+  // an explicit blank still means "not sent".
+  for (const f of PRODUCT_FIELDS) {
+    const raw = src.product?.[f];
+    product[f] = key(raw === undefined && ADDED_PRODUCT_FIELDS.includes(f) ? DEFAULT_MAPPING.product[f] : raw, f);
+  }
   const sku = {} as Record<SkuField, string>;
-  for (const f of SKU_FIELDS) sku[f] = key(src.sku?.[f], `sku.${f}`);
+  for (const f of SKU_FIELDS) {
+    const raw = src.sku?.[f];
+    sku[f] = key(raw === undefined && ADDED_SKU_FIELDS.includes(f) ? DEFAULT_MAPPING.sku[f] : raw, `sku.${f}`);
+  }
 
   const used = (o: Record<string, string>, label: string): void => {
     const seen = new Set<string>();
@@ -152,4 +179,15 @@ export function feedUrl(baseUrl: string, path: string): string {
   const full = p === '' ? base : `${base}/${p.replace(/^\/+/, '')}`;
   // https only, no credentials in the URL, no internal hosts (see common/net/outbound).
   return assertPublicHttpsUrl(full).toString();
+}
+
+/** The mapping as it was before the added fields: what the tested fingerprint is computed over. */
+export function fingerprintMapping(m: FieldMapping): unknown {
+  const pick = (o: Record<string, string>, skip: readonly string[]): Record<string, string> =>
+    Object.fromEntries(Object.entries(o).filter(([k]) => !skip.includes(k)));
+  return {
+    wrapper: m.wrapper,
+    product: pick(m.product, ADDED_PRODUCT_FIELDS),
+    sku: pick(m.sku, ADDED_SKU_FIELDS),
+  };
 }
