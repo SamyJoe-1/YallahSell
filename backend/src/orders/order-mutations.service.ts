@@ -1294,13 +1294,13 @@ export class OrderMutationsService {
   /**
    * Log a contact attempt and let it move the order by itself.
    *
-   * The status only ever moves while the order is still `pending` — a call
-   * logged on an order that already left the queue never changes its status.
+   * The status only moves from pending / processing / no_answer — a call
+   * logged on any other status never changes it.
    *
-   *   pending + answered → processing   (Confirm stays MANUAL — never auto)
-   *   pending + sent     → processing   (a reached customer is a reached
-   *                                      customer, whichever channel replied)
-   *   pending + no_answer→ no_answer, or cancelled (reason 56) on the 9th miss
+   *   pending|no_answer + answered → processing (Confirm stays MANUAL)
+   *   pending|no_answer + sent     → processing
+   *   pending|processing + no_answer → no_answer
+   *   pending|processing|no_answer + 9th miss → cancelled (reason 56)
    *   any other status   → status untouched; only the streak/attempt counters
    *                        move.
    *
@@ -1366,14 +1366,20 @@ export class OrderMutationsService {
       // that has already left the call-center queue (processing, no_answer,
       // confirmed, cancelled, …) records the contact and the streak and
       // nothing else — it is not this call's job to drag a moved order back.
-      if (from === 'pending') {
-        if (input.result === 'answered' || input.result === 'sent') {
-          next = 'processing';
-        } else if (input.result === 'no_answer') {
+      // `pending` and `processing` are interchangeable sources for a miss, and
+      // `pending` and `no_answer` for a reached customer.
+      if (input.result === 'answered' || input.result === 'sent') {
+        if (from === 'pending' || from === 'no_answer') next = 'processing';
+      } else if (input.result === 'no_answer') {
+        if (
+          from === 'pending' ||
+          from === 'processing' ||
+          from === 'no_answer'
+        ) {
           if (streak >= NO_ANSWER_STREAK_LIMIT) {
             next = 'cancelled';
             cancelReasonId = REASON_NO_ANSWER_STREAK;
-          } else {
+          } else if (from !== 'no_answer') {
             next = 'no_answer';
           }
         }
