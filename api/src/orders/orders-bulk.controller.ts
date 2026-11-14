@@ -45,7 +45,7 @@ export class OrdersBulkController {
       'public or private, and it replaces that check.\n\n' +
       '**Results.** Each order is independent: one bad order is *skipped* with its reason and never stops the others. ' +
       'The response lists, per order, whether it was `imported` or `skipped`, the reason, the new order id, and includes the same ' +
-      '`.xlsx` report the dashboard offers (base64 in `report`).\n\n' +
+      '`.xlsx` report the dashboard offers (download link in `report.url`, kept 7 days).\n\n' +
       '**Duplicates.** An order whose `reference` you already sent is skipped and the response gives the existing order id; ' +
       'a customer who already has an open order is skipped too. Retrying a batch is therefore safe.',
   })

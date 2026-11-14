@@ -286,7 +286,8 @@ describe('importOrders — per order', () => {
   it('returns the same xlsx report inline, and survives the exporter being down', async () => {
     const ok = build();
     const r1 = await ok.svc.importOrders(1n, { country: 'SA', orders: [GOOD] });
-    expect(r1.ok && r1.data.report).toMatchObject({ filename: 'r.xlsx', base64: Buffer.from('xlsx').toString('base64') });
+    expect(r1.ok && r1.data.report).toMatchObject({ filename: 'r.xlsx', url: expect.stringMatching(/\/uploads\/reports\/[0-9a-f-]{36}\.xlsx$/) });
+    expect(r1.ok && r1.data.report).not.toHaveProperty('base64');
     expect(ok.sheets.report.mock.calls[0][0][0]).toMatchObject({ row: 1, status: 'imported', orderId: '100' });
 
     const down = build();

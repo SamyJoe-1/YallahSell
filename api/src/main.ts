@@ -41,6 +41,10 @@ async function bootstrap(): Promise<void> {
   app.use((req: { path: string }, res: { setHeader(k: string, v: string): void }, next: () => void) => {
     if (req.path === '/docs' || req.path.startsWith('/docs/') || req.path === '/docs-json') {
       res.setHeader('Cache-Control', 'no-store, max-age=0');
+      // Browsers that cached the docs BEFORE this header existed would otherwise keep the
+      // stale copy until it expires: tell them to drop everything stored for this origin
+      // the next time they open the page (HTTPS only; the API itself is untouched).
+      if (req.path === '/docs' || req.path === '/docs/') res.setHeader('Clear-Site-Data', '"cache"');
     }
     next();
   });

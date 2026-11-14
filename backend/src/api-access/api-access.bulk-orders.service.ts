@@ -29,6 +29,10 @@
  * the call; they are reported per order.
  */
 import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { absoluteMediaUrl } from '../common/public-urls';
 import { AppException } from '../common/errors/app.exception';
 import { CacheService } from '../cache/cache.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -84,8 +88,8 @@ export interface BulkImportData {
   summary: { received: number; imported: number; skipped: number };
   scope: { country: string; orderType: OrderType; feeProfileId: number | null };
   results: BulkResultItem[];
-  /** The same .xlsx the Import Orders page offers, inline. `null` only if the exporter was down. */
-  report: { filename: string; contentType: string; base64: string } | null;
+  /** The same .xlsx the Import Orders page offers, as a download link. `null` only if the exporter was down. */
+  report: { filename: string; contentType: string; url: string; expiresAt: string } | null;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -217,6 +221,9 @@ export function parseOrder(raw: unknown): ParseResult {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════ */
+
+const REPORT_DIR = join(process.cwd(), 'storage', 'uploads', 'reports');
+const REPORT_TTL_DAYS = 7;
 
 @Injectable()
 export class ApiAccessBulkOrdersService {
@@ -534,6 +541,19 @@ export class ApiAccessBulkOrdersService {
     }
   }
 
+  /** Best-effort: drop report files older than the retention window. Never throws. */
+  private async sweepReports(): Promise<void> {
+    try {
+      const cutoff = Date.now() - REPORT_TTL_DAYS * 86_400_000;
+      for (const f of await readdir(REPORT_DIR)) {
+        const full = join(REPORT_DIR, f);
+        if ((await stat(full)).mtimeMs < cutoff) await unlink(full);
+      }
+    } catch (e) {
+      this.logger.warn(`report sweep failed: ${(e as Error).message}`);
+    }
+  }
+
   private async buildReport(results: BulkResultItem[]): Promise<BulkImportData['report']> {
     const rows: ReportRow[] = results.map((r) => ({
       row: r.order,
@@ -547,10 +567,17 @@ export class ApiAccessBulkOrdersService {
     }));
     try {
       const built = await this.sheets.report(rows);
+      // A file under the public /uploads area, named by an unguessable UUID: the link IS
+      // the access. Swept after REPORT_TTL_DAYS so customer names/phones do not pile up.
+      await mkdir(REPORT_DIR, { recursive: true });
+      const name = `${randomUUID()}.xlsx`;
+      await writeFile(join(REPORT_DIR, name), built.buf);
+      void this.sweepReports();
       return {
         filename: built.filename,
         contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        base64: built.buf.toString('base64'),
+        url: absoluteMediaUrl(`/uploads/reports/${name}`) ?? `/uploads/reports/${name}`,
+        expiresAt: new Date(Date.now() + REPORT_TTL_DAYS * 86_400_000).toISOString(),
       };
     } catch (e) {
       // The orders are already created — a down exporter must not turn that into an error.
