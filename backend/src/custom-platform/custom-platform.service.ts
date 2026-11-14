@@ -17,6 +17,8 @@ import {
   feedUrl,
   normaliseMapping,
   fingerprintMapping,
+  ADDED_PRODUCT_FIELDS,
+  ADDED_SKU_FIELDS,
   type CanonicalProduct,
   type FieldMapping,
 } from './custom-platform.mapping';
@@ -477,11 +479,23 @@ export class CustomPlatformService {
     // Delta: only products whose mapped payload differs from what the other side
     // last accepted. No stored rows for this feed = first push = everything.
     const prev = await this.pushedHashes(f.id);
+    // The fields added after release (countries / currency / variants) must NEVER make
+    // a product look changed by themselves — adding them once re-sent the whole catalogue.
+    // A product is unchanged when its stored hash equals the hash WITHOUT those fields
+    // (what every feed stored before they existed) or WITH them (what a push made after
+    // the release stored). New hashes are stored without them.
+    const base: FieldMapping = {
+      ...f.mapping,
+      product: { ...f.mapping.product, ...Object.fromEntries(ADDED_PRODUCT_FIELDS.map((k) => [k, ''])) },
+      sku: { ...f.mapping.sku, ...Object.fromEntries(ADDED_SKU_FIELDS.map((k) => [k, ''])) },
+    };
+    const sha = (v: unknown): string => createHash('sha256').update(JSON.stringify(v)).digest('hex');
     const hashes = new Map<number, string>();
     const changed = all.filter((prod) => {
-      const h = createHash('sha256').update(JSON.stringify(mapProduct(prod, f.mapping))).digest('hex');
+      const h = sha(mapProduct(prod, base));
       hashes.set(Number(prod.id), h);
-      return prev.get(Number(prod.id)) !== h;
+      const old = prev.get(Number(prod.id));
+      return old !== h && old !== sha(mapProduct(prod, f.mapping));
     });
     if (changed.length === 0) {
       return this.logRun(f.id, 'cron', [], 0, {
