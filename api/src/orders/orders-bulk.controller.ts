@@ -70,8 +70,59 @@ export class OrdersBulkController {
           ],
         },
       },
-      logistic: {
-        summary: 'Logistic with a specific fee profile',
+      callCenter: {
+        summary: 'Call center',
+        value: {
+          country: 'SA',
+          order_type: 'call_center',
+          orders: [
+            {
+              name: 'Omar Nasser',
+              phone: '0501112233',
+              city: 'Dammam',
+              address: 'Al Faisaliyah, street 9',
+              amount: 220,
+              products: [{ sku: 'SA-SC-177', quantity: 1 }],
+            },
+          ],
+        },
+      },
+      logisticDefault: {
+        summary: 'Logistic (public fee profile)',
+        value: {
+          country: 'SA',
+          order_type: 'logistic',
+          orders: [
+            {
+              name: 'Sara Khan',
+              phone: '0551234567',
+              city: 'Jeddah',
+              address: 'Al Hamra, street 4',
+              amount: 180,
+              products: [{ sku: 'SA-SC-201', quantity: 1 }],
+            },
+          ],
+        },
+      },
+      fullOperation: {
+        summary: 'Full operation',
+        value: {
+          country: 'SA',
+          order_type: 'full_operation',
+          orders: [
+            {
+              name: 'Khaled Saad',
+              phone: '0567778899',
+              city: 'Riyadh',
+              address: 'Olaya St, tower 3',
+              amount: 300,
+              products: [{ sku: 'SA-SC-177', quantity: 1 }],
+            },
+          ],
+        },
+      },
+      customProfile: {
+        summary: 'Custom profile (fee_profile_id)',
         value: {
           country: 'SA',
           order_type: 'logistic',

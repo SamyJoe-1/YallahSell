@@ -211,7 +211,8 @@ export class ApiAccessDataService {
       area?: { nameEn: string } | null;
       cancelReason?: { content: string } | string | null;
     };
-    const flow = await this.statusHistory(orderId, o.createdAt, detail.status);
+    const ship = await this.shipment(orderId);
+    const flow = await this.statusHistory(orderId, o.createdAt, ship.events);
 
     const cancel =
       typeof o.cancelReason === 'string' ? o.cancelReason : (o.cancelReason?.content ?? null);
@@ -220,6 +221,7 @@ export class ApiAccessDataService {
       data: {
         id: orderId.toString(),
         reference: str(o.reference),
+        awb: ship.awb,
         type: detail.type,
         status: detail.status,
         payment: detail.payment,
@@ -268,15 +270,42 @@ export class ApiAccessDataService {
     };
   }
 
-  /** created → each status movement. Staff names are never exposed. */
+  /** Latest shipment of an order: its AWB and the carrier's stored events (oldest first). Never calls QS. */
+  private async shipment(orderId: bigint): Promise<{ awb: string | null; events: CarrierEvent[] }> {
+    const [sh] = await this.db.$queryRaw<{ id: bigint; awb: string | null }[]>`
+      SELECT id, awb FROM qs_shipments
+       WHERE order_id = ${orderId} AND awb IS NOT NULL
+       ORDER BY epoch DESC, id DESC LIMIT 1`;
+    if (!sh) return { awb: null, events: [] };
+    const ev = await this.db.$queryRaw<
+      { status: string; event_at: string; reason: string | null; proof_url: string | null }[]
+    >`SELECT status, event_at, reason, proof_url FROM qs_shipment_events
+       WHERE shipment_id = ${sh.id} ORDER BY event_at ASC, id ASC LIMIT 200`;
+    return {
+      awb: sh.awb,
+      events: ev.map((e) => ({
+        status: e.status,
+        at: e.event_at,
+        reason: e.reason || null,
+        proofUrl: e.proof_url || null,
+      })),
+    };
+  }
+
+  /**
+   * The same story the status-history pop-up tells, oldest first: created, every
+   * status / dispatch-stage movement and reset, and — in place of the bare
+   * "Delivery in Progress" — the carrier's own events. Staff names are never exposed.
+   * `at` is ISO for our entries and the carrier's own "YYYY-MM-DD HH:MM:SS" for carrier ones.
+   */
   private async statusHistory(
     id: bigint,
     createdAt: unknown,
-    current: string,
-  ): Promise<Array<{ status: string; kind: string; at: string | null; reason?: string | null }>> {
+    carrier: CarrierEvent[],
+  ): Promise<FlowEntry[]> {
     const rows = await this.orders.statusFlowRows(id);
-    const out: Array<{ status: string; kind: string; at: string | null; reason?: string | null }> = [
-      { status: 'created', kind: 'created', at: iso(createdAt) },
+    const out: FlowEntry[] = [
+      { status: 'created', kind: 'created', label: FLOW_LABEL.created, at: iso(createdAt) },
     ];
     const diff = (j: string | null, f: string): { before: string | null; after: string | null } | null => {
       if (!j) return null;
@@ -289,6 +318,13 @@ export class ApiAccessDataService {
         return null;
       }
     };
+    const status = (to: string, at: Date, extra: Partial<FlowEntry> = {}): FlowEntry => ({
+      status: to,
+      kind: 'status',
+      label: FLOW_LABEL[to] ?? to,
+      at: iso(at),
+      ...extra,
+    });
     for (const r of rows) {
       if (r.action === 'order.contacted') {
         const to = /\(order moved to (\w+)\)/.exec(r.summary ?? '')?.[1];
@@ -298,22 +334,55 @@ export class ApiAccessDataService {
             Math.abs(o.occurredAt.getTime() - r.occurredAt.getTime()) < 5000 &&
             diff(o.diffJson, 'status')?.after === to,
         );
-        if (to && !dup) out.push({ status: to, kind: 'status', at: iso(r.occurredAt) });
+        if (to && !dup) out.push(status(to, r.occurredAt));
         continue;
       }
-      if (r.action === 'order.dispatch_changed') continue;
+      if (r.action === 'order.dispatch_changed') {
+        const stage = diff(r.diffJson, 'dispatchStage')?.after;
+        if (stage && DISPATCH_LABEL[stage])
+          out.push({ status: stage, kind: 'dispatch', label: DISPATCH_LABEL[stage], at: iso(r.occurredAt) });
+        continue;
+      }
       const st = diff(r.diffJson, 'status');
       if (!st?.after) continue;
-      const refunded = r.action === 'order.refunded';
-      const reset = r.action === 'order.reset';
-      out.push({
-        status: refunded ? 'refunded' : st.after,
-        kind: reset ? 'reset' : 'status',
-        at: iso(r.occurredAt),
-        ...(st.after === 'cancelled' ? { reason: diff(r.diffJson, 'cancelReason')?.after ?? null } : {}),
-      });
+      if (r.action === 'order.reset') {
+        out.push({
+          status: st.after,
+          kind: 'reset',
+          label: FLOW_LABEL.reset,
+          at: iso(r.occurredAt),
+          ...(st.before && FLOW_LABEL[st.before] ? { reason: `was ${FLOW_LABEL[st.before]}` } : {}),
+        });
+        continue;
+      }
+      const shown = r.action === 'order.refunded' ? 'refunded' : st.after;
+      out.push(
+        status(shown, r.occurredAt, shown === 'cancelled' ? { reason: diff(r.diffJson, 'cancelReason')?.after ?? null } : {}),
+      );
     }
-    void current;
+    // The stored carrier log belongs to the latest shipment: it expands the LAST
+    // "Delivery in Progress" entry only (a reset + re-dispatch must not repeat it).
+    if (carrier.length > 0) {
+      let k = -1;
+      out.forEach((e, i) => {
+        if (e.kind === 'status' && e.status === 'dip') k = i;
+      });
+      if (k >= 0)
+        out.splice(
+          k,
+          1,
+          ...carrier.map(
+            (c): FlowEntry => ({
+              status: c.status,
+              kind: 'carrier',
+              label: c.status,
+              at: c.at,
+              reason: c.reason,
+              proofUrl: c.proofUrl,
+            }),
+          ),
+        );
+    }
     return out;
   }
 
@@ -523,3 +592,40 @@ interface SkuRow {
 function variantsOf(key: string | null): Record<string, string> {
   return Object.fromEntries(parseVarietyKey(key ?? '').map((v) => [v.key, v.value]));
 }
+
+export interface CarrierEvent {
+  status: string;
+  at: string;
+  reason: string | null;
+  proofUrl: string | null;
+}
+export interface FlowEntry {
+  status: string;
+  kind: string;
+  /** Human label, exactly what the dashboard shows. */
+  label: string;
+  at: string | null;
+  reason?: string | null;
+  proofUrl?: string | null;
+}
+const FLOW_LABEL: Record<string, string> = {
+  created: 'Order Created',
+  pending: 'Pending',
+  processing: 'Processing',
+  no_answer: 'No Answer',
+  delayed: 'Delayed',
+  confirmed: 'Confirmed',
+  cancelled: 'Cancelled',
+  duplicated: 'Duplicated',
+  wfd: 'Waiting For Delivery',
+  dip: 'Delivery in Progress',
+  delivered: 'Delivered',
+  returned: 'Returned',
+  refunded: 'Refunded',
+  reset: 'Order reset',
+};
+const DISPATCH_LABEL: Record<string, string> = {
+  label_created: 'Delivery in Progress - Label Created',
+  preparing: 'Delivery in Progress - Packing the batch',
+  ready: 'Delivery in Progress - Ready to ship',
+};
