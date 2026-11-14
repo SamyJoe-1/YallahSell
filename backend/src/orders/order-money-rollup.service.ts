@@ -265,6 +265,8 @@ export interface RollupScope {
   /** Non-staff viewer: rows where this user is the merchant OR the agent. */
   viewerId?: bigint | null;
   merchantId?: bigint | null;
+  /** Merchant filter: any of these (empty/absent = no constraint). */
+  merchantIds?: bigint[] | null;
   /** In-house partition (Cold Orders): only these merchants… */
   merchantIn?: bigint[] | null;
   /** …or everyone but these (the normal queue). Empty = no constraint. */
@@ -632,6 +634,9 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
       where.push(Prisma.sql`merchant_id NOT IN (${Prisma.join(scope.merchantNotIn)})`);
     }
     if (scope.merchantId != null) where.push(Prisma.sql`merchant_id = ${scope.merchantId}`);
+    if (scope.merchantIds?.length) {
+      where.push(Prisma.sql`merchant_id IN (${Prisma.join(scope.merchantIds)})`);
+    }
     if (scope.unassigned) where.push(Prisma.sql`agent_id = 0`);
     else if (scope.agentId != null) where.push(Prisma.sql`agent_id = ${scope.agentId}`);
     if (scope.countryId != null) where.push(Prisma.sql`country_id = ${scope.countryId}`);

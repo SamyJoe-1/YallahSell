@@ -178,6 +178,12 @@ export interface FilterDef {
    */
   halfWidth?: boolean;
   /**
+   * `multiselect` / `asyncmultiselect` only — lay the field out exactly like a
+   * plain single-column field: no full-row span and no halfWidth pairing, so
+   * swapping a single picker for a multi one leaves the grid untouched.
+   */
+  inlineCell?: boolean;
+  /**
    * `tagselect` only — accept ANY typed or pasted text as a chip (split on
    * whitespace / commas), not just picks from `options`. For id lists where the
    * user may paste values the page has never heard of. No dropdown is shown

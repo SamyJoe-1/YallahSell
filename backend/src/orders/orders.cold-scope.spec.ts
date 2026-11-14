@@ -59,6 +59,15 @@ describe('Cold Orders partition (whereFor)', () => {
     expect(w.merchantId).toBe(5212n);
   });
 
+  it('several Marketers become one IN, unioned with merchantId and deduped', async () => {
+    const w = await svc.whereFor(staff('exclude'), {
+      merchantIds: ['9', '5212', 'x'],
+      merchantId: '9',
+    });
+    expect(w.AND).toContainEqual({ merchantId: { notIn: ids } });
+    expect(w.merchantId).toEqual({ in: [9n, 5212n] });
+  });
+
   it('search and product filters ride the same AND list', async () => {
     const w = await svc.whereFor(staff('exclude'), { search: 'ali', productIds: [7] });
     expect(w.AND).toHaveLength(3);

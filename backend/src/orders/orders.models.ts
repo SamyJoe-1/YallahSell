@@ -1045,6 +1045,17 @@ export class OrderListArgs extends AdminListArgs {
   @IsNumberString()
   merchantId?: string;
 
+  /**
+   * Match orders of ANY of these merchants. Unioned with `merchantId` (kept for
+   * existing callers). Bounded so it stays a short `IN (...)` on idx_orders_merchant.
+   */
+  @Field(() => [ID], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsNumberString({}, { each: true })
+  merchantIds?: string[];
+
   @Field(() => ID, {
     nullable: true,
     description:

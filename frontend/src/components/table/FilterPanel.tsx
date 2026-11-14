@@ -107,10 +107,15 @@ export function FilterPanel({
   // renders beside the date control, not as another row in the grid.
   const dateFieldFilter = filters.find((f) => f.key === "dateField");
   // A multi-pick spans the full grid row unless it opts into `halfWidth`.
+  // `inlineCell` opts out of both: the field is laid out like a plain one.
   const isHalfWidth = (f: FilterDef): boolean =>
-    (f.kind === "multiselect" || f.kind === "asyncmultiselect") && !!f.halfWidth;
+    (f.kind === "multiselect" || f.kind === "asyncmultiselect") &&
+    !f.inlineCell &&
+    !!f.halfWidth;
   const isFullRow = (f: FilterDef): boolean =>
-    (f.kind === "multiselect" || f.kind === "asyncmultiselect") && !f.halfWidth;
+    (f.kind === "multiselect" || f.kind === "asyncmultiselect") &&
+    !f.inlineCell &&
+    !f.halfWidth;
 
   // A halfWidth pair is pinned to column 1, so when an odd number of single
   // fields precede it the cell beside the last one would be left empty. Pull
@@ -284,9 +289,7 @@ export function FilterPanel({
               f.kind === "tagselect";
             const blockedBy =
               f.dependsOn && !draft[f.dependsOn] ? f.dependsOn : null;
-            const fullMulti =
-              (f.kind === "multiselect" || f.kind === "asyncmultiselect") &&
-              !f.halfWidth;
+            const fullMulti = isFullRow(f);
             // Pull the FIRST of a consecutive `halfWidth` run into column 1 so
             // its partner lands beside it — otherwise auto-flow puts it in
             // whichever column is free, splitting the pair across two rows when

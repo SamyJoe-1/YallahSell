@@ -3460,6 +3460,7 @@ type Mutation {
     dir: SortDir! = desc
     ids: [ID!]
     merchantId: ID
+    merchantIds: [ID!]
     page: Int! = 1
     payment: String
     perPage: Int! = 25
@@ -5640,6 +5641,7 @@ type Query {
     dir: SortDir! = desc
     ids: [ID!]
     merchantId: ID
+    merchantIds: [ID!]
     page: Int! = 1
     payment: String
     perPage: Int! = 25
@@ -5700,6 +5702,7 @@ type Query {
     dir: SortDir! = desc
     ids: [ID!]
     merchantId: ID
+    merchantIds: [ID!]
     page: Int! = 1
     payment: String
     perPage: Int! = 25
@@ -5738,6 +5741,7 @@ type Query {
     dir: SortDir! = desc
     ids: [ID!]
     merchantId: ID
+    merchantIds: [ID!]
     page: Int! = 1
     payment: String
     perPage: Int! = 25

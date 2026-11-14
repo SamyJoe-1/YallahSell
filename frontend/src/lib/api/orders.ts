@@ -509,12 +509,12 @@ const ORDER_ROW_FIELDS = `
  */
 const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
-  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
+  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const ORDER_FILTER_ARGS =
   "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
-  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
+  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
 
@@ -544,7 +544,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     cityId: q.get("cityId") || undefined,
     agentId: q.get("agentId") || undefined,
     unassigned: q.get("unassigned") === "1" ? true : undefined,
-    merchantId: q.get("merchantId") || undefined,
+    merchantIds: q.getAll("merchantIds").length ? q.getAll("merchantIds") : undefined,
     cancelReasonId: q.get("cancelReasonId")
       ? Number(q.get("cancelReasonId"))
       : undefined,
@@ -592,13 +592,13 @@ const COUNT_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], " +
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$type: OrderType, $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
-  "$merchantId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
+  "$merchantId: ID, $merchantIds: [ID!], $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const COUNT_ARGS =
   "status: $status, statuses: $statuses, " +
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "type: $type, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
-  "merchantId: $merchantId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
+  "merchantId: $merchantId, merchantIds: $merchantIds, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
 
 /**
@@ -687,7 +687,7 @@ function countVars(
     cityId: v.cityId,
     agentId: overrides?.agentId ?? v.agentId,
     unassigned: overrides?.unassigned ?? v.unassigned,
-    merchantId: v.merchantId,
+    merchantIds: v.merchantIds,
     cancelReasonId: v.cancelReasonId,
     productIds: v.productIds,
     skuIds: v.skuIds,

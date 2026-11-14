@@ -516,7 +516,7 @@ export default function OrdersPage() {
         type: (v.type as string) || undefined,
         countryId: num(v.countryId),
         cityId: (v.cityId as string) || undefined,
-        merchantId: (v.merchantId as string) || undefined,
+        merchantIds: arr(v.merchantIds).length ? arr(v.merchantIds) : undefined,
         agentId: (v.agentId as string) || undefined,
         cancelReasonId: num(v.cancelReasonId),
         productIds: arr(v.productIds).length ? arr(v.productIds).map(Number) : undefined,
@@ -1063,19 +1063,31 @@ export default function OrdersPage() {
   // once from the same endpoint (digits-only search matches by id). `labelTick`
   // rebuilds `filters` so the chip re-reads the map.
   const [labelTick, setLabelTick] = React.useState(0);
-  const merchantParam = params.get("merchantId");
+  // Joined to a string so the effect deps compare by value, not array identity.
+  const merchantParam = params.getAll("merchantIds").join(",");
   React.useEffect(() => {
     if (!merchantParam || !canAssign) return;
-    if (asyncLabels.current.has(`m:${merchantParam}`)) return;
+    const missing = merchantParam
+      .split(",")
+      .filter((id) => id && !asyncLabels.current.has(`m:${id}`));
+    if (!missing.length) return;
     let cancelled = false;
-    fetchOrderMarketers(merchantParam)
-      .then((rows) => {
-        const hit = rows.find((m) => m.id === merchantParam);
-        if (!hit || cancelled) return;
+    Promise.all(
+      missing.map((id) =>
+        fetchOrderMarketers(id)
+          .then((rows) => rows.find((m) => m.id === id))
+          .catch(() => undefined),
+      ),
+    ).then((hits) => {
+      if (cancelled) return;
+      let found = false;
+      for (const hit of hits) {
+        if (!hit) continue;
         asyncLabels.current.set(`m:${hit.id}`, hit.label);
-        setLabelTick((n) => n + 1);
-      })
-      .catch(() => undefined);
+        found = true;
+      }
+      if (found) setLabelTick((n) => n + 1);
+    });
     return () => {
       cancelled = true;
     };
@@ -1114,9 +1126,10 @@ export default function OrdersPage() {
       ...(canAssign
         ? [
             {
-              key: "merchantId",
+              key: "merchantIds",
               label: t("orders.filter.marketer"),
-              kind: "asyncselect" as const,
+              kind: "asyncmultiselect" as const,
+              inlineCell: true,
               loadOptions: loadMarketers,
               resolveLabel: resolve("m"),
               placeholder: t("orders.filter.marketer"),

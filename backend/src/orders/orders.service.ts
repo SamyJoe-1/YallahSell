@@ -261,6 +261,8 @@ export interface OrderListFilter {
   countryId?: number | null;
   cityId?: string | null;
   merchantId?: string | null;
+  /** Orders of ANY of these merchants; unioned with `merchantId`. Bounded upstream. */
+  merchantIds?: string[] | null;
   agentId?: string | null;
   /** "Unassigned" view — `agent_id IS NULL`. Wins over `agentId`. */
   unassigned?: boolean | null;
@@ -362,6 +364,14 @@ export class OrdersService {
    * Marketer filter also writes `merchantId` — a spread would let a picked
    * merchant silently override the partition and leak across it.
    */
+  /** `merchantId` ∪ `merchantIds`, numeric-only, deduped and sorted (stable cache key). */
+  private static merchantSet(f: OrderListFilter): bigint[] {
+    const raw = [...(f.merchantIds ?? []), ...(f.merchantId ? [f.merchantId] : [])];
+    return [...new Set(raw.filter((s) => /^\d+$/.test(s)))]
+      .map((s) => BigInt(s))
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
   private static coldClause(viewer: Viewer): Prisma.OrderWhereInput | null {
     const c = viewer.cold;
     if (!viewer.canViewAll || !c) return null;
@@ -374,6 +384,7 @@ export class OrdersService {
     f: OrderListFilter,
   ): Promise<Prisma.OrderWhereInput> {
     const picked = numericIds(f.ids ?? undefined);
+    const merchants = OrdersService.merchantSet(f);
     const cold = OrdersService.coldClause(viewer);
     const items = OrdersService.itemsClause(f.productIds, f.skuIds);
     // The search clause is an `OR` — the SAME key `scopeFor` uses for a
@@ -438,7 +449,11 @@ export class OrdersService {
       ...(f.type ? { type: f.type } : {}),
       ...(f.countryId ? { countryId: f.countryId } : {}),
       ...(f.cityId ? { clientCityId: BigInt(f.cityId) } : {}),
-      ...(f.merchantId ? { merchantId: BigInt(f.merchantId) } : {}),
+      ...(merchants.length === 1
+        ? { merchantId: merchants[0] }
+        : merchants.length
+          ? { merchantId: { in: merchants } }
+          : {}),
       // `unassigned` wins over a concrete `agentId`: the "Unassigned" view is
       // exactly `agent_id IS NULL`, and it rides the leading column of
       // idx_orders_agent.
@@ -835,7 +850,7 @@ export class OrdersService {
       f.type ?? '-',
       f.countryId ?? '-',
       f.cityId ?? '-',
-      f.merchantId ?? '-',
+      OrdersService.merchantSet(f).join(',') || '-',
       f.unassigned ? 'unassigned' : (f.agentId ?? '-'),
       f.cancelReasonId ?? '-',
       f.cancelReasonLike?.trim().toLowerCase() || '-',
@@ -1476,7 +1491,7 @@ export class OrdersService {
         viewer.canViewAll && viewer.cold?.mode === 'exclude'
           ? viewer.cold.ids
           : null,
-      merchantId: f.merchantId ? BigInt(f.merchantId) : null,
+      merchantIds: OrdersService.merchantSet(f),
       agentId: f.agentId ? BigInt(f.agentId) : null,
       unassigned: !!f.unassigned,
       countryId: f.countryId ?? null,
