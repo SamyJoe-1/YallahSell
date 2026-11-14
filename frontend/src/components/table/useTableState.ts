@@ -71,7 +71,11 @@ function parse(
     const raw = params.getAll(f.key);
     if (raw.length === 0) continue;
     values[f.key] =
-      f.kind === "multiselect" || f.kind === "tagselect" ? raw : raw[0];
+      f.kind === "multiselect" ||
+      f.kind === "asyncmultiselect" ||
+      f.kind === "tagselect"
+        ? raw
+        : raw[0];
   }
   const dirRaw = params.get("dir");
   return {
