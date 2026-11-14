@@ -41,10 +41,15 @@ export interface OrderListQuery {
   country?: string;
   city?: string;
   cancelReasonId?: number;
+  reason?: string;
+  extraSearch?: string;
   search?: string;
   dateFrom?: string;
   dateTo?: string;
+  dateType?: string;
 }
+
+const DATE_TYPES = ['created', 'updated', 'confirmed', 'assigned', 'delivered', 'cancelled'] as const;
 
 const iso = (v: unknown): string | null => {
   if (v == null) return null;
@@ -113,6 +118,13 @@ export class ApiAccessDataService {
     return { countryId, cityId, none: false };
   }
 
+  /** `key:value` → the extra_json search (split at the FIRST colon; the value may contain more). */
+  private splitExtra(raw?: string): { extraKey: string | null; extraValue: string | null } {
+    const i = (raw ?? '').indexOf(':');
+    if (i <= 0) return { extraKey: null, extraValue: null };
+    return { extraKey: raw!.slice(0, i).trim(), extraValue: raw!.slice(i + 1).trim().slice(0, 190) };
+  }
+
   async listOrders(merchantId: bigint, q: OrderListQuery) {
     const hasWindow = Boolean(q.dateFrom || q.dateTo);
     const place = await this.resolvePlace(q.country, q.city);
@@ -126,6 +138,8 @@ export class ApiAccessDataService {
       countryId: place.countryId,
       cityId: place.cityId,
       cancelReasonId: q.cancelReasonId ?? null,
+      cancelReasonLike: q.reason?.trim().slice(0, 190) || null,
+      ...this.splitExtra(q.extraSearch),
       productIds: null,
       callCount: null,
       payment: null,
@@ -135,8 +149,8 @@ export class ApiAccessDataService {
       perPage: PAGE_SIZE,
       sort: 'updatedAt',
       dir: SortDir.desc,
-      // Fixed: the window always filters on creation time.
-      dateField: 'created' as OrderListFilter['dateField'],
+      // Which timestamp the window filters on; creation time unless `dateType` says otherwise.
+      dateField: ((DATE_TYPES as readonly string[]).includes(q.dateType ?? '') ? q.dateType : 'created') as OrderListFilter['dateField'],
       datePreset: hasWindow ? DatePreset.custom : DatePreset.all,
       dateFrom: q.dateFrom ?? null,
       dateTo: q.dateTo ?? null,

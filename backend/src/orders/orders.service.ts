@@ -265,6 +265,11 @@ export interface OrderListFilter {
   /** "Unassigned" view — `agent_id IS NULL`. Wins over `agentId`. */
   unassigned?: boolean | null;
   cancelReasonId?: number | null;
+  /** Cancellation reason TEXT, substring match (public API `reason`). */
+  cancelReasonLike?: string | null;
+  /** Order `extra_json` key + the value looked for in it (public API `extraSearch`). */
+  extraKey?: string | null;
+  extraValue?: string | null;
   /** Orders whose lines include ANY of these products. Bounded upstream. */
   productIds?: number[] | null;
   /** Orders whose lines include ANY of these SKUs. Bounded upstream. */
@@ -396,6 +401,10 @@ export class OrdersService {
       ...(cold ? [cold] : []),
       ...((items.AND as Prisma.OrderWhereInput[] | undefined) ?? []),
       ...(Object.keys(search).length ? [search] : []),
+      ...(f.cancelReasonLike
+        ? [{ cancelReason: { is: { content: { contains: f.cancelReasonLike } } } }]
+        : []),
+      ...OrdersService.extraClause(f.extraKey, f.extraValue),
       // 080 payment state. In the AND list (not spread) so it NARROWS whatever
       // status view is open instead of overwriting its `status` clause.
       // `unpaid` is NOT the bare column value (that is every open order's
@@ -460,6 +469,21 @@ export class OrdersService {
    * effectively the ceiling anyway). `call_attempts` is unindexed — this filter
    * is expected to ride alongside a status/type/country predicate that is not.
    */
+  /**
+   * `extra_json[key]` contains / equals `value`. The key is whitelisted to a plain
+   * charset and double-quoted into the JSON path, so it can never break out of it.
+   * Always rides beside the viewer scope (merchant_id index), never alone.
+   */
+  private static extraClause(key?: string | null, value?: string | null): Prisma.OrderWhereInput[] {
+    if (!key || value == null || value === '' || !/^[A-Za-z0-9_ .\-]{1,64}$/.test(key)) return [];
+    const path = `$."${key}"`;
+    const arms: Prisma.OrderWhereInput[] = [{ extraJson: { path, string_contains: value } }];
+    if (value.trim() !== '' && Number.isFinite(Number(value))) {
+      arms.push({ extraJson: { path, equals: Number(value) } });
+    }
+    return [{ OR: arms }];
+  }
+
   private static callCountClause(v?: string | null): Prisma.OrderWhereInput {
     if (!v) return {};
     if (v === '9plus') return { callAttempts: { gte: 9 } };
@@ -814,6 +838,8 @@ export class OrdersService {
       f.merchantId ?? '-',
       f.unassigned ? 'unassigned' : (f.agentId ?? '-'),
       f.cancelReasonId ?? '-',
+      f.cancelReasonLike?.trim().toLowerCase() || '-',
+      f.extraKey ? `${f.extraKey}=${f.extraValue ?? ''}` : '-',
       f.productIds?.length
         ? [...f.productIds].sort((a, b) => a - b).join(',')
         : '-',
