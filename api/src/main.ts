@@ -36,6 +36,15 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
+  // The docs must always reflect the running build: never cached by Cloudflare, a
+  // proxy or the browser (`no-store` is honoured by all three, static assets included).
+  app.use((req: { path: string }, res: { setHeader(k: string, v: string): void }, next: () => void) => {
+    if (req.path === '/docs' || req.path.startsWith('/docs/') || req.path === '/docs-json') {
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+    }
+    next();
+  });
+
   const doc = new DocumentBuilder()
     .setTitle('YallahSell Merchant API')
     .setDescription(
