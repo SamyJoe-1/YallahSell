@@ -148,9 +148,13 @@ export class OrdersResolver {
     cold?: boolean | null,
   ): Promise<Viewer> {
     const base = await this.viewer(me);
-    if (!base.canViewAll) return base;
+    // An agent (no `viewAll`) keeps the plain "mine" scope on the normal queue,
+    // but on Cold Orders it is narrowed to the in-house accounts' orders that
+    // are assigned to them, never anyone else's.
+    if (!base.canViewAll && !cold) return base;
     const ids = await this.inHouse.ids();
     if (ids.includes(me.id)) return base;
+    if (!base.canViewAll) return { ...base, cold: { mode: 'only', ids } };
     return { ...base, cold: { mode: cold ? 'only' : 'exclude', ids } };
   }
 

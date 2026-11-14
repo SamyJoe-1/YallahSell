@@ -38,8 +38,8 @@ import {
 import { fetchDialCodes, fetchCities, placeLabel, type DialCode } from "@/lib/api/geo";
 import { cn } from "@/lib/cn";
 import { useOrdersScope } from "@/lib/orders-scope";
-import { ErrorState } from "@/components/feedback/ErrorState";
 import { notify } from "@/lib/notify";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import type { TableState } from "@/components/table/types";
 import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
 import { OrderStatusBadge } from "./OrderStatusBadge";
@@ -1477,10 +1477,8 @@ export default function OrdersPage() {
     };
   };
 
-  // Cold Orders are the company's own accounts' orders: admin dashboard only.
-  // The API ignores `cold` for anyone without `orders.viewAll`; this keeps the
-  // route from rendering a normal queue under a Cold Orders title.
-  if (cold && user && !canAssign) {
+  // Cold Orders: same permission as Orders. Has it → in. Doesn't → 403.
+  if (cold && user && !(user.permissions ?? []).includes("orders.view")) {
     return <ErrorState code={403} showBack homeHref="/orders" />;
   }
 

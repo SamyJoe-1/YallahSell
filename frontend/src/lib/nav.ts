@@ -259,11 +259,11 @@ export const NAV_SECTIONS: NavSection[] = [
         key: "cold-orders",
         labelKey: "nav.coldOrders",
         icon: "leads",
-        permission: "orders.viewAll",
+        permission: "orders.view",
         children: [
           { key: "cold-all", labelKey: "nav.ordersAll", href: "/orders/cold" },
           { key: "cold-mine", labelKey: "nav.ordersMine", href: "/orders/cold?view=mine", permission: "orders.status.advance" },
-          { key: "cold-unassigned", labelKey: "nav.ordersUnassigned", href: "/orders/cold?view=unassigned" },
+          { key: "cold-unassigned", labelKey: "nav.ordersUnassigned", href: "/orders/cold?view=unassigned", permission: "orders.viewAll" },
           { key: "cold-pending", labelKey: "nav.ordersPending", href: "/orders/cold?view=pending", permission: "orders.status.advance" },
           { key: "cold-delayed", labelKey: "nav.ordersDelayed", href: "/orders/cold?view=delayed", permission: "orders.status.advance" },
           { key: "cold-shipping", labelKey: "nav.ordersShipping", href: "/orders/cold?view=shipping", permission: "orders.status.advance" },
@@ -689,7 +689,9 @@ export function visibleSections(
       // tree for breadcrumbs / active-route detection but never render a row.
       .filter((e) => !(isGroup(e) && e.hidden))
       .filter((e) => has(e.permission))
-      .filter((e) => e.key !== "agents" || ["agent", "super-agent", "supervisor"].includes(roleKey ?? ""))
+      // Direct Agents row only when the user can NOT open the Users toggler (which already lists
+      // Agents inside): `users.view` ⇒ inside the toggler only; no `users.view` ⇒ outside only.
+      .filter((e) => e.key !== "agents" || !permissions.includes("users.view"))
       .map((e) => (isGroup(e) ? { ...e, children: e.children.filter((c) => has(c.permission)) } : e))
       .filter((e) => !isGroup(e) || e.children.length > 0),
   })).filter((s) => s.entries.length > 0);

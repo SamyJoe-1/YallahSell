@@ -374,7 +374,10 @@ export class OrdersService {
 
   private static coldClause(viewer: Viewer): Prisma.OrderWhereInput | null {
     const c = viewer.cold;
-    if (!viewer.canViewAll || !c) return null;
+    if (!c) return null;
+    // A non-`viewAll` agent is only ever handed `only` (Cold Orders); the
+    // `scopeFor` "mine" predicate still ANDs with it. Never `exclude`.
+    if (!viewer.canViewAll && c.mode !== 'only') return null;
     if (c.mode === 'only') return { merchantId: { in: c.ids } };
     return c.ids.length ? { merchantId: { notIn: c.ids } } : null;
   }
@@ -833,12 +836,16 @@ export class OrdersService {
     // The in-house partition is part of the scope: the same filters mean a
     // different result set on /orders and on /orders/cold. The ids ride in the
     // key so editing the list needs no namespace bump — a new set is new keys.
-    const c = viewer.canViewAll ? viewer.cold : null;
+    const c = viewer.cold ?? null;
     const scope = viewer.canViewAll
       ? c && (c.mode === 'only' || c.ids.length)
         ? `all:${c.mode === 'only' ? 'c' : 'x'}${c.ids.join('.')}`
         : 'all'
-      : `u${viewer.id}`;
+      : // An agent on Cold Orders must not share a cache key with the same
+        // agent on the normal queue.
+        c?.mode === 'only'
+        ? `u${viewer.id}:c${c.ids.join('.')}`
+        : `u${viewer.id}`;
     return [
       scope,
       // One slot for "which statuses": the sorted group, else the single
@@ -1484,7 +1491,7 @@ export class OrdersService {
       // The in-house partition, same predicate as `coldClause` — the rollup is
       // keyed on merchant, so it stays on the fast path.
       merchantIn:
-        viewer.canViewAll && viewer.cold?.mode === 'only'
+        viewer.cold?.mode === 'only'
           ? viewer.cold.ids
           : null,
       merchantNotIn:
