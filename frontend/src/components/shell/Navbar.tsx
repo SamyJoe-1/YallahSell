@@ -223,6 +223,7 @@ export function Navbar({
       <button
         type="button"
         onClick={onOpenDrawer}
+        data-tour="menu"
         aria-label={t("shell.openMenu")}
         className={cn(squareBtn, "lg:hidden")}
       >
@@ -283,13 +284,13 @@ export function Navbar({
       <div className="flex-1" />
 
       {/* Search — self-hides when squeezed below 100px (container query) */}
-      <div className="cs-search-slot hidden sm:block">
+      <div data-tour="search" className="cs-search-slot hidden sm:block">
         <SearchBox />
       </div>
 
       {/* Mobile (<sm): the search box has no room, so it becomes a circle icon
           that opens the same SearchBox (same quickSearch backend) in a popup. */}
-      <MobileSearch label={t("shell.search")} className={squareBtn} />
+      <span data-tour="search-mobile" className="contents"><MobileSearch label={t("shell.search")} className={squareBtn} /></span>
 
       {/* Language switcher */}
       <GlassDropdown
@@ -329,6 +330,7 @@ export function Navbar({
       <button
         type="button"
         onClick={onOpenNotifications}
+        data-tour="bell"
         aria-label={t("shell.notifications")}
         className={cn(squareBtn, "relative")}
       >
@@ -357,6 +359,7 @@ export function Navbar({
           <button
             type="button"
             onClick={toggle}
+            data-tour="profile"
             aria-label={t("shell.profile")}
             className={cn(
               "flex h-10 shrink-0 items-center gap-2 rounded-full p-1 transition-all",

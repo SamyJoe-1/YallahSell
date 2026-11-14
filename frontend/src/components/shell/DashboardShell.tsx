@@ -15,6 +15,18 @@ import { DashboardSkeleton } from "./DashboardSkeleton";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { GraphQLError } from "@/lib/graphql";
 import { Icon } from "./icons";
+import dynamic from "next/dynamic";
+import { shouldShowWelcome } from "@/components/onboarding/welcomeGate";
+
+// Lazy: the scene + CSS ship only to the merchant who actually gets it.
+const WelcomeModal = dynamic(
+  () => import("@/components/onboarding/WelcomeModal").then((m) => m.WelcomeModal),
+  { ssr: false },
+);
+const GuidedTour = dynamic(
+  () => import("@/components/onboarding/GuidedTour").then((m) => m.GuidedTour),
+  { ssr: false },
+);
 
 /* ── Session context: one me() call for the whole dashboard ─────────── */
 const DashboardUserContext = React.createContext<AuthUser | null>(null);
@@ -92,6 +104,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
   const [notifOpen, setNotifOpen] = React.useState(false);
+  // First-run welcome: decided once per mount from the me() result already in
+  // memory + localStorage. No request. See onboarding/welcomeGate.ts.
+  const [welcomeOpen, setWelcomeOpen] = React.useState(false);
+  const [tourOpen, setTourOpen] = React.useState(false);
   const notifications = useNotifications();
   const badges = useSidebarBadges();
 
@@ -148,6 +164,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           done = true;
           setUser(u);
           setReady(true);
+          if (shouldShowWelcome(u)) setWelcomeOpen(true);
         })
         .catch((e: unknown) => {
           if (done) return;
@@ -302,6 +319,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           onClose={() => setNotifOpen(false)}
           notifications={notifications}
         />
+        {welcomeOpen && user && (
+          <WelcomeModal
+            user={user}
+            onDone={() => setWelcomeOpen(false)}
+            onStartTour={() => setTourOpen(true)}
+          />
+        )}
+        {tourOpen && <GuidedTour onDone={() => setTourOpen(false)} />}
       </div>
     </DashboardUserContext.Provider>
     </DashboardUserRefreshContext.Provider>

@@ -429,6 +429,7 @@ function GroupEntry({
   if (collapsed) {
     return (
       <Link
+        data-tour={entry.key}
         href={entry.children[0].href}
         onClick={onNavigate}
         title={t(entry.labelKey)}
@@ -451,7 +452,7 @@ function GroupEntry({
   }
 
   return (
-    <div>
+    <div data-tour={entry.key}>
       {/* Header row: the chevron <button> must be a SIBLING of the <Link>,
           never nested inside it — a button inside an <a> is invalid HTML,
           and browsers repair that markup by splitting the anchor, which
@@ -578,6 +579,7 @@ function Entry({
   const active = exact ? pathname === entry.href : pathMatches(pathname, entry.href);
   return (
     <Link
+      data-tour={entry.key}
       href={entry.href}
       onClick={onNavigate}
       {...(entry.external ? { target: "_blank", rel: "noopener" } : {})}

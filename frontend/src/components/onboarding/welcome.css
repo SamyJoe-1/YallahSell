@@ -1,0 +1,251 @@
+/*
+ * First-run welcome scene. Loaded ONLY with the lazily-imported WelcomeModal
+ * chunk, so nobody but a first-time merchant ever downloads it.
+ * Everything is transform/opacity (compositor-only — no layout thrash).
+ */
+
+.wlc-backdrop {
+  animation: wlc-fade 400ms ease-out both;
+}
+.wlc-card {
+  animation: wlc-card-in 700ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+
+/* ── Scene stage ─────────────────────────────────────────────── */
+.wlc-stage {
+  background:
+    radial-gradient(120% 90% at 50% 100%, #3b70f6 0%, #1d3fb8 45%, #0d1b4a 100%);
+}
+.wlc-rays {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0.09) 0deg 9deg,
+    transparent 9deg 22.5deg
+  );
+  animation: wlc-spin 50s linear infinite;
+  mask-image: radial-gradient(circle, #000 15%, transparent 68%);
+  -webkit-mask-image: radial-gradient(circle, #000 15%, transparent 68%);
+}
+.wlc-glow {
+  background: radial-gradient(circle, rgba(255, 206, 107, 0.55) 0%, rgba(255, 182, 66, 0) 65%);
+  animation: wlc-pulse 3.2s ease-in-out infinite;
+}
+
+.wlc-scene * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Parcel: drops in, squashes, then the lid bursts open */
+.wlc-box {
+  animation: wlc-box-drop 900ms cubic-bezier(0.3, 1.5, 0.5, 1) 150ms both;
+}
+.wlc-lid {
+  transform-origin: 0% 100%;
+  animation: wlc-lid-pop 900ms cubic-bezier(0.2, 1.6, 0.4, 1) 900ms both;
+}
+.wlc-beam {
+  animation: wlc-beam 2.4s ease-in-out 1.1s infinite both;
+}
+
+/* Rocket launches out of the box, then hovers */
+.wlc-rocket-launch {
+  animation: wlc-launch 1100ms cubic-bezier(0.2, 0.9, 0.3, 1.15) 1.05s both;
+}
+.wlc-rocket-hover {
+  animation: wlc-bob 2.6s ease-in-out 2.2s infinite;
+}
+.wlc-flame {
+  transform-origin: 50% 0%;
+  animation: wlc-flicker 120ms ease-in-out infinite alternate;
+}
+.wlc-flame-inner {
+  transform-origin: 50% 0%;
+  animation: wlc-flicker 90ms ease-in-out 40ms infinite alternate-reverse;
+}
+.wlc-puff {
+  opacity: 0;
+  animation: wlc-puff 1.6s ease-out infinite;
+}
+
+/* Satellites around the hero */
+.wlc-float {
+  animation: wlc-float 3.4s ease-in-out infinite;
+}
+.wlc-coin {
+  animation: wlc-coin-flip 1.8s linear infinite;
+}
+.wlc-pop-in {
+  animation: wlc-pop 600ms cubic-bezier(0.3, 1.8, 0.5, 1) both;
+}
+
+/* Delivery truck crossing the horizon */
+.wlc-truck {
+  transform-box: view-box;
+  animation: wlc-drive 9s linear 1.6s infinite both;
+}
+.wlc-truck-body {
+  animation: wlc-rumble 260ms ease-in-out infinite alternate;
+}
+.wlc-wheel {
+  animation: wlc-spin 600ms linear infinite;
+}
+
+/* Balloons rise and sway */
+.wlc-balloon {
+  transform-origin: 50% 100%;
+  animation:
+    wlc-rise 1.6s cubic-bezier(0.2, 0.9, 0.3, 1) both,
+    wlc-sway 4.2s ease-in-out 1.6s infinite;
+}
+
+/* Party poppers + streamers */
+.wlc-popper {
+  transform-origin: 50% 100%;
+  animation: wlc-popper-kick 500ms cubic-bezier(0.3, 1.8, 0.5, 1) 1s both;
+}
+.wlc-streamer {
+  stroke-dasharray: 140;
+  stroke-dashoffset: 140;
+  animation: wlc-streamer 1.1s cubic-bezier(0.2, 0.8, 0.3, 1) 1.05s forwards;
+}
+
+/* Sparkles */
+.wlc-sparkle {
+  animation: wlc-twinkle 2.2s ease-in-out infinite;
+}
+
+/* Text + actions stagger in after the scene */
+.wlc-rise {
+  animation: wlc-text-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.wlc-tile {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+.wlc-tile:hover {
+  transform: translateY(-3px);
+}
+.wlc-tile:hover .wlc-tile-icon {
+  transform: rotate(-8deg) scale(1.1);
+}
+.wlc-tile-icon {
+  transition: transform 260ms cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.wlc-shine {
+  position: relative;
+  overflow: hidden;
+}
+.wlc-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: wlc-shine 3.2s ease-in-out 2.4s infinite;
+}
+
+/* ── Keyframes ───────────────────────────────────────────────── */
+@keyframes wlc-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wlc-card-in {
+  from { opacity: 0; transform: translateY(40px) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes wlc-spin { to { transform: rotate(360deg); } }
+@keyframes wlc-pulse {
+  0%, 100% { transform: scale(0.92); opacity: 0.8; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+@keyframes wlc-box-drop {
+  0% { transform: translateY(-180px) scale(0.6); opacity: 0; }
+  60% { transform: translateY(0) scale(1.12, 0.86); opacity: 1; }
+  80% { transform: scale(0.95, 1.06); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes wlc-lid-pop {
+  0% { transform: none; }
+  100% { transform: translate(-40px, -22px) rotate(-26deg); }
+}
+@keyframes wlc-beam {
+  0%, 100% { opacity: 0.35; transform: scaleX(0.85); }
+  50% { opacity: 0.8; transform: scaleX(1.1); }
+}
+@keyframes wlc-launch {
+  0% { transform: translateY(70px) scale(0.4); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes wlc-bob {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-9px) rotate(2deg); }
+}
+@keyframes wlc-flicker {
+  from { transform: scaleY(0.75) scaleX(0.9); opacity: 0.85; }
+  to { transform: scaleY(1.2) scaleX(1.05); opacity: 1; }
+}
+@keyframes wlc-puff {
+  0% { transform: translateY(0) scale(0.3); opacity: 0.7; }
+  100% { transform: translateY(30px) scale(1.6); opacity: 0; }
+}
+@keyframes wlc-float {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-10px) rotate(4deg); }
+}
+@keyframes wlc-coin-flip {
+  0% { transform: scaleX(1); }
+  25% { transform: scaleX(0.1); }
+  50% { transform: scaleX(-1); }
+  75% { transform: scaleX(0.1); }
+  100% { transform: scaleX(1); }
+}
+@keyframes wlc-pop {
+  from { transform: scale(0); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes wlc-drive {
+  from { transform: translateX(-140px); }
+  to { transform: translateX(620px); }
+}
+@keyframes wlc-rumble {
+  from { transform: translateY(0); }
+  to { transform: translateY(-1.2px); }
+}
+@keyframes wlc-rise {
+  from { transform: translateY(160px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes wlc-sway {
+  0%, 100% { transform: rotate(-5deg) translateY(0); }
+  50% { transform: rotate(5deg) translateY(-8px); }
+}
+@keyframes wlc-popper-kick {
+  0% { transform: scale(0) rotate(0); }
+  60% { transform: scale(1.25) rotate(-8deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes wlc-streamer { to { stroke-dashoffset: 0; } }
+@keyframes wlc-twinkle {
+  0%, 100% { transform: scale(0.2) rotate(0deg); opacity: 0; }
+  50% { transform: scale(1) rotate(90deg); opacity: 1; }
+}
+@keyframes wlc-text-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes wlc-shine {
+  0%, 60% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wlc-backdrop *,
+  .wlc-backdrop *::after,
+  .wlc-backdrop {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+  }
+  .wlc-streamer { stroke-dashoffset: 0; }
+}
