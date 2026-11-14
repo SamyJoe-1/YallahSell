@@ -3,8 +3,11 @@
 import * as React from "react";
 import { MappingEditor } from "@/components/integrations/MappingEditor";
 import { buildCurl, type MappingValue } from "@/components/integrations/sampleRequest";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { Pill } from "@/components/table/cells";
 import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { Spinner } from "@/components/ui/Modal";
 import { card, input, label } from "@/components/custom-platform/shared";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
@@ -20,7 +23,7 @@ import {
   type IntegrationRow,
 } from "@/lib/api/integrations";
 import { sendTestOrder, type TestOrderResult } from "@/lib/api/apiManager";
-import { TestButton } from "./TestButton";
+import { useCooldown } from "./TestButton";
 
 const sh = (s: string): string => s.replace(/'/g, "'\\''");
 
@@ -60,14 +63,93 @@ const formFrom = (m: MappingValue, sku: string | null): Form => {
 
 const NUMERIC = new Set(["COD Amount", "Weight", "Pieces", "Price"]);
 
+const ClipboardIcon = (
+  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <rect x="6" y="4" width="8" height="3" rx="1" stroke="currentColor" strokeWidth="1.5" />
+    <path
+      d="M6 5.5H5a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 5 17.5h10a1.5 1.5 0 0 0 1.5-1.5V7A1.5 1.5 0 0 0 15 5.5h-1"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** Same look as the integration wizard's credential fields, but WRITABLE, with Regenerate inside. */
+function CredField({
+  title,
+  value,
+  onChange,
+  placeholder,
+  busy,
+  onRegenerate,
+  regenLabel,
+}: {
+  title: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  busy: boolean;
+  onRegenerate: () => void;
+  regenLabel: string;
+}) {
+  const copy = async (): Promise<void> => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      notify.success("Copied");
+    } catch {
+      notify.error("Could not copy — select the text and copy it manually.");
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">{title}</span>
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={title}
+        autoComplete="off"
+        dir="ltr"
+        className="pr-[10.5rem]"
+        rightSlot={
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onRegenerate}
+              disabled={busy}
+              className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-semibold text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {busy && <Spinner />}
+              {regenLabel}
+            </button>
+            <button
+              type="button"
+              title="Copy"
+              aria-label="Copy"
+              onClick={() => void copy()}
+              disabled={!value}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--border)] text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {ClipboardIcon}
+            </button>
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
 /**
- * Insert Order. Picks one of the merchant's CUSTOM integrations, shows its full cURL
- * (token + signing secret typed in by the user — we never store or return them again), a
- * live form wired to the cURL variables, and sends a real test order through the real door.
- * The payload mapping (extra fields included) is editable here, same as the integration's edit page.
- * `staff` additionally gets enable/disable; everything else is identical for merchant and admin.
+ * Insert Order. Row of the merchant's CUSTOM integrations (+ Add Integration), then two columns:
+ * left = info (name/URL editable), credentials, test-order form, live cURL, Send test order;
+ * right = payload schema editor. Same for merchant and staff; `staff` only adds enable/disable.
+ * The token / signing secret are typed in (never stored readable); Regenerate fills them.
  */
 export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | null; staff: boolean }) {
+  const router = useAppRouter();
+  const cool = useCooldown(!staff);
   const [rows, setRows] = React.useState<IntegrationRow[] | null>(null);
   const [sel, setSel] = React.useState<string | null>(null);
   const [detail, setDetail] = React.useState<IntegrationDetail | null>(null);
@@ -79,8 +161,10 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
   const [err, setErr] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [tick, setTick] = React.useState(0);
+  const [editing, setEditing] = React.useState(false);
+  const [eName, setEName] = React.useState("");
+  const [eUrl, setEUrl] = React.useState("");
 
-  // The merchant's custom integrations (server-scoped to the caller; staff filter by merchant).
   React.useEffect(() => {
     let live = true;
     const q = new URLSearchParams({ type: "custom", perPage: "50" });
@@ -114,13 +198,14 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
     };
   }, [sel, tick]);
 
-  // Switching integration clears the typed credentials and the last result (a token belongs to ONE integration).
+  // Switching integration clears typed credentials and the last result (a token belongs to ONE integration).
   const select = (id: string): void => {
     if (id === sel) return;
     setDetail(null);
     setToken("");
     setSecret("");
     setResult(null);
+    setEditing(false);
     setSel(id);
   };
 
@@ -128,7 +213,6 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
   const signed = Boolean(row?.target.hasSigningSecret) || secret.trim() !== "";
   const endpoint = row?.webhookPath ?? null;
 
-  // Re-seed the form when the payload mapping (names / extra fields) is edited.
   const onMapping = React.useCallback(
     (m: MappingValue) => {
       setMapping(m);
@@ -158,7 +242,6 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
   const curl = React.useMemo(() => {
     if (!mapping) return "";
     let c = buildCurl(mapping, { endpoint, signed, sampleSku: null });
-    // Replace the generated sample BODY with the live form body, and fill typed secrets.
     c = c.replace(/^BODY='[\s\S]*?'\n(?=TS=|curl)/m, `BODY='${sh(JSON.stringify(body))}'\n`);
     if (token.trim()) c = c.replace("TOKEN='YOUR_TOKEN'", `TOKEN='${sh(token.trim())}'`);
     if (secret.trim()) c = c.replace("SECRET='YOUR_SIGNING_SECRET'", `SECRET='${sh(secret.trim())}'`);
@@ -179,9 +262,8 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
     setBusy("token");
     try {
       const r = await rotateIntegrationSecret(sel);
-      const t = new URL(r.webhookUrl).searchParams.get("t") ?? "";
-      setToken(t);
-      notify.success("New token generated and filled in below. It is shown only now — store it.");
+      setToken(new URL(r.webhookUrl).searchParams.get("t") ?? "");
+      notify.success("New token generated and filled in. It is shown only now — store it.");
       setTick((n) => n + 1);
     } catch (e) {
       notify.error(friendlyMessage(e).message);
@@ -195,7 +277,8 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
     setBusy("secret");
     try {
       setSecret((await rotateIntegrationSigningSecret(sel)).signingSecret);
-      notify.success("New signing secret generated and filled in below. It is shown only now — store it.");
+      notify.success("New signing secret generated and filled in. It is shown only now — store it.");
+      setTick((n) => n + 1);
     } catch (e) {
       notify.error(friendlyMessage(e).message);
     } finally {
@@ -203,9 +286,10 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
     }
   };
 
-  const saveMapping = async (): Promise<void> => {
+  /** Saves the integration with the current mapping and (optionally) a new store name / URL. */
+  const persist = async (what: "payload" | "info"): Promise<void> => {
     if (!row || !mapping) return;
-    setBusy("save");
+    setBusy(what);
     try {
       await saveIntegration({
         id: row.id,
@@ -215,8 +299,8 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
         countryId: row.countryId,
         feeProfileId: row.feeProfileId,
         userId: staff ? row.userId : undefined,
-        storeName: row.target.storeName ?? undefined,
-        storefrontUrl: row.target.storefrontUrl ?? undefined,
+        storeName: (what === "info" ? eName.trim() : row.target.storeName) || undefined,
+        storefrontUrl: (what === "info" ? eUrl.trim() : row.target.storefrontUrl) || undefined,
         mapping: {
           fields: mapping.fields.map((l) => ({ key: l.key, parameter: l.parameter })),
           products: mapping.products.map((l) => ({ key: l.key, parameter: l.parameter })),
@@ -224,7 +308,8 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
         },
         skuIds: detail?.products.map((p) => p.skuId),
       });
-      notify.success("Payload saved");
+      notify.success(what === "info" ? "Integration saved" : "Payload saved");
+      if (what === "info") setEditing(false);
       setTick((n) => n + 1);
     } catch (e) {
       notify.error(friendlyMessage(e).message);
@@ -250,13 +335,16 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
   const send = async (): Promise<void> => {
     if (!sel) return;
     if (!token.trim()) {
-      notify.error("Paste the token first (or generate a new one).");
+      notify.error("Paste the token first (or regenerate it).");
       return;
     }
     if (row?.target.hasSigningSecret && !secret.trim()) {
-      notify.error("This integration requires signing — paste the signing secret (or generate a new one).");
+      notify.error("This integration requires signing — paste the signing secret (or regenerate it).");
       return;
     }
+    setBusy("send");
+    setResult(null);
+    cool.start();
     try {
       const r = await sendTestOrder({
         integrationId: sel,
@@ -265,187 +353,210 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
         bodyJson: JSON.stringify(body),
       });
       setResult(r);
-      if (r.ok) notify.success("Test order accepted. It is processed like any other order — look for the TEST- reference.");
+      if (r.ok) notify.success("Test order accepted.");
       else notify.error(`Test order failed: ${r.error ?? "unknown error"}`);
     } catch (e) {
       notify.error(friendlyMessage(e).message);
+    } finally {
+      setBusy(null);
     }
   };
 
   if (err) return <p className="text-sm text-danger">{err}</p>;
   if (!rows) return <p className="text-sm text-[var(--text-body)]">Loading…</p>;
-  if (rows.length === 0)
-    return (
-      <div className={card}>
-        <p className="text-sm text-[var(--text-body)]">
-          No Custom integration yet. Create one under Stores → Integrations (type: Custom), then come back here.
-        </p>
-      </div>
-    );
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Custom integrations">
-        {rows.map((r) => (
-          <button
-            key={r.id}
-            type="button"
-            role="tab"
-            aria-selected={sel === r.id}
-            onClick={() => select(r.id)}
-            className={`rounded-full border px-3 py-1 text-sm ${
-              sel === r.id ? "border-primary-500 bg-primary-500/10 font-medium" : "border-[var(--border)] text-[var(--text-body)]"
-            }`}
-          >
-            {r.target.storeName || r.label || `#${r.id}`}
-          </button>
-        ))}
+      {/* Full row: every Custom integration + Add Integration at the end */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap gap-2" role="tablist" aria-label="Custom integrations">
+          {rows.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              role="tab"
+              aria-selected={sel === r.id}
+              onClick={() => select(r.id)}
+              className={`rounded-full border px-3 py-1 text-sm ${
+                sel === r.id ? "border-primary-500 bg-primary-500/10 font-medium" : "border-[var(--border)] text-[var(--text-body)]"
+              }`}
+            >
+              {r.target.storeName || r.label || `#${r.id}`}
+            </button>
+          ))}
+          {rows.length === 0 && <span className="py-1 text-sm text-[var(--text-body)]">No Custom integration yet.</span>}
+        </div>
+        <Button size="sm" onClick={() => router.push("/integrations/create?type=custom")}>
+          Add Integration
+        </Button>
       </div>
 
-      {!row || !mapping ? (
-        <p className="text-sm text-[var(--text-body)]">Loading…</p>
-      ) : (
-        <>
-          <div className={`${card} space-y-3`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold">{row.target.storeName || row.label || `Integration #${row.id}`}</h2>
-              {row.blockedAt ? <Pill tone="danger">disabled</Pill> : <Pill tone="success">{row.state}</Pill>}
-              {staff && (
-                <Button
-                  size="sm"
-                  variant={row.blockedAt ? "success" : "danger"}
-                  className="ms-auto"
-                  loading={busy === "block"}
-                  onClick={() => void toggleBlock()}
-                >
-                  {row.blockedAt ? "Enable integration" : "Disable integration"}
-                </Button>
-              )}
-            </div>
-            <dl className="grid gap-3 sm:grid-cols-4 text-sm">
-              <div>
-                <dt className="text-xs text-[var(--text-muted)]">Store URL</dt>
-                <dd className="truncate" dir="ltr">{row.target.storefrontUrl || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[var(--text-muted)]">Country / market</dt>
-                <dd>{row.countryName} · {row.market}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[var(--text-muted)]">Orders received</dt>
-                <dd>{row.ordersReceived}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[var(--text-muted)]">Signing</dt>
-                <dd>{row.target.hasSigningSecret ? "required" : "off"}</dd>
-              </div>
-            </dl>
-            {row.blockedAt && (
-              <p className="text-xs text-danger">This integration is disabled by an administrator; the door rejects requests.</p>
-            )}
-          </div>
+      {rows.length > 0 && (!row || !mapping) && <p className="text-sm text-[var(--text-body)]">Loading…</p>}
 
-          <div className={`${card} space-y-3`}>
-            <h2 className="font-semibold">Credentials</h2>
-            <p className="text-xs text-[var(--text-body)]">
-              The token and signing secret are never stored in readable form, so type or paste them here. Forgot them?
-              Generate new ones — the old ones stop working at once.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className={label} htmlFor="io-token">Token (the ?t= value)</label>
-                <div className="flex gap-2">
-                  <input id="io-token" className={input} dir="ltr" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
-                  <Button size="sm" variant="outline" loading={busy === "token"} onClick={() => void regenToken()}>
-                    Regenerate
+      {row && mapping && (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {/* ───────── LEFT ───────── */}
+          <div className="min-w-0 space-y-4">
+            <div className={`${card} space-y-3`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="min-w-0 flex-1 truncate font-semibold">{row.target.storeName || row.label || `Integration #${row.id}`}</h2>
+                {row.blockedAt ? <Pill tone="danger">disabled</Pill> : <Pill tone="success">{row.state}</Pill>}
+                {staff && (
+                  <Button size="sm" variant={row.blockedAt ? "success" : "danger"} loading={busy === "block"} onClick={() => void toggleBlock()}>
+                    {row.blockedAt ? "Enable" : "Disable"}
                   </Button>
-                </div>
-              </div>
-              <div>
-                <label className={label} htmlFor="io-secret">
-                  Signing secret {row.target.hasSigningSecret ? "(required)" : "(optional)"}
-                </label>
-                <div className="flex gap-2">
-                  <input id="io-secret" className={input} type="password" dir="ltr" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
-                  <Button size="sm" variant="outline" loading={busy === "secret"} onClick={() => void regenSecret()}>
-                    {row.target.hasSigningSecret ? "Regenerate" : "Generate"}
+                )}
+                {!editing && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEName(row.target.storeName ?? "");
+                      setEUrl(row.target.storefrontUrl ?? "");
+                      setEditing(true);
+                    }}
+                  >
+                    Edit
                   </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className={`${card} space-y-3`}>
-            <h2 className="font-semibold">Test order</h2>
-            <p className="text-xs text-[var(--text-body)]">
-              Fill the values, then send. This creates a REAL order in your account through the real door — keep the
-              TEST- reference so you can find and cancel it. Editing a field below updates the cURL live.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {Object.keys(form.top).map((k) => (
-                <div key={k}>
-                  <label className={label} htmlFor={`io-t-${k}`} dir="ltr">{k}</label>
-                  <input
-                    id={`io-t-${k}`}
-                    className={input}
-                    value={form.top[k]}
-                    onChange={(e) => setForm((f) => ({ ...f, top: { ...f.top, [k]: e.target.value } }))}
-                  />
-                </div>
-              ))}
-            </div>
-            {Object.keys(form.line).length > 0 && (
-              <div>
-                <div className="mb-1 text-xs font-medium text-[var(--text-body)]">Order line</div>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {Object.keys(form.line).map((k) => (
-                    <div key={k}>
-                      <label className={label} htmlFor={`io-l-${k}`} dir="ltr">{k}</label>
-                      <input
-                        id={`io-l-${k}`}
-                        className={input}
-                        value={form.line[k]}
-                        onChange={(e) => setForm((f) => ({ ...f, line: { ...f.line, [k]: e.target.value } }))}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <TestButton limited={!staff} label="Send test order" disabled={Boolean(row.blockedAt)} onSend={send} />
-              <Button size="sm" variant="outline" onClick={() => void copy(JSON.stringify(body, null, 2), "JSON body copied.")}>
-                Copy JSON body
-              </Button>
-            </div>
-            {result && (
-              <div className={`rounded-[var(--radius-md)] p-3 text-xs ${result.ok ? "bg-success/10" : "bg-danger/10"}`}>
-                <div className="font-medium">
-                  {result.ok ? "Accepted" : "Failed"} · HTTP {result.httpStatus ?? "—"}
-                  {result.error ? ` · ${result.error}` : ""}
-                </div>
-                {result.response && (
-                  <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap" dir="ltr">{result.response}</pre>
                 )}
               </div>
-            )}
-          </div>
-
-          <div className={`${card} space-y-2`}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold">cURL</h2>
-              <Button size="sm" variant="outline" onClick={() => void copy(curl, "cURL copied.")}>
-                Copy cURL
-              </Button>
+              {editing ? (
+                <div className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className={label} htmlFor="io-ename">Store name</label>
+                      <input id="io-ename" className={input} maxLength={120} value={eName} onChange={(e) => setEName(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className={label} htmlFor="io-eurl">Store URL</label>
+                      <input id="io-eurl" className={input} type="url" dir="ltr" maxLength={500} value={eUrl} onChange={(e) => setEUrl(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" loading={busy === "info"} onClick={() => void persist("info")}>
+                      Save
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={busy === "info"} onClick={() => setEditing(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <dt className="text-xs text-[var(--text-muted)]">Store URL</dt>
+                    <dd className="truncate" dir="ltr">{row.target.storefrontUrl || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[var(--text-muted)]">Country / market</dt>
+                    <dd>{row.countryName} · {row.market}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[var(--text-muted)]">Orders received</dt>
+                    <dd>{row.ordersReceived}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[var(--text-muted)]">Signing</dt>
+                    <dd>{row.target.hasSigningSecret ? "required" : "off"}</dd>
+                  </div>
+                </dl>
+              )}
+              {row.blockedAt && <p className="text-xs text-danger">Disabled by an administrator — the door rejects requests.</p>}
             </div>
-            <pre className="overflow-auto rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-xs" dir="ltr">{curl}</pre>
+
+            <div className={`${card} space-y-3`}>
+              <h2 className="font-semibold">Credentials</h2>
+              <CredField
+                title="Token"
+                value={token}
+                onChange={setToken}
+                placeholder="Paste your token (the ?t= value) — or regenerate"
+                busy={busy === "token"}
+                onRegenerate={() => void regenToken()}
+                regenLabel="Regenerate"
+              />
+              <CredField
+                title={`Signing secret${row.target.hasSigningSecret ? " (required)" : ""}`}
+                value={secret}
+                onChange={setSecret}
+                placeholder={row.target.hasSigningSecret ? "Paste your signing secret — or regenerate" : "Optional — generate to require signed requests"}
+                busy={busy === "secret"}
+                onRegenerate={() => void regenSecret()}
+                regenLabel={row.target.hasSigningSecret ? "Regenerate" : "Generate"}
+              />
+            </div>
+
+            <div className={`${card} space-y-3`}>
+              <h2 className="font-semibold">Test order</h2>
+              <p className="text-xs text-[var(--text-body)]">Creates a real order — keep the TEST- reference. The cURL below updates live.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {Object.keys(form.top).map((k) => (
+                  <div key={k} className="min-w-0">
+                    <label className={label} htmlFor={`io-t-${k}`} dir="ltr">{k}</label>
+                    <input
+                      id={`io-t-${k}`}
+                      className={input}
+                      value={form.top[k]}
+                      onChange={(e) => setForm((f) => ({ ...f, top: { ...f.top, [k]: e.target.value } }))}
+                    />
+                  </div>
+                ))}
+              </div>
+              {Object.keys(form.line).length > 0 && (
+                <div>
+                  <div className="mb-1 text-xs font-medium text-[var(--text-body)]">Order line</div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {Object.keys(form.line).map((k) => (
+                      <div key={k} className="min-w-0">
+                        <label className={label} htmlFor={`io-l-${k}`} dir="ltr">{k}</label>
+                        <input
+                          id={`io-l-${k}`}
+                          className={input}
+                          value={form.line[k]}
+                          onChange={(e) => setForm((f) => ({ ...f, line: { ...f.line, [k]: e.target.value } }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className={`${card} space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">cURL</h2>
+                <Button size="sm" variant="outline" onClick={() => void copy(curl, "cURL copied.")}>
+                  Copy cURL
+                </Button>
+              </div>
+              <pre className="max-h-72 overflow-auto rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-xs" dir="ltr">{curl}</pre>
+
+              <Button
+                variant="accent"
+                className="w-full"
+                loading={busy === "send"}
+                disabled={Boolean(row.blockedAt) || busy === "send" || cool.left > 0}
+                onClick={() => void send()}
+              >
+                {cool.left > 0 ? `Send test order (${cool.left}s)` : "Send test order"}
+              </Button>
+
+              {result && (
+                <div className={`rounded-[var(--radius-md)] p-3 text-xs ${result.ok ? "bg-success/10" : "bg-danger/10"}`}>
+                  <div className="font-medium">
+                    {result.ok ? "Accepted" : "Failed"} · HTTP {result.httpStatus ?? "—"}
+                    {result.error ? ` · ${result.error}` : ""}
+                  </div>
+                  {result.response && (
+                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap" dir="ltr">{result.response}</pre>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className={`${card} space-y-3`}>
-            <h2 className="font-semibold">Payload</h2>
-            <p className="text-xs text-[var(--text-body)]">
-              Rename the parameters your system sends and add extra fields. Save to apply.
-            </p>
+          {/* ───────── RIGHT: payload schema ───────── */}
+          <div className="min-w-0 space-y-3">
             <MappingEditor
               value={mapping}
               onChange={onMapping}
@@ -453,12 +564,13 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
               endpoint={endpoint}
               signed={signed}
               sampleSku={detail?.products[0]?.code ?? null}
+              hideSample
             />
-            <Button size="sm" loading={busy === "save"} onClick={() => void saveMapping()}>
+            <Button size="sm" loading={busy === "payload"} onClick={() => void persist("payload")}>
               Save payload
             </Button>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

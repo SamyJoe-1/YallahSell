@@ -50,19 +50,26 @@ const TYPES: IntegrationType[] = ["shopify", "easy_order", "custom", "google_she
 /** Fields that are locked once the connection exists — changing them breaks it. */
 const LOCKED_ON_EDIT = "Locked after creation.";
 
-export function IntegrationWizard({ integrationId }: { integrationId?: string }) {
+export function IntegrationWizard({
+  integrationId,
+  initialType,
+}: {
+  integrationId?: string;
+  /** Opened from "Add Integration" on a known platform: skip the platform step. */
+  initialType?: IntegrationType;
+}) {
   const { t, locale } = useI18n();
   const router = useAppRouter();
   const me = useDashboardUser();
   const editing = Boolean(integrationId);
   const isAdmin = (me?.permissions ?? []).includes("integrations.viewAll");
 
-  const [step, setStep] = React.useState(0);
-  const [type, setType] = React.useState<IntegrationType>("shopify");
+  const [step, setStep] = React.useState(initialType && !integrationId ? 1 : 0);
+  const [type, setType] = React.useState<IntegrationType>(initialType ?? "shopify");
   // Whether the merchant has actually clicked a platform card — the grid must
   // start with nothing highlighted, "shopify" being index 0 is an accident of
   // array order, not a choice anyone made.
-  const [typePicked, setTypePicked] = React.useState(editing);
+  const [typePicked, setTypePicked] = React.useState(editing || Boolean(initialType));
   const [label, setLabel] = React.useState("");
   const [market, setMarket] = React.useState<IntegrationMarket>("dropshipping");
   const [countryId, setCountryId] = React.useState("");

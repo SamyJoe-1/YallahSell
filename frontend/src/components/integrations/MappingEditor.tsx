@@ -52,6 +52,7 @@ export function MappingEditor({
   endpoint,
   signed,
   sampleSku,
+  hideSample,
 }: {
   value: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] } | null;
   onChange: (
@@ -69,6 +70,8 @@ export function MappingEditor({
   signed?: boolean;
   /** A real SKU code attached to this integration, for the sample line. */
   sampleSku?: string | null;
+  /** Hide the Copy cURL / Copy JSON buttons (the page shows its own live cURL). */
+  hideSample?: boolean;
 }) {
   const { t } = useI18n();
 
@@ -254,7 +257,7 @@ export function MappingEditor({
                 </Button>
               ) : null}
             </div>
-          ) : (
+          ) : hideSample ? null : (
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -408,8 +411,8 @@ function Rows({
               ? `e.g. ${exampleName} (optional)`
               : "optional";
           return (
-            <div key={line.key} className="grid grid-cols-[1fr_1fr] items-start gap-2">
-              <div className="flex flex-col pt-2">
+            <div key={line.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-2">
+              <div className="flex min-w-0 flex-col pt-2">
                 <span className="text-sm">
                   {t(line.labelKey as MessageKey)}
                   {isRequired ? (
@@ -420,7 +423,9 @@ function Rows({
                   ) : null}
                 </span>
                 {line.hint ? (
-                  <span className="text-xs text-[var(--text-body)]">{line.hint}</span>
+                  <span className="truncate text-xs text-[var(--text-body)]" title={line.hint}>
+                    {line.hint}
+                  </span>
                 ) : null}
               </div>
               <Input
