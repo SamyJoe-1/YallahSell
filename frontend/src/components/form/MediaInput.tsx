@@ -49,6 +49,12 @@ export interface MediaInputProps {
   /** Overrides the file-picker filter, e.g. "image/*,video/*" for a gallery. */
   accept?: string;
   /**
+   * Rendered INSIDE the dropzone, above the prompt — the gallery puts its tiles
+   * here so attached media sits in the same box you drop into. Clicks inside it
+   * never open the file picker.
+   */
+  items?: React.ReactNode;
+  /**
    * Controlled input mode. When `onModeChange` is passed the parent owns the
    * upload↔URL switch and renders the toggle itself (the gallery does this so
    * the one toggle sits on the "Gallery (n/max)" row, not on every add slot).
@@ -64,6 +70,30 @@ const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|m4v|avi|mkv)(\?|#|$)/i;
 /** A URL with no MIME type attached — the extension is all we have to go on. */
 export function isVideoUrl(url: string): boolean {
   return VIDEO_EXT.test(url);
+}
+
+/**
+ * Save a gallery file to disk. Media lives on another origin, where
+ * `<a download>` is ignored (the browser just navigates), so the file is
+ * fetched as a blob and saved from an object URL. If the host refuses CORS,
+ * fall back to opening it in a new tab — never a dead click.
+ */
+async function downloadMedia(url: string): Promise<void> {
+  const name = decodeURIComponent(url.split("?")[0].split("/").pop() || "media");
+  try {
+    const res = await fetch(url, { mode: "cors", credentials: "omit" });
+    if (!res.ok) throw new Error(String(res.status));
+    const blobUrl = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
 }
 
 function LinkIcon() {
@@ -151,6 +181,7 @@ export function MediaInput({
   accept: acceptProp,
   mode: modeProp,
   onModeChange,
+  items,
 }: MediaInputProps) {
   const modeControlled = onModeChange !== undefined;
   const [modeState, setModeState] = React.useState<"drop" | "url">("drop");
@@ -322,6 +353,7 @@ export function MediaInput({
       group
     >
       <div className="flex flex-col gap-2">
+        {mode === "url" && items}
         {mode === "url" ? (
           <input
             className={controlClass(
@@ -349,7 +381,9 @@ export function MediaInput({
                 inputRef.current?.click();
               }
             }}
-            className={`flex min-h-[150px] cursor-pointer items-center justify-center gap-3 rounded-[var(--radius-md)] border-2 border-dashed p-4 text-center transition ${
+            className={`flex min-h-[150px] cursor-pointer gap-3 rounded-[var(--radius-md)] border-2 border-dashed p-4 text-center transition ${
+              items ? "flex-col items-stretch" : "items-center justify-center"
+            } ${
               dragging
                 ? "border-primary-400 bg-[var(--color-primary)]/5"
                 : "border-[var(--border)] bg-[var(--surface)]"
@@ -367,6 +401,12 @@ export function MediaInput({
                 e.target.value = "";
               }}
             />
+            {items && (
+              // Tiles own their clicks (download, reorder, remove).
+              <div onClick={(e) => e.stopPropagation()} className="cursor-default">
+                {items}
+              </div>
+            )}
             {busy ? (
               withProgress ? (
                 <div
@@ -431,7 +471,7 @@ export function MediaInput({
                 </button>
               </div>
             ) : (
-              <span className="flex flex-col items-center gap-1.5">
+              <span className="flex flex-1 flex-col items-center justify-center gap-1.5">
                 <DropzoneIcon />
                 {/* Icon, then the supported types + size, then the one prompt. */}
                 <span className="text-[11px] text-[var(--text-muted)]">
@@ -501,24 +541,50 @@ export function MediaListInput({
       </span>
       {hint && <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>}
 
-      {value.length > 0 && (
+      {(() => {
+        const tiles =
+          value.length > 0 ? (
         <ul className="flex flex-wrap gap-2">
           {value.map((url, i) => (
             <li
               key={`${url}-${i}`}
-              className="group relative h-20 w-20 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]"
+              className="group relative h-20 w-20 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)]"
             >
-              {isVideoUrl(url) ? (
-                <span className="flex h-full w-full flex-col items-center justify-center gap-1 bg-[var(--surface-muted)] text-[var(--text-body)]">
-                  <span aria-hidden className="text-lg">
-                    ▶
+              {/* The whole square downloads the file. */}
+              <button
+                type="button"
+                title="Download"
+                aria-label={`Download ${isVideoUrl(url) ? "video" : "image"} ${i + 1}`}
+                onClick={() => void downloadMedia(url)}
+                className="block h-full w-full cursor-pointer"
+              >
+                {isVideoUrl(url) ? (
+                  <span className="relative block h-full w-full">
+                    {/* First frame only — `metadata` fetches a few KB, not the file. */}
+                    <video
+                      src={`${url}#t=0.1`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="pointer-events-none h-full w-full object-cover"
+                    />
+                    <span className="absolute bottom-1 right-1 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white">
+                      <svg viewBox="0 0 24 24" className="ml-px h-3 w-3 fill-current" aria-hidden="true">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    </span>
                   </span>
-                  <span className="px-1 text-[9px] font-semibold uppercase">Video</span>
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                )}
+                {/* Hover hint. */}
+                <span className="absolute inset-0 grid place-items-center bg-black/40 opacity-0 transition group-hover:opacity-100">
+                  <svg viewBox="0 0 24 24" className="mb-4 h-6 w-6 fill-white" aria-hidden="true">
+                    <path d="M5 20h14v-2H5v2Zm7-18v10.17l-3.59-3.58L7 10l5 5 5-5-1.41-1.41L13 12.17V2h-1Z" />
+                  </svg>
                 </span>
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={url} alt="" className="h-full w-full object-cover" />
-              )}
+              </button>
               {i === 0 && (
                 <span className="absolute left-0 top-0 bg-[var(--color-primary)] px-1 text-[9px] font-bold text-white">
                   MAIN
@@ -569,28 +635,39 @@ export function MediaListInput({
             </li>
           ))}
         </ul>
-      )}
+          ) : null;
 
-      {value.length < max && (
-        <MediaInput
-          label=""
-          value={draft}
-          folder={folder}
-          accept={accept}
-          mode={mode}
-          onModeChange={setMode}
-          onChange={(url) => {
-            // Appends and clears, so the control is immediately ready for the
-            // next one instead of holding the last upload as if it were unsaved.
-            if (url) {
-              onChange([...value, url]);
-              setDraft("");
-            } else {
-              setDraft("");
-            }
-          }}
-        />
-      )}
+        // Full gallery: no drop target left, but the tiles stay in the same box.
+        if (value.length >= max) {
+          return (
+            <div className="rounded-[var(--radius-md)] border-2 border-dashed border-[var(--border)] bg-[var(--surface)] p-4">
+              {tiles}
+            </div>
+          );
+        }
+
+        return (
+          <MediaInput
+            label=""
+            value={draft}
+            folder={folder}
+            accept={accept}
+            mode={mode}
+            onModeChange={setMode}
+            items={tiles}
+            onChange={(url) => {
+              // Appends and clears, so the control is immediately ready for the
+              // next one instead of holding the last upload as if it were unsaved.
+              if (url) {
+                onChange([...value, url]);
+                setDraft("");
+              } else {
+                setDraft("");
+              }
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }
