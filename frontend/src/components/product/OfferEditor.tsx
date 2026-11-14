@@ -234,6 +234,25 @@ export function OfferEditor({
 
   const removeMarket = (i: number): void => {
     const offer = offers[i];
+    // This trash sits on the Drop-shipping row, but the market is SHARED with
+    // Services. If Services (or a seller's share) holds rows here, deleting the
+    // Drop-shipping SKU must not take them with it — drop only our own rows and
+    // keep the market.
+    const otherLanes = offer.skus.filter((s) => s.ownerSellerId || s.saleType === "wholesale");
+    if (otherLanes.length > 0) {
+      const ownSaved = offer.skus.filter((s) => s.id && !s.ownerSellerId && s.saleType !== "wholesale");
+      requestDelete(ownSaved.length > 0, {
+        title: "Delete this Drop-shipping SKU?",
+        body: "Only the Drop-shipping SKU is removed. Services SKUs in this market are not touched.",
+        onConfirm: () =>
+          onChange(
+            offers.map((o, j) =>
+              j === i ? { ...o, baseStock: 0, skus: otherLanes } : o,
+            ),
+          ),
+      });
+      return;
+    }
     const savedIds = offer.skus.filter((s) => s.id);
     requestDelete(savedIds.length > 0, {
       title: "Remove this market?",
