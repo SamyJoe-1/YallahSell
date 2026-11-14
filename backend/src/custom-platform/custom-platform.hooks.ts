@@ -45,6 +45,7 @@ export interface Delivery {
   attempts: number;
   httpStatus: number | null;
   error: string | null;
+  payloadJson: string | null;
   createdAt: Date;
 }
 
@@ -221,7 +222,7 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     const r = await this.row(platformId);
     if (!r) return [];
     const rows = await this.db.$queryRaw<Record<string, unknown>[]>`
-      SELECT id, order_id, status, state, attempts, http_status, last_error, created_at,
+      SELECT id, order_id, status, state, attempts, http_status, last_error, created_at, body_json,
              JSON_UNQUOTE(JSON_EXTRACT(body_json, '$.status_from')) AS status_from
         FROM custom_platform_hook_queue WHERE webhook_id = ${r.id}
        ORDER BY id DESC LIMIT ${Math.min(limit, 200)}`;
@@ -234,6 +235,7 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
       attempts: Number(x.attempts),
       httpStatus: x.http_status === null ? null : Number(x.http_status),
       error: (x.last_error as string | null) ?? null,
+      payloadJson: x.body_json == null ? null : typeof x.body_json === 'string' ? x.body_json : JSON.stringify(x.body_json),
       createdAt: x.created_at as Date,
     }));
   }
@@ -333,6 +335,9 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
       const body = typeof q.body_json === 'string' ? q.body_json : JSON.stringify(q.body_json);
       const res = await this.platforms.sendOnce(Number(h.platform_id), h.method, h.path, body);
       const attempts = Number(q.attempts) + 1;
+      // Keep the endpoint's own answer (first part) so a 500 can be diagnosed from the dashboard.
+      const detail = [res.error, res.excerpt ? `response: ${res.excerpt}` : null]
+        .filter(Boolean).join(' | ').slice(0, 990) || null;
       if (res.ok) {
         await this.db.$executeRaw`
           UPDATE custom_platform_hook_queue SET state = 'done', attempts = ${attempts},
@@ -344,12 +349,12 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
       if (permanent || attempts >= MAX_ATTEMPTS) {
         await this.db.$executeRaw`
           UPDATE custom_platform_hook_queue SET state = 'dead', attempts = ${attempts},
-                 http_status = ${res.status}, last_error = ${res.error} WHERE id = ${q.id}`;
+                 http_status = ${res.status}, last_error = ${detail} WHERE id = ${q.id}`;
       } else {
         const mins = BACKOFF_MIN[attempts - 1] ?? 1440;
         await this.db.$executeRaw`
           UPDATE custom_platform_hook_queue SET attempts = ${attempts}, http_status = ${res.status},
-                 last_error = ${res.error}, next_at = NOW() + INTERVAL ${mins} MINUTE WHERE id = ${q.id}`;
+                 last_error = ${detail}, next_at = NOW() + INTERVAL ${mins} MINUTE WHERE id = ${q.id}`;
       }
     }
   }

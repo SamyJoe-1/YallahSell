@@ -7,22 +7,16 @@ import { downloadUrl } from "@/lib/api-url";
 import { authStore } from "@/lib/auth-store";
 import { friendlyMessage } from "@/lib/useResource";
 import {
-  fetchProductsFeed,
-  fetchProductsPreview,
-  fetchProductsPushing,
-  fetchProductsRuns,
-  pushProductsNow,
   PRODUCT_FIELDS,
-  saveProductsFeed,
-  setProductsEnabled,
   SKU_FIELDS,
-  testProducts,
   type CpFeed,
   type CpMethod,
   type CpRun,
   type CustomPlatform,
   type FieldMapping,
 } from "@/lib/api/customPlatform";
+import { cpApi } from "@/lib/api/cpApi";
+import { useCooldown } from "@/components/api-manager/TestButton";
 import { bytes, card, input, label, when } from "./shared";
 
 const FIELD_LABEL: Record<string, string> = {
@@ -98,7 +92,9 @@ function previewBody(p: Product, m: FieldMapping): unknown {
   return w;
 }
 
-export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
+export function ProductsPanel({ platform, staff = true }: { platform: CustomPlatform; staff?: boolean }) {
+  const api = React.useMemo(() => cpApi(staff), [staff]);
+  const cool = useCooldown(!staff);
   const [feed, setFeed] = React.useState<CpFeed | null>(null);
   const [product, setProduct] = React.useState<Product | null | undefined>(undefined);
   const [runs, setRuns] = React.useState<CpRun[]>([]);
@@ -119,7 +115,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
 
   React.useEffect(() => {
     let live = true;
-    Promise.all([fetchProductsFeed(platform.id), fetchProductsPreview(platform.id), fetchProductsRuns(platform.id)])
+    Promise.all([api.fetchProductsFeed(platform.id), api.fetchProductsPreview(platform.id), api.fetchProductsRuns(platform.id)])
       .then(([f, p, r]) => {
         if (!live) return;
         adopt(f);
@@ -130,13 +126,13 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
     return () => {
       live = false;
     };
-  }, [platform.id]);
+  }, [platform.id, api]);
 
   // While a manual push runs, refresh the run log every 3s until the server says it is done.
   React.useEffect(() => {
     if (!pushing) return;
     const t = setInterval(() => {
-      void Promise.all([fetchProductsPushing(platform.id), fetchProductsRuns(platform.id), fetchProductsFeed(platform.id)])
+      void Promise.all([api.fetchProductsPushing(platform.id), api.fetchProductsRuns(platform.id), api.fetchProductsFeed(platform.id)])
         .then(([on, r, f]) => {
           setRuns(r);
           setFeed(f);
@@ -148,7 +144,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
         .catch(() => undefined);
     }, 3000);
     return () => clearInterval(t);
-  }, [pushing, platform.id]);
+  }, [pushing, platform.id, api]);
 
   if (loadErr) return <p className="text-sm text-danger">{loadErr}</p>;
   if (!feed || !mapping || product === undefined) return <p className="text-sm text-[var(--text-body)]">Loading…</p>;
@@ -159,7 +155,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
   const save = async (): Promise<CpFeed | null> => {
     setBusy("save");
     try {
-      const f = await saveProductsFeed(platform.id, method, path, mapping);
+      const f = await api.saveProductsFeed(platform.id, method, path, mapping);
       adopt(f);
       return f;
     } catch (e) {
@@ -174,7 +170,8 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
     if (dirty && !(await save())) return;
     setBusy("test");
     try {
-      const r = await testProducts(platform.id);
+      cool.start();
+      const r = await api.testProducts(platform.id);
       adopt(r.feed);
       setLastTest(r.run);
       setRuns((x) => [r.run, ...x].slice(0, 30));
@@ -190,7 +187,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
   const pushNow = async (): Promise<void> => {
     if (dirty && !(await save())) return;
     try {
-      await pushProductsNow(platform.id);
+      await api.pushProductsNow(platform.id);
       setPushing(true);
       notify.success("Push started — new and changed products are sent 50 per request.");
     } catch (e) {
@@ -201,7 +198,7 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
   const toggle = async (): Promise<void> => {
     setBusy("toggle");
     try {
-      adopt(await setProductsEnabled(platform.id, !feed.enabled));
+      adopt(await api.setProductsEnabled(platform.id, !feed.enabled));
     } catch (e) {
       notify.error(friendlyMessage(e).message);
     } finally {
@@ -308,9 +305,11 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
           <Button size="sm" variant="outline" disabled={!dirty} loading={busy === "save"} onClick={() => void save()}>
             Save
           </Button>
-          <Button size="sm" variant="accent" disabled={!product || busy !== null} loading={busy === "test"} onClick={() => void test()}>
-            {dirty ? "Save & send test request" : "Send test request"}
+          <Button size="sm" variant="accent" disabled={!product || busy !== null || cool.left > 0} loading={busy === "test"} onClick={() => void test()}>
+            {(dirty ? "Save & send test request" : "Send test request") + (cool.left > 0 ? ` (${cool.left}s)` : "")}
           </Button>
+          {staff && (
+            <>
           <Button
             size="sm"
             variant={feed.enabled ? "danger" : "success"}
@@ -331,6 +330,8 @@ export function ProductsPanel({ platform }: { platform: CustomPlatform }) {
           >
             Push now (new &amp; changed)
           </Button>
+            </>
+          )}
         </div>
         {lastTest && (
           <div className={`mt-3 rounded-[var(--radius-md)] p-3 text-xs ${lastTest.ok ? "bg-success/10" : "bg-danger/10"}`}>

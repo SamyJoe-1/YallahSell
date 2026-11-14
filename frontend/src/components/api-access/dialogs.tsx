@@ -132,14 +132,23 @@ export function LimitDialog({ row, onClose, onSaved }: { row: ApiKeyRow | null; 
   );
 }
 
-export function LogsDialog({ row, onClose }: { row: ApiKeyRow | null; onClose: () => void }) {
+export function LogsDialog({
+  row,
+  onClose,
+  load,
+}: {
+  row: ApiKeyRow | null;
+  onClose: () => void;
+  /** Merchant scope: replaces the staff query. */
+  load?: (page: number) => Promise<{ rows: ApiLogRow[]; pageInfo: { total: number; totalPages: number } }>;
+}) {
   const [page, setPage] = React.useState(1);
   const [data, setData] = React.useState<{ rows: ApiLogRow[]; total: number; pages: number } | null>(null);
   React.useEffect(() => setPage(1), [row]);
   React.useEffect(() => {
     if (!row) return;
     setData(null);
-    fetchApiLogs(row.id, page)
+    (load ? load(page) : fetchApiLogs(row.id, page))
       .then((r) => setData({ rows: r.rows, total: r.pageInfo.total, pages: r.pageInfo.totalPages }))
       .catch(() => setData({ rows: [], total: 0, pages: 1 }));
   }, [row, page]);

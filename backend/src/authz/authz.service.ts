@@ -127,7 +127,11 @@ export class AuthzService {
 
   /** Call after writing user_permissions or changing a user's role. */
   async invalidateUserPerms(userId: bigint): Promise<void> {
-    await this.cache.del(await this.permsKey(userId));
+    const v = await this.cache.version(AuthzService.NS);
+    // The cached me() snapshot embeds this user's permissions (key owned by
+    // AuthService.meKey, same authz version). Dropping only the perms set left the sidebar
+    // reading stale permissions for up to 24h after a user-level grant.
+    await this.cache.del(await this.permsKey(userId), `auth:v${v}:me:u${userId}`);
   }
 
   /** Call after writing roles / role_permissions / permissions tables. */

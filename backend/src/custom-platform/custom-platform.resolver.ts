@@ -28,7 +28,7 @@ import {
 /** Website Integration → Custom Platform. Top-tier only (Developer + Super Admin). */
 const ACCESS = 'custom-platform.access';
 
-const feedModel = (f: Feed): CustomPlatformFeedModel => ({
+export const feedModel = (f: Feed): CustomPlatformFeedModel => ({
   id: f.id,
   platformId: f.platformId,
   kind: f.kind,
@@ -43,9 +43,9 @@ const feedModel = (f: Feed): CustomPlatformFeedModel => ({
   lastRunOk: f.lastRunOk,
 });
 
-const runModel = (r: Run): CustomPlatformRunModel => ({ ...r });
+export const runModel = (r: Run): CustomPlatformRunModel => ({ ...r });
 
-const hookModel = (h: Hook): CustomPlatformHookModel => ({
+export const hookModel = (h: Hook): CustomPlatformHookModel => ({
   platformId: h.platformId,
   marketerId: h.marketerId,
   method: h.method,

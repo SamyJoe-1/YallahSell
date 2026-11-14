@@ -71,13 +71,13 @@ export interface CpRun {
 }
 
 const A = { auth: true } as const;
-const P = "id name baseUrl locale marketerId marketerName productsEnabled webhookEnabled createdAt headers { key masked }";
-const F = "id platformId kind method path url mappingJson enabled tested testedAt lastRunAt lastRunOk";
-const R =
+export const P = "id name baseUrl locale marketerId marketerName productsEnabled webhookEnabled createdAt headers { key masked }";
+export const F = "id platformId kind method path url mappingJson enabled tested testedAt lastRunAt lastRunOk";
+export const R =
   "id trigger productCount skuCount payloadBytes attempts httpStatus ok durationMs responseExcerpt hasPayload error createdAt";
 
-type RawFeed = Omit<CpFeed, "mapping"> & { mappingJson: string };
-const feed = (f: RawFeed): CpFeed => {
+export type RawFeed = Omit<CpFeed, "mapping"> & { mappingJson: string };
+export const feed = (f: RawFeed): CpFeed => {
   const { mappingJson, ...rest } = f;
   const raw = JSON.parse(mappingJson) as Partial<FieldMapping> & Pick<FieldMapping, "product" | "sku">;
   const product = { ...{ id: "", price: "", stock: "" }, ...raw.product } as FieldMapping["product"];
@@ -218,11 +218,12 @@ export interface CpDelivery {
   httpStatus: number | null;
   error: string | null;
   createdAt: string;
+  payloadJson: string | null;
 }
 
-const H = "platformId marketerId method path url enabled tested testedAt pending dead sampleJson";
-type RawHook = Omit<CpHook, "sample"> & { sampleJson: string };
-const hook = ({ sampleJson, ...rest }: RawHook): CpHook => ({ ...rest, sample: JSON.parse(sampleJson) });
+export const H = "platformId marketerId method path url enabled tested testedAt pending dead sampleJson";
+export type RawHook = Omit<CpHook, "sample"> & { sampleJson: string };
+export const hook = ({ sampleJson, ...rest }: RawHook): CpHook => ({ ...rest, sample: JSON.parse(sampleJson) });
 
 export async function fetchHook(platformId: number): Promise<CpHook> {
   const r = await gql<{ customPlatformHook: RawHook }>(
@@ -268,7 +269,7 @@ export async function setHookEnabled(platformId: number, enabled: boolean): Prom
 export async function fetchHookDeliveries(platformId: number): Promise<CpDelivery[]> {
   const r = await gql<{ customPlatformHookDeliveries: CpDelivery[] }>(
     `query($platformId: Int!) { customPlatformHookDeliveries(platformId: $platformId, limit: 50) {
-       id orderId statusFrom status state attempts httpStatus error createdAt } }`,
+       id orderId statusFrom status state attempts httpStatus error payloadJson createdAt } }`,
     { platformId },
     A,
   );

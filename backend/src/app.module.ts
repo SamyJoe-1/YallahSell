@@ -31,6 +31,7 @@ import { IntegrationsModule } from './integrations/integrations.module';
 import { QsIntegrationModule } from './qs-integration/qs-integration.module';
 import { CustomPlatformModule } from './custom-platform/custom-platform.module';
 import { ApiAccessModule } from './api-access/api-access.module';
+import { ApiManagerModule } from './api-manager/api-manager.module';
 import { LandingModule } from './landing/landing.module';
 import { StoreBillingModule } from './store-billing/store-billing.module';
 import { BlogModule } from './blog/blog.module';
@@ -48,7 +49,6 @@ import { StockReportModule } from './stock-report/stock-report.module';
 import { GeoModule } from './geo/geo.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
-import { PartnerApiModule } from './partner-api/partner-api.module';
 import { DateTimeScalar } from './common/graphql/date-time.scalar';
 
 @Module({
@@ -108,6 +108,7 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     QsIntegrationModule,
     CustomPlatformModule,
     ApiAccessModule,
+    ApiManagerModule,
     LandingModule,
     StoreBillingModule,
     BlogModule,
@@ -127,7 +128,6 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     PerfModule,
     LoggingModule,
     HealthModule,
-    PartnerApiModule,
   ],
   providers: [DateTimeScalar],
 })

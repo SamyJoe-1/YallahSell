@@ -611,6 +611,7 @@ const MERCHANT_SECTIONS: NavSection[] = [
         children: [
           { key: "stores-integrations", labelKey: "nav.integrations", href: "/integrations" },
           { key: "stores-my-store", labelKey: "nav.myStore", href: "/my-store" },
+          { key: "stores-api-manager", labelKey: "nav.apiManager", href: "/api-manager", permission: "api-manager.view" },
         ],
       },
       {
@@ -670,7 +671,17 @@ export function visibleSections(
   source: NavSection[] = NAV_SECTIONS,
 ): NavSection[] {
   const has = (p?: string) => !p || permissions.includes(p);
-  if (roleKey === "merchant" && source === NAV_SECTIONS) return MERCHANT_SECTIONS;
+  if (roleKey === "merchant" && source === NAV_SECTIONS) {
+    // The merchant menu is a fixed list, but an entry that DECLARES a permission (e.g. API Manager,
+    // granted per user/role) must still be hidden without it. Entries with no permission are untouched.
+    return MERCHANT_SECTIONS.map((s) => ({
+      ...s,
+      entries: s.entries
+        .filter((e) => has(e.permission))
+        .map((e) => (isGroup(e) ? { ...e, children: e.children.filter((c) => has(c.permission)) } : e))
+        .filter((e) => !isGroup(e) || e.children.length > 0),
+    })).filter((s) => s.entries.length > 0);
+  }
   return source.map((s) => ({
     ...s,
     entries: s.entries

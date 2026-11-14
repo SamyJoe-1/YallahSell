@@ -664,6 +664,15 @@ export class CustomPlatformService {
   }
 
   /** The stored request body of one run, or null when none was kept (old runs, empty days). */
+  /** The merchant (users.id) that owns the store a feed belongs to, or null. */
+  async ownerOfFeed(feedId: number): Promise<bigint | null> {
+    const r = await this.db.$queryRaw<{ marketer_id: bigint | null }[]>`
+      SELECT p.marketer_id FROM custom_platform_feeds f
+        JOIN custom_platforms p ON p.id = f.platform_id
+       WHERE f.id = ${feedId} AND p.deleted_at IS NULL`;
+    return r[0]?.marketer_id ?? null;
+  }
+
   async payloadOf(runId: number): Promise<{ body: string; feedId: number; createdAt: Date; trigger: string } | null> {
     const rows = await this.db.$queryRaw<{ body_gzip: Buffer; feed_id: number; created_at: Date; trigger: string }[]>`
       SELECT pl.body_gzip, r.feed_id, r.created_at, r.\`trigger\`

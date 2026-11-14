@@ -400,6 +400,9 @@ export const PERMISSIONS = [
   ['custom-platform.access', 'website-integration'],
   // (096) API Access — mints the keys merchants use against the public REST API.
   ['api-access.manage', 'website-integration'],
+  // API Manager — the MERCHANT'S own page (key, store, feeds, orders). Granted per
+  // user/role by an admin; held by nobody by default. Every call is scoped to the caller.
+  ['api-manager.view', 'website-integration'],
   // ── Landing Pages (041) ────────────────────────────────────────────────────
   // Same three-grant scope model as integrations above, because a landing page
   // is likewise a MERCHANT'S OWN property and not platform configuration:

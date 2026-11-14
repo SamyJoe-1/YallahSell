@@ -122,12 +122,6 @@ const nextConfig: NextConfig = {
        */
       { source: "/api/:path*", destination: `${API_ORIGIN}/:path*` },
       /**
-       * Partner REST API + Swagger docs — proxied so partners hit the main
-       * domain (yallahsell.com/partner/docs, yallahsell.com/partner/orders, …)
-       * instead of a separate API subdomain or port.
-       */
-      { source: "/partner/:path*", destination: `${API_ORIGIN}/partner/:path*` },
-      /**
        * Uploaded media (`/uploads/<folder>/<uuid>.<ext>`). Production serves it
        * at Caddy before Next is reached; this keeps `next dev` showing the same
        * files (store logos, banners, product images) instead of 404s.

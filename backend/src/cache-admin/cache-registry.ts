@@ -742,7 +742,6 @@ export const NON_CACHE_KEYS: ReadonlyArray<{ pattern: string; why: string }> = [
   { pattern: 'rl:*', why: 'Rate-limit windows (auth, landing, blog). Wiping them lifts every throttle.' },
   { pattern: 'int:seen:*', why: 'Webhook replay protection.' },
   { pattern: 'int:rate:*', why: 'Integration webhook rate windows.' },
-  { pattern: 'partner:rate:*', why: 'Partner API rate windows.' },
   { pattern: 'qs:webhook:rate', why: 'QS webhook rate window.' },
   { pattern: 'qs:cron:lock', why: 'QS cron mutual-exclusion lock.' },
   { pattern: 'qs:scan:*', why: 'QS stock-sync plan chunks held between steps.' },

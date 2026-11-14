@@ -1247,6 +1247,7 @@ const en = {
   // 083 — landing marketer kit + merchant store
   "nav.landingLeads": "Abandoned checkouts",
   "nav.myStore": "My store",
+  "nav.apiManager": "API Manager",
   "act.duplicate": "Duplicate",
   "lp.duplicated": "Copy created at {slug} — it goes through review before it is live.",
   "lp.step.content": "Content & offers",
@@ -2883,6 +2884,7 @@ const ar: Record<MessageKey, string> = {
   // 083 — landing marketer kit + merchant store
   "nav.landingLeads": "الطلبات المتروكة",
   "nav.myStore": "متجري",
+  "nav.apiManager": "مدير API",
   "act.duplicate": "نسخ الصفحة",
   "lp.duplicated": "تم إنشاء نسخة على {slug} — ستخضع للمراجعة قبل النشر.",
   "lp.step.content": "المحتوى والعروض",

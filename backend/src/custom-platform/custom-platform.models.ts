@@ -152,6 +152,7 @@ export class CustomPlatformDeliveryModel {
   @Field(() => Int) attempts!: number;
   @Field(() => Int, { nullable: true }) httpStatus!: number | null;
   @Field(() => String, { nullable: true }) error!: string | null;
+  @Field(() => String, { nullable: true }) payloadJson!: string | null;
   @Field(() => Date) createdAt!: Date;
 }
 

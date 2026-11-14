@@ -17,5 +17,6 @@ import { CustomPlatformSource } from './custom-platform.source';
   imports: [AuthModule, AuthzModule],
   controllers: [CustomPlatformPayloadController],
   providers: [CustomPlatformSource, CustomPlatformService, CustomPlatformCron, CustomPlatformHooks, CustomPlatformResolver],
+  exports: [CustomPlatformService, CustomPlatformHooks],
 })
 export class CustomPlatformModule {}

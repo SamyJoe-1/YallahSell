@@ -28,10 +28,17 @@ export class CustomPlatformPayloadController {
     @Req() req: AuthedRequest,
     @Res() res: Response,
   ): Promise<void> {
-    if (!(await this.authz.hasAny(req.user.id, ['custom-platform.access']))) {
-      throw AppException.forbidden();
-    }
+    const staff = await this.authz.hasAny(req.user.id, ['custom-platform.access']);
     const p = await this.platforms.payloadOf(id);
+    if (!staff) {
+      // A merchant may download ONLY a run of their own store; anything else answers
+      // like a missing run so run ids cannot be probed.
+      const mine =
+        p !== null &&
+        (await this.authz.hasAny(req.user.id, ['api-manager.view'])) &&
+        (await this.platforms.ownerOfFeed(p.feedId)) === BigInt(req.user.id);
+      if (!mine) throw AppException.notFound('No payload was kept for this run.');
+    }
     if (!p) throw AppException.notFound('No payload was kept for this run.');
     const stamp = new Date(p.createdAt).toISOString().replace(/[:.]/g, '-');
     const buf = Buffer.from(p.body, 'utf8');

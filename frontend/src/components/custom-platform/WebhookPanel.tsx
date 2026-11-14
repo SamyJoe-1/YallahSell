@@ -5,17 +5,14 @@ import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import {
-  fetchHook,
-  fetchHookDeliveries,
-  saveHook,
-  setHookEnabled,
-  testHook,
   type CpDelivery,
   type CpHook,
   type CpHookTest,
   type CpMethod,
   type CustomPlatform,
 } from "@/lib/api/customPlatform";
+import { cpApi } from "@/lib/api/cpApi";
+import { useCooldown } from "@/components/api-manager/TestButton";
 import { card, input, label, when } from "./shared";
 
 /**
@@ -23,7 +20,9 @@ import { card, input, label, when } from "./shared";
  * sent as the SAME four-key body — nothing to map, nothing per status. The only
  * settings are method + endpoint; a successful test request unlocks Enable.
  */
-export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
+export function WebhookPanel({ platform, staff = true }: { platform: CustomPlatform; staff?: boolean }) {
+  const api = React.useMemo(() => cpApi(staff), [staff]);
+  const cool = useCooldown(!staff);
   const [hook, setHook] = React.useState<CpHook | null>(null);
   const [rows, setRows] = React.useState<CpDelivery[]>([]);
   const [method, setMethod] = React.useState<CpMethod>("POST");
@@ -40,7 +39,7 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
 
   React.useEffect(() => {
     let live = true;
-    Promise.all([fetchHook(platform.id), fetchHookDeliveries(platform.id)])
+    Promise.all([api.fetchHook(platform.id), api.fetchHookDeliveries(platform.id)])
       .then(([h, d]) => {
         if (!live) return;
         adopt(h);
@@ -50,7 +49,7 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
     return () => {
       live = false;
     };
-  }, [platform.id]);
+  }, [platform.id, api]);
 
   if (loadErr) return <p className="text-sm text-danger">{loadErr}</p>;
   if (!hook) return <p className="text-sm text-[var(--text-body)]">Loading…</p>;
@@ -60,7 +59,7 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
   const save = async (): Promise<boolean> => {
     setBusy("save");
     try {
-      adopt(await saveHook(platform.id, method, path));
+      adopt(await api.saveHook(platform.id, method, path));
       return true;
     } catch (e) {
       notify.error(friendlyMessage(e).message);
@@ -74,7 +73,8 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
     if (!(await save())) return;
     setBusy("test");
     try {
-      const r = await testHook(platform.id);
+      cool.start();
+      const r = await api.testHook(platform.id);
       adopt(r.hook);
       setLastTest(r);
       if (r.ok) notify.success(`Test passed (HTTP ${r.httpStatus}). You can enable the webhook now.`);
@@ -89,8 +89,8 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
   const toggle = async (): Promise<void> => {
     setBusy("toggle");
     try {
-      adopt(await setHookEnabled(platform.id, !hook.enabled));
-      setRows(await fetchHookDeliveries(platform.id));
+      adopt(await api.setHookEnabled(platform.id, !hook.enabled));
+      setRows(await api.fetchHookDeliveries(platform.id));
     } catch (e) {
       notify.error(friendlyMessage(e).message);
     } finally {
@@ -153,9 +153,10 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
           <Button size="sm" variant="outline" disabled={!dirty || busy !== null} loading={busy === "save"} onClick={() => void save()}>
             Save
           </Button>
-          <Button size="sm" variant="accent" disabled={busy !== null} loading={busy === "test"} onClick={() => void test()}>
-            {dirty ? "Save & send test request" : "Send test request"}
+          <Button size="sm" variant="accent" disabled={busy !== null || cool.left > 0} loading={busy === "test"} onClick={() => void test()}>
+            {(dirty ? "Save & send test request" : "Send test request") + (cool.left > 0 ? ` (${cool.left}s)` : "")}
           </Button>
+          {staff && (
           <Button
             size="sm"
             variant={hook.enabled ? "danger" : "success"}
@@ -166,6 +167,7 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
           >
             {hook.enabled ? "Disable webhook" : "Enable webhook"}
           </Button>
+          )}
           <span className="text-xs text-[var(--text-body)]">
             {hook.enabled ? "ON — only changes from now on are sent" : "OFF"} ·{" "}
             {dirty ? "Unsaved changes" : hook.tested ? `Tested ${when(hook.testedAt)}` : "Not tested with these settings"} ·{" "}
@@ -213,7 +215,17 @@ export function WebhookPanel({ platform }: { platform: CustomPlatform }) {
                     </td>
                     <td className={d.state === "done" ? "text-success" : d.state === "dead" ? "text-danger" : ""}>
                       {d.state} · {d.attempts}x{d.httpStatus ? ` · HTTP ${d.httpStatus}` : ""}
-                      {d.error ? ` · ${d.error}` : ""}
+                      <details className="mt-1 text-[var(--text-body)]">
+                        <summary className="cursor-pointer text-primary-500">Payload &amp; response</summary>
+                        <div className="mt-1 font-medium">Sent</div>
+                        <pre className="max-h-40 overflow-auto rounded bg-[var(--surface-muted)] p-2" dir="ltr">
+                          {d.payloadJson ? JSON.stringify(JSON.parse(d.payloadJson), null, 2) : "—"}
+                        </pre>
+                        <div className="mt-1 font-medium">Their answer</div>
+                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-[var(--surface-muted)] p-2" dir="ltr">
+                          {d.error ?? (d.state === "done" ? "OK" : "No response recorded for this call.")}
+                        </pre>
+                      </details>
                     </td>
                   </tr>
                 ))}

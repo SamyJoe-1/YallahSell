@@ -25,5 +25,6 @@ import { ApiAccessService } from './api-access.service';
     ApiAccessResolver,
     InternalSecretGuard,
   ],
+  exports: [ApiAccessService],
 })
 export class ApiAccessModule {}

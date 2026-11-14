@@ -822,6 +822,24 @@ type ApiAccessSecret {
   key: String!
 }
 
+type ApiManagerOverview {
+  key: ApiAccessKey
+  store: CustomPlatform
+}
+
+input ApiManagerStoreInput {
+  baseUrl: String!
+  headers: [CustomPlatformHeaderInput!]!
+  name: String!
+}
+
+type ApiManagerTestOrderResult {
+  error: String
+  httpStatus: Int
+  ok: Boolean!
+  response: String
+}
+
 type AppLogEntryModel {
   code: String!
   contextJson: String
@@ -1806,6 +1824,7 @@ type CustomPlatformDelivery {
   httpStatus: Int
   id: Int!
   orderId: String!
+  payloadJson: String
   state: String!
   status: String!
   statusFrom: String!
@@ -3251,6 +3270,19 @@ type Mutation {
 
   """Lift a temporary IP ban."""
   apiAccessUnblockIp(ip: String!): Boolean!
+  apiManagerDeleteKey: Boolean!
+  apiManagerDeleteStore(platformId: Int!): Boolean!
+
+  """New key; the old one stops. Plaintext returned ONCE."""
+  apiManagerRegenerateKey: ApiAccessSecret!
+  apiManagerSaveHook(input: CustomPlatformHookInput!): CustomPlatformHook!
+  apiManagerSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
+
+  """Create (first time) or edit MY one store."""
+  apiManagerSaveStore(input: ApiManagerStoreInput!): CustomPlatform!
+  apiManagerSendTestOrder(bodyJson: String!, integrationId: String!, signingSecret: String, token: String!): ApiManagerTestOrderResult!
+  apiManagerTestHook(platformId: Int!): CustomPlatformHookTest!
+  apiManagerTestProducts(platformId: Int!): CustomPlatformTestResult!
 
   """
   Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
@@ -5314,6 +5346,14 @@ type Query {
   allCountries: [Country!]!
   apiAccessKeys(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, enabled: Boolean, ids: [ID!], marketplace: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ApiAccessKeyPage!
   apiAccessLogs(id: ID!, page: Int! = 1, perPage: Int! = 25, status: Int): ApiAccessLogPage!
+  apiManagerHook(platformId: Int!): CustomPlatformHook!
+  apiManagerHookDeliveries(limit: Int, platformId: Int!): [CustomPlatformDelivery!]!
+  apiManagerLogs(page: Int! = 1, perPage: Int! = 25, status: Int): ApiAccessLogPage!
+  apiManagerOverview: ApiManagerOverview!
+  apiManagerProductsFeed(platformId: Int!): CustomPlatformFeed!
+  apiManagerProductsPreview(platformId: Int!): CustomPlatformPreview!
+  apiManagerProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
+  apiManagerSigningSecret(platformId: Int!): String!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!
