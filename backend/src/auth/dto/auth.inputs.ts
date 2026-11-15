@@ -29,8 +29,16 @@ export class RegisterInput {
   @Field()
   @IsString()
   @IsNotEmpty()
-  @Matches(/^\+?[0-9]{6,20}$/, { message: 'phone must be a valid number' })
+  @Matches(/^\+?[0-9]{4,20}$/, { message: 'phone must be a valid number' })
   phone!: string;
+
+  /** Selected dial code, digits only (`20`, `1268`). When sent, `phone` is
+   * the raw local part as typed and the server normalizes it to E.164 (see
+   * `normalizePhone`). Omitted by older clients that send a full `+…`. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/, { message: 'phoneDialCode must be 1-4 digits' })
+  phoneDialCode?: string;
 
   @Field() @IsEmail() @MaxLength(191) email!: string;
 
@@ -198,4 +206,20 @@ export class UpdateUserTimezoneInput {
   @IsString()
   @IsNotEmpty()
   timezone!: string;
+}
+
+/** Public phone check (register form live validation + /phone-checker). */
+@InputType()
+export class PhoneCheckInput {
+  @Field() @IsString() @MaxLength(64) phone!: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/, { message: 'dialCode must be 1-4 digits' })
+  dialCode?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[A-Za-z]{2}$/, { message: 'countryCode must be ISO-3166 alpha-2' })
+  countryCode?: string;
 }

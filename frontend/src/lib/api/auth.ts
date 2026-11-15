@@ -81,7 +81,10 @@ export interface RegisterInput {
   firstName: string;
   lastName: string;
   countryCode?: string;
+  /** Raw local part as typed when `phoneDialCode` is sent; the server normalizes. */
   phone?: string;
+  /** Selected dial code, digits only (`20`). */
+  phoneDialCode?: string;
   email: string;
   password: string;
   acceptTerms: boolean;
@@ -210,6 +213,31 @@ export async function me(): Promise<AuthUser> {
     { auth: true },
   );
   return me;
+}
+
+export interface PhoneCheck {
+  ok: boolean;
+  /** Exactly what register stores, e.g. `+201007415987`. */
+  e164?: string | null;
+  callingCode?: string | null;
+  nationalNumber?: string | null;
+  country?: string | null;
+  type?: string | null;
+  dialCodeSwitched: boolean;
+  reason?: string | null;
+  message?: string | null;
+}
+/** Public — the server's phone normalizer (same function register runs). */
+export async function checkPhone(input: {
+  phone: string;
+  dialCode?: string;
+  countryCode?: string;
+}): Promise<PhoneCheck> {
+  const { phoneCheck } = await gql<{ phoneCheck: PhoneCheck }>(
+    `query PhoneCheck($input: PhoneCheckInput!){ phoneCheck(input:$input){ ok e164 callingCode nationalNumber country type dialCodeSwitched reason message } }`,
+    { input },
+  );
+  return phoneCheck;
 }
 
 /**

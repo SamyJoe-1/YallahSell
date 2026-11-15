@@ -19,7 +19,9 @@ import { PhoneField } from "@/components/orders/PhoneField";
 import { COUNTRIES } from "@/lib/countries";
 import { phoneCodeForCountry } from "@/lib/phone-code";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
+import { sanitizePhoneInput, splitForField, usePhoneCheck } from "@/lib/phone/usePhoneCheck";
 import {
+  checkPhone,
   detectCountry,
   register,
   saveAdditionalInfo,
@@ -43,6 +45,7 @@ const STEPS = [
 /** Mode 2: the account form is the whole sign-up — nothing else is rendered. */
 const SINGLE_STEP = [{ label: "Account" }];
 
+const INVALID_PHONE = "This is not a valid phone number";
 const countryOptions: SelectOption[] = COUNTRIES.map((c) => ({
   value: c.code,
   label: `${c.name} (${c.dial})`,
@@ -108,6 +111,17 @@ export function RegisterWizard({
   // or picked by hand. Never a hardcoded country (it used to be Saudi for all).
   const [phoneCode, setPhoneCode] = React.useState("");
   const [phone, setPhone] = React.useState("");
+  // Live server check (same normalizer register runs). A valid number is
+  // rewritten in place to its clean local part — `+2001007415987` becomes
+  // `1007415987` under +20, an Egyptian number pasted under +966 flips the
+  // code to +20 (the selected COUNTRY is left alone).
+  // Runs 1s after the user stops typing; a valid answer rewrites the field.
+  const phoneCheck = usePhoneCheck(phone, phoneCode, country?.value, 1000, (r) => {
+    if (!r.ok || !r.e164 || !r.callingCode) return;
+    const next = splitForField(r.e164, r.callingCode, r.country, phoneCode);
+    if (next.code !== phoneCode) setPhoneCode(next.code);
+    if (next.local !== phone) setPhone(next.local);
+  });
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPw, setShowPw] = React.useState(false);
@@ -167,21 +181,34 @@ export function RegisterWizard({
     if (!lastName.trim()) fe.lastName = "Required";
     if (!country) fe.country = "Select your country";
     if (!phoneCode.trim()) fe.phone = "Select a country code";
-    else if (!/^[0-9]{5,15}$/.test(phone.trim())) fe.phone = "Enter a valid phone";
+    else if (!phone) fe.phone = "Enter your phone number";
     if (!EMAIL_RULE.test(email.trim())) fe.email = "Enter a valid email";
     if (!PASSWORD_RULE.test(password))
       fe.password = "8+ chars with upper, lower and a number";
     if (!terms) fe.terms = "You must accept the Terms to continue";
-    setFieldErr(fe);
-    if (Object.keys(fe).length) return;
 
     setLoading(true);
     try {
+      // Phone is checked on EVERY click, before `register` is called, even
+      // when other fields are still missing — all errors show at once. The
+      // live check may still be debouncing; the server re-runs it on register.
+      if (!fe.phone) {
+        const pc = await checkPhone({
+          phone,
+          dialCode: phoneCode,
+          countryCode: country?.value,
+        });
+        if (!pc.ok) fe.phone = INVALID_PHONE;
+      }
+      setFieldErr(fe);
+      if (Object.keys(fe).length) return;
+
       const res = await register({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         countryCode: country!.value,
-        phone: `+${phoneCode}${phone.trim()}`,
+        phone,
+        phoneDialCode: phoneCode,
         email: email.trim(),
         password,
         acceptTerms: terms,
@@ -320,9 +347,15 @@ export function RegisterWizard({
                       codes={WORLD_DIAL_CODES}
                       showCountryName
                       onCodeChange={setPhoneCode}
-                      onPhoneChange={(raw) => setPhone(raw.replace(/\D/g, ""))}
+                      onPhoneChange={(raw) => {
+                        // A stale submit error must not outlive the edit.
+                        setFieldErr((fe) => (fe.phone ? { ...fe, phone: "" } : fe));
+                        setPhone(sanitizePhoneInput(raw));
+                      }}
                     />
-                    {fieldErr.phone && <p className="mt-1.5 text-xs text-danger">{fieldErr.phone}</p>}
+                    {(fieldErr.phone || (phoneCheck.result && !phoneCheck.result.ok)) && (
+                      <p className="mt-1.5 text-xs text-danger">{fieldErr.phone || INVALID_PHONE}</p>
+                    )}
                   </div>
                   <Input label="Email" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} error={fieldErr.email} />
                   <Input

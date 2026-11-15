@@ -113,3 +113,18 @@ export class AuthConfig {
   /** Empty string when Google sign-in isn't configured; the button hides itself. */
   @Field() googleClientId!: string;
 }
+
+/** Result of `phoneCheck` — `e164` is exactly what register would store. */
+@ObjectType()
+export class PhoneCheck {
+  @Field() ok!: boolean;
+  @Field(() => String, { nullable: true }) e164?: string | null;
+  @Field(() => String, { nullable: true }) callingCode?: string | null;
+  @Field(() => String, { nullable: true }) nationalNumber?: string | null;
+  @Field(() => String, { nullable: true }) country?: string | null;
+  /** MOBILE | FIXED_LINE | FIXED_LINE_OR_MOBILE */
+  @Field(() => String, { nullable: true }) type?: string | null;
+  @Field() dialCodeSwitched!: boolean;
+  @Field(() => String, { nullable: true }) reason?: string | null;
+  @Field(() => String, { nullable: true }) message?: string | null;
+}

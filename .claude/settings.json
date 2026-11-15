@@ -27,12 +27,6 @@
       "Bash(git show*)",
       "Bash(git branch*)"
     ],
-    "ask": [
-      "Bash(npx prisma migrate *)",
-      "Bash(npx prisma db push*)",
-      "Bash(git push*)",
-      "Bash(git commit*)"
-    ],
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
@@ -41,6 +35,16 @@
       "Bash(npx prisma migrate reset*)",
       "Bash(git push --force*)",
       "Bash(rm -rf *)"
+    ],
+    "ask": [
+      "Bash(npx prisma migrate *)",
+      "Bash(npx prisma db push*)",
+      "Bash(git push*)",
+      "Bash(git commit*)"
     ]
+  },
+  "enabledPlugins": {
+    "superpowers@superpowers-marketplace": true,
+    "impeccable@impeccable": true
   }
 }

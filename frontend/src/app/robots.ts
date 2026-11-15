@@ -36,6 +36,8 @@ const DISALLOW = [
   "/forgot-password",
   // Temporary content editor. Also noindex'd on the page itself.
   "/home/mdf",
+  // Internal phone-normalizer test bench. Also noindex'd on the page itself.
+  "/phone-checker",
 ];
 
 export default function robots(): MetadataRoute.Robots {

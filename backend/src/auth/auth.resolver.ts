@@ -12,6 +12,7 @@ import {
   IdentityInput,
   LoginInput,
   LogoutInput,
+  PhoneCheckInput,
   RedeemAccessLinkInput,
   RefreshInput,
   RegisterInput,
@@ -33,6 +34,7 @@ import {
   LoginResult,
   OkResult,
   PasswordResetToken,
+  PhoneCheck,
   RegisterResult,
   SessionModel,
 } from './models/auth.models';
@@ -66,6 +68,19 @@ export class AuthResolver {
     return {
       countryCode: /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : null,
     };
+  }
+
+  /**
+   * Public phone normalization — the SAME function register runs, so the
+   * form's live check and /phone-checker show exactly what would be stored.
+   * Cache policy: none — pure CPU, no DB/Redis read to save. Rate-limited.
+   */
+  @Query(() => PhoneCheck)
+  phoneCheck(
+    @Args('input') input: PhoneCheckInput,
+    @Context() ctx: { req: any },
+  ): Promise<PhoneCheck> {
+    return this.auth.checkPhone(input, requestMeta(ctx.req));
   }
 
   // ── registration ──
