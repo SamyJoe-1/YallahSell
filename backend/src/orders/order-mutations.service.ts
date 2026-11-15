@@ -573,7 +573,7 @@ export class OrderMutationsService {
                   // words that pushed the client's name toward the clip point.
                   body:
                     to === 'confirmed'
-                      ? `${order.clientName} · stock reserved`
+                      ? `${order.clientName} · items reserved`
                       : `${order.clientName} · delivered`,
                   data: {
                     orderId: order.id.toString(),

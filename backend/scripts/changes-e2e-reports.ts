@@ -44,8 +44,8 @@ const rej = async (p: Promise<unknown>) => {
   console.log(`  (orders in window=${total}; groups: ${unmasked.statusGroups.map((x) => x.key + ':' + x.count).join(' ')})`);
   check('status groups sum == total orders in window', sumGroups === total, { sumGroups, total });
   const hold = g('on_hold');
-  const holdExpected = ['pending', 'processing', 'confirmed', 'no_answer'].reduce((a, s) => a + (byStatus[s] ?? 0), 0);
-  check('On Hold == pending+processing+confirmed+no_answer (SQL)', hold?.count === holdExpected, { got: hold?.count, holdExpected });
+  const holdExpected = ['pending', 'processing', 'no_answer'].reduce((a, s) => a + (byStatus[s] ?? 0), 0);
+  check('On Hold == pending+processing+no_answer (SQL)', hold?.count === holdExpected, { got: hold?.count, holdExpected });
   check('On Hold children sum == group', (hold?.children ?? []).reduce((a, c) => a + c.count, 0) === hold?.count, hold);
   const tr = g('in_transit');
   check('In transit == wfd+dip (SQL)', tr?.count === (byStatus.wfd ?? 0) + (byStatus.dip ?? 0), tr);

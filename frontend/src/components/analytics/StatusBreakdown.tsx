@@ -11,6 +11,7 @@ const COLORS: Record<string, string> = {
   on_hold: "#f97316",
   delayed: "#d946ef",
   cancelled: "#94a3b8",
+  confirmed: "#14b8a6",
   in_transit: "#0ea5e9",
   delivered: "#16a34a",
   returned: "#ef4444",

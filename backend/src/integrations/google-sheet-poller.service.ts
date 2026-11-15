@@ -703,6 +703,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       ref: string | null;
       outcome: 'success' | 'failed' | 'retrying';
       log?: string;
+      orderId?: string;
     }>,
   ): Promise<void> {
     if (entries.length === 0) return;
@@ -754,7 +755,11 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         // when it last ran. The reason is written for failed + retrying.
         fetch: now,
         logs:
-          e.outcome === 'success' ? '' : (e.log ?? 'Rejected.').slice(0, 200),
+          e.outcome === 'success'
+            ? e.orderId
+              ? `ID: ${e.orderId}`
+              : ''
+            : (e.log ?? 'Rejected.').slice(0, 200),
       })),
     );
 

@@ -180,7 +180,7 @@ export class AgentsPerformanceService {
       .digest('hex');
 
     const ver = await this.cache.version(AgentsPerformanceService.NS);
-    return this.cache.getOrLoad(`agp3:v${ver}:${sig}`, AgentsPerformanceService.TTL, () =>
+    return this.cache.getOrLoad(`agp4:v${ver}:${sig}`, AgentsPerformanceService.TTL, () =>
       this.build(scope, grain),
     );
   }
@@ -607,7 +607,7 @@ export class AgentsPerformanceService {
         SUM(CASE WHEN ${EXPECTED_IN} THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS expected_lift_base,
         SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_LOCAL_EXPR} ELSE 0 END) AS sales_lift_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${LIFT_BASE_EXPR}  ELSE 0 END) AS sales_lift_base,
-        SUM(o.status IN ('pending','processing','confirmed','no_answer')) AS hold,
+        SUM(o.status IN ('pending','processing','no_answer')) AS hold,
         SUM(o.status = 'delayed')                        AS delayed_n,
         SUM(o.status IN ('cancelled','duplicated'))      AS cancelled,
         SUM(o.status = 'returned')                       AS returned

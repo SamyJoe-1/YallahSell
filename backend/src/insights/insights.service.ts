@@ -87,16 +87,19 @@ export const STATUS_GROUPS: ReadonlyArray<{
   {
     key: 'on_hold',
     label: 'On Hold',
-    statuses: ['pending', 'processing', 'confirmed', 'no_answer'],
+    statuses: ['pending', 'processing', 'no_answer'],
     children: [
       { key: 'pending', label: 'Pending', statuses: ['pending'] },
-      { key: 'processing', label: 'Processing', statuses: ['processing', 'confirmed'] },
+      { key: 'processing', label: 'Processing', statuses: ['processing'] },
       { key: 'no_answer', label: 'No answer', statuses: ['no_answer'] },
     ],
   },
   // `delayed` stays its own group: orders waiting on a scheduled call-back.
   { key: 'delayed', label: 'Delayed', statuses: ['delayed'] },
   { key: 'cancelled', label: 'Cancelled', statuses: ['cancelled', 'duplicated'] },
+  // Confirmed is the call center's finished result, not "on hold". Own row
+  // (right after Cancelled) so the breakdown still sums to every order.
+  { key: 'confirmed', label: 'Confirmed', statuses: ['confirmed'] },
   {
     key: 'in_transit',
     label: 'In transit',
@@ -316,7 +319,7 @@ export class InsightsService {
      * they are merged here. Two Redis GETs on a warm read; still zero MySQL.
      */
     const [payload, counts] = await Promise.all([
-      this.cache.getOrLoad(`ins4:v${ver}:${sig}`, InsightsService.TTL, () =>
+      this.cache.getOrLoad(`ins5:v${ver}:${sig}`, InsightsService.TTL, () =>
         this.build(scope, grain),
       ),
       this.marketplaceCounts(scope),

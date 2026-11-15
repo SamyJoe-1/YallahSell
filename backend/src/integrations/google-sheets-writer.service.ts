@@ -38,6 +38,8 @@ export type WriterMode = 'account';
 
 const SHEETS_WRITE_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const TIMEOUT_MS = 15_000;
+/** Rows per `values.batchUpdate` (≤3 ranges each) — keeps bodies well under Sheets limits. */
+const CHECKPOINT_CHUNK_ROWS = 500;
 
 /** The three columns this platform owns inside the merchant's tab. */
 export const CHECKPOINT_HEADERS = {
@@ -280,6 +282,26 @@ export class GoogleSheetsWriterService {
    * (badge revoke vs "retry next poll").
    */
   async writeCheckpoints(
+    writerToken: string,
+    spreadsheetId: string,
+    sheetName: string | null,
+    cols: CheckpointColumns,
+    rows: CheckpointWrite[],
+  ): Promise<void> {
+    // A huge fetch is stamped in bounded bulk requests (never one per order,
+    // never one unbounded body).
+    for (let i = 0; i < rows.length; i += CHECKPOINT_CHUNK_ROWS) {
+      await this.writeCheckpointChunk(
+        writerToken,
+        spreadsheetId,
+        sheetName,
+        cols,
+        rows.slice(i, i + CHECKPOINT_CHUNK_ROWS),
+      );
+    }
+  }
+
+  private async writeCheckpointChunk(
     writerToken: string,
     spreadsheetId: string,
     sheetName: string | null,

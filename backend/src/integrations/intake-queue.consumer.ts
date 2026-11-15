@@ -36,6 +36,8 @@ interface SheetStamp {
   ref: string | null;
   outcome: 'success' | 'failed' | 'retrying';
   log?: string;
+  /** Platform order created from these rows — written as `ID: <id>` on success. */
+  orderId?: string;
 }
 
 @Injectable()
@@ -145,7 +147,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
       const { orderId } = await this.ingest.run(job);
       if (isSheet && orderId) sheetOrders.push(BigInt(orderId));
       // `run()` flipped the job to `done` inside its own transaction.
-      this.collectStamp(job, stamps, 'success');
+      this.collectStamp(job, stamps, 'success', undefined, orderId);
     } catch (e) {
       // A sheet row can always be fixed by its owner, so a "terminal" order
       // validation error still gets the full retry ladder; only a vanished row
@@ -174,6 +176,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
     stamps: Map<number, SheetStamp[]>,
     outcome: 'success' | 'failed' | 'retrying',
     log?: string,
+    orderId?: string,
   ): void {
     if (job.source !== 'google_sheet') return;
     const h = job.headersJson;
@@ -209,7 +212,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
     }
     if (rows.length === 0) return;
     const list = stamps.get(sheetRowId) ?? [];
-    list.push({ rows, ref: null, outcome, log });
+    list.push({ rows, ref: null, outcome, log, orderId });
     stamps.set(sheetRowId, list);
   }
 }
