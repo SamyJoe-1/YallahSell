@@ -692,6 +692,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Stamp `success` / `failed` on the sheet rows of one integration, batched.
+   * Resolves `false` when the sheet could not be written (caller may retry).
    * `success` rows also get `fetch` = now and drop out of the failed list;
    * `failed` rows get `fetch_logs` = the reason and join the failed list so a
    * later poll re-checks whether the merchant cleared them.
@@ -705,8 +706,8 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       log?: string;
       orderId?: string;
     }>,
-  ): Promise<void> {
-    if (entries.length === 0) return;
+  ): Promise<boolean> {
+    if (entries.length === 0) return true;
     const row = await this.db.integrationGoogleSheet.findUnique({
       where: { id: sheetRowId },
       select: {
@@ -717,7 +718,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         syncStateJson: true,
       },
     });
-    if (!row?.spreadsheetId || !row.oauthAccountId) return;
+    if (!row?.spreadsheetId || !row.oauthAccountId) return true;
 
     const state = readSyncState(row.syncStateJson);
     const res = await this.writer.resolveWriter(row.oauthAccountId);
@@ -726,7 +727,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       GoogleSheetPollerService.logger.warn(
         `stampOutcome: sheet ${sheetRowId} not ready (writer=${!!res.writer}, cols=${!!state.cols}) — deferred to next poll`,
       );
-      return;
+      return false;
     }
 
     let token: string;
@@ -736,7 +737,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
           ? await this.oauth.accessTokenFor(row.oauthAccountId)
           : await res.writer.token();
     } catch {
-      return;
+      return false;
     }
 
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -775,7 +776,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       GoogleSheetPollerService.logger.error(
         `stampOutcome: write failed for sheet ${sheetRowId}: ${errText(e)}`,
       );
-      return;
+      return false;
     }
 
     // Update the failed list.
@@ -801,6 +802,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         },
       })
       .catch(() => undefined);
+    return true;
   }
 
   /* ══════════════════════════════════════════════════════════════════════

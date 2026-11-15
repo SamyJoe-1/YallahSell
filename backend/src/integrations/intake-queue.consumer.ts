@@ -47,8 +47,17 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
   /** A generous ceiling per tick — thousands/day is a few per minute. */
   private static readonly BATCH = 100;
 
+  /** Done orders wait this long (from the FIRST one) before one bulk sheet write. */
+  private static readonly DONE_WINDOW_MS = 60_000;
+  private static readonly DONE_MAX_ATTEMPTS = 3;
+
   private timer?: NodeJS.Timeout;
   private draining = false;
+  // Done (order created, immutable) sheet rows awaiting their `ID: <id>` write.
+  // Event-driven: the first done opens a window, nothing runs while it is empty.
+  private doneBuf = new Map<number, SheetStamp[]>();
+  private doneTimer?: NodeJS.Timeout;
+  private doneAttempts = 0;
 
   constructor(
     private readonly queue: IntakeQueueService,
@@ -68,6 +77,8 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.doneTimer) clearTimeout(this.doneTimer);
+    void this.flushDone();
   }
 
   /** Fire-and-forget nudge from the webhook door. */
@@ -147,7 +158,10 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
       const { orderId } = await this.ingest.run(job);
       if (isSheet && orderId) sheetOrders.push(BigInt(orderId));
       // `run()` flipped the job to `done` inside its own transaction.
-      this.collectStamp(job, stamps, 'success', undefined, orderId);
+      // Done = order exists for good. Its sheet write is decoupled: it joins
+      // the 60s bulk window and can fail without touching the order.
+      this.collectStamp(job, this.doneBuf, 'success', undefined, orderId);
+      this.armDoneFlush(IntakeQueueConsumer.DONE_WINDOW_MS);
     } catch (e) {
       // A sheet row can always be fixed by its owner, so a "terminal" order
       // validation error still gets the full retry ladder; only a vanished row
@@ -168,6 +182,55 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
         );
       }
     }
+  }
+
+  private armDoneFlush(ms: number): void {
+    if (this.doneTimer || this.doneBuf.size === 0) return;
+    this.doneTimer = setTimeout(() => void this.flushDone(), ms);
+    this.doneTimer.unref();
+  }
+
+  /** One bulk write per sheet for everything that finished in the window. */
+  private async flushDone(): Promise<void> {
+    this.doneTimer = undefined;
+    const batch = this.doneBuf;
+    if (batch.size === 0) return;
+    this.doneBuf = new Map();
+    let anyFailed = false;
+    for (const [sheetRowId, entries] of batch) {
+      const ok = await this.sheetPoller
+        .stampOutcome(sheetRowId, entries)
+        .catch((e: unknown) => {
+          IntakeQueueConsumer.logger.error(
+            `done-stamp flush failed for gsheet ${sheetRowId}: ${
+              e instanceof Error ? e.message : String(e)
+            }`,
+          );
+          return false;
+        });
+      if (ok) continue;
+      anyFailed = true;
+      // Put the unwritten rows back ahead of anything that arrived meanwhile.
+      this.doneBuf.set(sheetRowId, [
+        ...entries,
+        ...(this.doneBuf.get(sheetRowId) ?? []),
+      ]);
+    }
+    if (!anyFailed) {
+      this.doneAttempts = 0;
+      this.armDoneFlush(IntakeQueueConsumer.DONE_WINDOW_MS);
+      return;
+    }
+    this.doneAttempts++;
+    if (this.doneAttempts >= IntakeQueueConsumer.DONE_MAX_ATTEMPTS) {
+      IntakeQueueConsumer.logger.error(
+        `giving up writing order IDs to sheet after ${this.doneAttempts} attempts (orders are unaffected)`,
+      );
+      this.doneAttempts = 0;
+      this.doneBuf = new Map();
+      return;
+    }
+    this.armDoneFlush(IntakeQueueConsumer.DONE_WINDOW_MS * this.doneAttempts);
   }
 
   /** Parse the `x-gsheet-*` headers a sheet poll attached and queue a stamp. */
