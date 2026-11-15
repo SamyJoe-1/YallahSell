@@ -760,6 +760,12 @@ export class UserInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(60) username?: string;
   @Field() @IsString() @MaxLength(191) email!: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) phone?: string;
+  /** Selected dial code, digits only. When sent, `phone` is the raw local
+   * part and the server normalizes it to E.164 (see `normalizePhone`). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/, { message: 'phoneDialCode must be 1-4 digits' })
+  phoneDialCode?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
   @Field() @IsString() @IsIn(['draft', 'active', 'suspended', 'banned']) status!: string;
   @Field({ defaultValue: true }) @IsBoolean() twoFactorEmail: boolean = true;

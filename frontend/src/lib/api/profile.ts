@@ -55,7 +55,9 @@ export interface SaveProfileInput {
   userId?: string;
   firstName: string;
   lastName: string;
+  /** Raw local part when `phoneDialCode` is sent; the server normalizes. */
   phone?: string;
+  phoneDialCode?: string;
   avatar?: string;
   banner?: string;
   countryCode?: string;

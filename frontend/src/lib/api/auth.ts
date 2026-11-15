@@ -259,7 +259,9 @@ export function detectCountry(): Promise<string | null> {
 /** Fill the country + phone an account arrived without (Google sign-in). */
 export async function completeMyProfile(input: {
   countryCode: string;
+  /** Raw local part; the server normalizes it with `phoneDialCode`. */
   phone: string;
+  phoneDialCode?: string;
 }): Promise<void> {
   await gql(
     `mutation CompleteMyProfile($input: CompleteProfileInput!){ completeMyProfile(input:$input){ ok } }`,

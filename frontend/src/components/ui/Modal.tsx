@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useI18n } from "@/lib/i18n";
+import { useOptionalI18n } from "@/lib/i18n";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 
@@ -71,7 +71,9 @@ export function Modal({
   // Every modal that sets `busy` gets the working overlay for free, shown in
   // the SAME render that disables the buttons (no delay: a delayed overlay
   // appears only after the page stalls, which is exactly when it is needed).
-  const { t } = useI18n();
+  // Optional: Modal also renders on public pages (register Terms/Policy)
+  // that have no LocaleProvider — throwing there crashed the whole page.
+  const i18n = useOptionalI18n();
   const showBusy = busy;
 
   // Escape closes; the page behind stops scrolling. Both are undone on close,
@@ -182,7 +184,7 @@ export function Modal({
           >
             <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-[var(--border)] border-t-[var(--color-primary,#2563eb)]" />
             <span className="text-sm font-medium text-[var(--text-body)]">
-              {busyLabel ?? t("common.working")}
+              {busyLabel ?? (i18n ? i18n.t("common.working") : "Working… please wait")}
             </span>
           </div>
         ) : null}

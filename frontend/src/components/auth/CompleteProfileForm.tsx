@@ -11,6 +11,13 @@ import { COUNTRIES } from "@/lib/countries";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 import { phoneCodeForCountry } from "@/lib/phone-code";
 import {
+  INVALID_PHONE,
+  sanitizePhoneInput,
+  splitForField,
+  usePhoneCheck,
+} from "@/lib/phone/usePhoneCheck";
+import {
+  checkPhone,
   completeMyProfile,
   detectCountry,
   logout,
@@ -47,6 +54,14 @@ export function CompleteProfileForm() {
   const [country, setCountry] = React.useState<SelectOption | null>(null);
   const [phoneCode, setPhoneCode] = React.useState("");
   const [phone, setPhone] = React.useState("");
+  // Same live server check as register: 1s after typing stops, a valid
+  // number is rewritten to its clean local part (code switched if needed).
+  const phoneCheck = usePhoneCheck(phone, phoneCode, country?.value, 1000, (r) => {
+    if (!r.ok || !r.e164 || !r.callingCode) return;
+    const next = splitForField(r.e164, r.callingCode, r.country, phoneCode);
+    if (next.code !== phoneCode) setPhoneCode(next.code);
+    if (next.local !== phone) setPhone(next.local);
+  });
 
   React.useEffect(() => {
     if (!authStore.isAuthenticated) {
@@ -91,16 +106,25 @@ export function CompleteProfileForm() {
     const fe: Record<string, string> = {};
     if (!country) fe.country = "Select your country";
     if (!phoneCode.trim()) fe.phone = "Select a country code";
-    else if (!/^[0-9]{5,15}$/.test(phone.trim())) fe.phone = "Enter a valid phone";
-    setFieldErr(fe);
+    else if (!phone) fe.phone = INVALID_PHONE;
     setError(null);
-    if (Object.keys(fe).length) return;
 
     setLoading(true);
     try {
+      // Phone checked on every click, before the save is sent.
+      if (!fe.phone) {
+        const pc = await checkPhone({ phone, dialCode: phoneCode, countryCode: country?.value });
+        if (!pc.ok) fe.phone = INVALID_PHONE;
+      }
+      setFieldErr(fe);
+      if (Object.keys(fe).length) {
+        setLoading(false);
+        return;
+      }
       await completeMyProfile({
         countryCode: country!.value,
-        phone: `+${phoneCode}${phone.trim()}`,
+        phone,
+        phoneDialCode: phoneCode,
       });
       router.replace("/dashboard/get-started");
     } catch (err) {
@@ -153,10 +177,13 @@ export function CompleteProfileForm() {
               codes={WORLD_DIAL_CODES}
               showCountryName
               onCodeChange={setPhoneCode}
-              onPhoneChange={(raw) => setPhone(raw.replace(/\D/g, ""))}
+              onPhoneChange={(raw) => {
+                setFieldErr((fe) => (fe.phone ? { ...fe, phone: "" } : fe));
+                setPhone(sanitizePhoneInput(raw));
+              }}
             />
-            {fieldErr.phone && (
-              <p className="mt-1.5 text-xs text-danger">{fieldErr.phone}</p>
+            {(fieldErr.phone || (phoneCheck.result && !phoneCheck.result.ok)) && (
+              <p className="mt-1.5 text-xs text-danger">{fieldErr.phone || INVALID_PHONE}</p>
             )}
           </div>
         </div>

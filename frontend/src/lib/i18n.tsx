@@ -18,13 +18,14 @@ import * as React from "react";
 import {
   LocaleProviderBase,
   useI18n,
+  useOptionalI18n,
   isRtl,
   LOCALE_KEY,
   type Locale,
   type Translate,
 } from "./i18n-core";
 
-export { useI18n, isRtl, LOCALE_KEY };
+export { useI18n, useOptionalI18n, isRtl, LOCALE_KEY };
 export type { Locale, Translate };
 
 const en = {

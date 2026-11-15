@@ -34,6 +34,7 @@ import { AppException } from '../common/errors/app.exception';
 import { DEFAULT_TIMEZONE, timezoneForCountry } from '../common/datetime/country-timezone';
 import { ErrorCode } from '../common/errors/error-codes';
 import { normalizePhone } from '../common/phone/phone-normalizer';
+import { requireValidPhone } from '../common/phone/phone.guard';
 import {
   AdditionalInfoInput,
   CompleteProfileInput,
@@ -360,18 +361,11 @@ export class AuthService {
     const email = input.email.trim().toLowerCase();
     // Never trust the client's formatting: the stored phone is always the
     // server-normalized E.164 (`+201007415987`), whatever was typed.
-    const checkedPhone = normalizePhone({
+    const phone = requireValidPhone({
       raw: input.phone,
       dialCode: input.phoneDialCode,
       country: input.countryCode,
     });
-    if (!checkedPhone.ok) {
-      throw AppException.validation(checkedPhone.message, {
-        field: 'phone',
-        reason: checkedPhone.reason,
-      });
-    }
-    const phone = checkedPhone.e164;
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
       throw AppException.conflict(
@@ -1200,7 +1194,12 @@ export class AuthService {
     input: CompleteProfileInput,
   ): Promise<void> {
     const countryCode = input.countryCode.trim().toUpperCase();
-    const phone = input.phone.trim();
+    // Server-normalized E.164, same rules as register.
+    const phone = requireValidPhone({
+      raw: input.phone,
+      dialCode: input.phoneDialCode,
+      country: countryCode,
+    });
 
     const taken = await this.prisma.user.findFirst({
       where: { phone, NOT: { id: userId } },

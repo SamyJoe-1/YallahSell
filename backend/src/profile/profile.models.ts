@@ -5,6 +5,7 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -119,6 +120,12 @@ export class SaveProfileInput {
   @Field() @IsString() @MaxLength(120) firstName!: string;
   @Field() @IsString() @MaxLength(120) lastName!: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) phone?: string;
+  /** Selected dial code, digits only. When sent, `phone` is the raw local
+   * part and the server normalizes it to E.164 (see `resolvePhoneForSave`). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/, { message: 'phoneDialCode must be 1-4 digits' })
+  phoneDialCode?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) avatar?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) banner?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;

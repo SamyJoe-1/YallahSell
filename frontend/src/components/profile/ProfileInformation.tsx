@@ -21,6 +21,13 @@ import { friendlyMessage } from "@/lib/useResource";
 import { SocialIcon } from "./social-icons";
 import { ProfileMediaField } from "./ProfileMediaField";
 import { PhoneField } from "@/components/orders/PhoneField";
+import { checkPhone } from "@/lib/api/auth";
+import {
+  INVALID_PHONE,
+  sanitizePhoneInput,
+  splitForField,
+  usePhoneCheck,
+} from "@/lib/phone/usePhoneCheck";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { COUNTRIES } from "@/lib/countries";
@@ -133,6 +140,7 @@ function buildProfileSchema(canEditIdentity: boolean): FormSchema<ProfileValues>
 const PROFILE_SERVER_FIELDS: Array<ServerFieldRule<ProfileValues>> = [
   { match: /handle .* is taken/i, field: "username" },
   { match: /is already registered|email .* (taken|in use)/i, field: "email" },
+  { match: /not a valid phone number/i, field: "phone" },
 ];
 
 /**
@@ -190,6 +198,20 @@ export function ProfileInformation({
     () => splitPhone(profile.phone ?? "", profile.countryCode).number,
   );
   const [countryCode, setCountryCode] = React.useState(profile.countryCode ?? "");
+  // Same live server check as register: 1s after typing stops; a valid number
+  // is rewritten to its clean local part (code switched if needed).
+  const phoneCheck = usePhoneCheck(phoneNumber, phoneCode, countryCode, 1000, (r) => {
+    if (!r.ok || !r.e164 || !r.callingCode) return;
+    const next = splitForField(r.e164, r.callingCode, r.country, phoneCode);
+    if (next.code !== phoneCode) setPhoneCode(next.code);
+    if (next.local !== phoneNumber) setPhoneNumber(next.local);
+  });
+  /** The stored phone, untouched — a legacy value is not re-validated (the
+   *  server keeps it as-is too), so an unrelated edit is never blocked. */
+  const phoneUnchanged =
+    !!profile.phone &&
+    profile.phone === (phoneCode ? `+${phoneCode}${phoneNumber.trim()}` : phoneNumber.trim());
+  const phoneLiveInvalid = !!phoneCheck.result && !phoneCheck.result.ok && !phoneUnchanged;
   const [timezone, setTimezone] = React.useState(profile.timezone ?? DEFAULT_TIMEZONE);
   const [avatar, setAvatar] = React.useState(profile.avatar ?? "");
   const [banner, setBanner] = React.useState(profile.banner ?? "");
@@ -287,12 +309,27 @@ export function ProfileInformation({
 
     setBusy(true);
     try {
+      // Phone checked on every save, before the mutation is sent.
+      const rawPhone = phoneNumber.trim();
+      if (rawPhone && !phoneUnchanged) {
+        const pc = await checkPhone({
+          phone: rawPhone,
+          dialCode: phoneCode || undefined,
+          countryCode: countryCode || undefined,
+        });
+        if (!pc.ok) {
+          setErrors((e) => ({ ...e, phone: INVALID_PHONE }));
+          notify.error(INVALID_PHONE, { title: "Check this field" });
+          return;
+        }
+      }
       await saveProfile(
         {
           ...(profile.isSelf ? {} : { userId: profile.id }),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          phone: phone.trim() || undefined,
+          phone: phoneNumber.trim() || undefined,
+          phoneDialCode: phoneNumber.trim() && phoneCode ? phoneCode : undefined,
           avatar: avatar.trim() || undefined,
           banner: banner.trim() || undefined,
           countryCode: countryCode.trim().toUpperCase() || undefined,
@@ -458,7 +495,10 @@ export function ProfileInformation({
           </div>
 
           {/* Phone row */}
-          <FieldShell label="Phone">
+          <FieldShell
+            label="Phone"
+            error={errors.phone || (phoneLiveInvalid ? INVALID_PHONE : undefined)}
+          >
             <PhoneField
               code={phoneCode}
               phone={phoneNumber}
@@ -466,7 +506,10 @@ export function ProfileInformation({
               showCountryName
               disabled={ro}
               onCodeChange={setPhoneCode}
-              onPhoneChange={setPhoneNumber}
+              onPhoneChange={(v) => {
+                setErrors((e) => (e.phone ? { ...e, phone: "" } : e));
+                setPhoneNumber(sanitizePhoneInput(v));
+              }}
             />
           </FieldShell>
 

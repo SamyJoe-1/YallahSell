@@ -1655,6 +1655,7 @@ type CollectionTile {
 input CompleteProfileInput {
   countryCode: String!
   phone: String!
+  phoneDialCode: String
 }
 
 input ConnectStoreDomainInput {
@@ -6243,6 +6244,7 @@ input SaveProfileInput {
   firstName: String!
   lastName: String!
   phone: String
+  phoneDialCode: String
   socials: [ProfileSocialInput!]
   storeName: String
   timezone: String
@@ -7204,6 +7206,7 @@ input UserInput {
   id: ID
   lastName: String!
   phone: String
+  phoneDialCode: String
   primaryRoleId: ID
   roleIds: [ID!]
   status: String!

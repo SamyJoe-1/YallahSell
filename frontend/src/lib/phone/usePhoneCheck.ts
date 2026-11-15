@@ -13,6 +13,9 @@ import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
  * server will refuse, and no ~150 KB metadata ships to the browser.
  */
 
+/** The one message users see for any bad phone (matches the backend). */
+export const INVALID_PHONE = "This is not a valid phone number";
+
 /** Arabic-Indic/Persian digits → ASCII; keeps digits and one leading "+". */
 export function sanitizePhoneInput(raw: string): string {
   const ascii = raw

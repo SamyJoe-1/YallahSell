@@ -381,7 +381,9 @@ export interface UserInput {
   firstName: string;
   lastName: string;
   email: string;
+  /** Raw local part when `phoneDialCode` is sent; the server normalizes. */
   phone?: string;
+  phoneDialCode?: string;
   countryCode?: string;
   status: string;
   twoFactorEmail: boolean;

@@ -196,8 +196,14 @@ export class CompleteProfileInput {
   @Field()
   @IsString()
   @IsNotEmpty()
-  @Matches(/^\+?[0-9]{6,20}$/, { message: 'phone must be a valid number' })
+  @Matches(/^\+?[0-9]{4,20}$/, { message: 'phone must be a valid number' })
   phone!: string;
+
+  /** Selected dial code, digits only — see RegisterInput.phoneDialCode. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/, { message: 'phoneDialCode must be 1-4 digits' })
+  phoneDialCode?: string;
 }
 
 @InputType()

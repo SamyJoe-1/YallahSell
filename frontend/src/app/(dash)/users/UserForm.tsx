@@ -27,6 +27,14 @@ import {
 } from "@/lib/api/admin";
 import { fetchUserProfile, type UserProfile } from "@/lib/api/profile";
 import { PhoneField } from "@/components/orders/PhoneField";
+import { checkPhone } from "@/lib/api/auth";
+import { GraphQLError } from "@/lib/graphql";
+import {
+  INVALID_PHONE,
+  sanitizePhoneInput,
+  splitForField,
+  usePhoneCheck,
+} from "@/lib/phone/usePhoneCheck";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { COUNTRIES } from "@/lib/countries";
@@ -170,6 +178,10 @@ export function UserForm({ userId }: { userId?: string }) {
 
   const [roles, setRoles] = React.useState<RoleChip[]>([]);
   const [row, setRow] = React.useState<AdminUserRow | null>(null);
+  /** The stored phone, exactly as loaded — a legacy value the admin did not
+   *  touch is not re-validated (the server keeps it as-is too). */
+  const isUnchangedPhone = (code: string, number: string): boolean =>
+    !!row?.phone && row.phone === (code ? `+${code}${number.trim()}` : number.trim());
   /** The Profile section's own data — null while loading, or when it failed
    *  to load (that section is simply omitted; the Access card still works). */
   const [profile, setProfile] = React.useState<UserProfile | null>(null);
@@ -202,22 +214,36 @@ export function UserForm({ userId }: { userId?: string }) {
     // Keyed per row, so a half-finished new user and an edit of user 12 can
     // never restore into each other. Expires after an hour.
     draft: { key: isEdit ? `user:${userId}` : "user:new" },
-    serverFields: [{ match: /is already registered/i, field: "email" }],
+    serverFields: [
+      { match: /is already registered/i, field: "email" },
+      { match: /not a valid phone number/i, field: "phoneNumber" },
+    ],
     onSubmit: async (v) => {
       // The primary is always a member — sent explicitly so the client and the
       // server agree rather than relying on the server to repair it.
       const ids = new Set(v.roleIds);
       if (v.primaryRoleId) ids.add(v.primaryRoleId);
 
-      const phone = v.phoneCode
-        ? `+${v.phoneCode}${v.phoneNumber.trim()}`
-        : v.phoneNumber.trim();
+      // Phone checked on every save, before the mutation is sent — except an
+      // untouched legacy value, which the server also keeps as-is.
+      const phone = v.phoneNumber.trim();
+      if (phone && !isUnchangedPhone(v.phoneCode, phone)) {
+        const pc = await checkPhone({
+          phone,
+          dialCode: v.phoneCode || undefined,
+          countryCode: v.countryCode || undefined,
+        });
+        if (!pc.ok) {
+          throw new GraphQLError(INVALID_PHONE, "VALIDATION_ERROR", undefined, { field: "phone" });
+        }
+      }
       await saveUser({
         ...(userId ? { id: userId } : {}),
         firstName: v.firstName.trim(),
         lastName: v.lastName.trim(),
         email: v.email.trim().toLowerCase(),
         phone: phone || undefined,
+        phoneDialCode: phone && v.phoneCode ? v.phoneCode : undefined,
         countryCode: v.countryCode.trim().toUpperCase() || undefined,
         status: v.status,
         twoFactorEmail: v.twoFactorEmail,
@@ -228,6 +254,25 @@ export function UserForm({ userId }: { userId?: string }) {
   });
 
   const { reset } = form;
+
+  // Same live server check as register: 1s after typing stops; a valid number
+  // is rewritten to its clean local part (code switched if needed).
+  const phoneCheck = usePhoneCheck(
+    form.values.phoneNumber,
+    form.values.phoneCode,
+    form.values.countryCode,
+    1000,
+    (r) => {
+      if (!r.ok || !r.e164 || !r.callingCode) return;
+      const next = splitForField(r.e164, r.callingCode, r.country, form.values.phoneCode);
+      if (next.code !== form.values.phoneCode) form.setValue("phoneCode", next.code);
+      if (next.local !== form.values.phoneNumber) form.setValue("phoneNumber", next.local);
+    },
+  );
+  const phoneLiveInvalid =
+    !!phoneCheck.result &&
+    !phoneCheck.result.ok &&
+    !isUnchangedPhone(form.values.phoneCode, form.values.phoneNumber);
 
   // Role options are identical for every user, so they load once per mount
   // rather than riding on every row of the table behind this page.
@@ -463,14 +508,17 @@ export function UserForm({ userId }: { userId?: string }) {
                 onChange={(v) => form.setValue("email", v)}
                 maxLength={191}
               />
-              <FieldShell label="Phone">
+              <FieldShell
+                label="Phone"
+                error={form.errors.phoneNumber || (phoneLiveInvalid ? INVALID_PHONE : undefined)}
+              >
                 <PhoneField
                   code={form.values.phoneCode}
                   phone={form.values.phoneNumber}
                   codes={WORLD_DIAL_CODES}
                   showCountryName
                   onCodeChange={(v) => form.setValue("phoneCode", v)}
-                  onPhoneChange={(v) => form.setValue("phoneNumber", v)}
+                  onPhoneChange={(v) => form.setValue("phoneNumber", sanitizePhoneInput(v))}
                 />
               </FieldShell>
               <FieldShell label="Country">

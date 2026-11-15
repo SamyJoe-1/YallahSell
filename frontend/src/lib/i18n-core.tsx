@@ -127,6 +127,12 @@ export function LiteLocaleProvider({
   );
 }
 
+/** Like `useI18n`, but null outside a provider — for shared primitives
+ * (Modal) that also render on public pages with no dashboard catalogue. */
+export function useOptionalI18n(): I18nContextValue | null {
+  return React.useContext(I18nContext);
+}
+
 export function useI18n(): I18nContextValue {
   const ctx = React.useContext(I18nContext);
   if (!ctx) throw new Error("useI18n must be used inside <LocaleProvider>");

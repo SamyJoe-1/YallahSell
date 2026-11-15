@@ -15,6 +15,7 @@ import { AppException } from '../common/errors/app.exception';
 import { timezoneForCountry } from '../common/datetime/country-timezone';
 import { assertActorOutranksTarget } from '../authz/rank';
 import { USER_SCOPE_ALLOWED_PERMISSIONS } from '../authz/user-scope-permissions';
+import { resolvePhoneForSave } from '../common/phone/phone.guard';
 import {
   ACCESS_LINK_TTL_SEC,
   accessLinkRedisKey,
@@ -801,12 +802,19 @@ export class AdminCrudService {
       ? this.normalizeUsername(input.username)
       : (before?.username ?? (await this.deriveUsername(email)));
 
+    const phone = resolvePhoneForSave({
+      raw: input.phone,
+      dialCode: input.phoneDialCode,
+      country: input.countryCode,
+      current: before?.phone,
+    });
+
     const data = {
       firstName: input.firstName,
       lastName: input.lastName,
       username,
       email,
-      phone: input.phone ?? null,
+      phone,
       countryCode: input.countryCode?.toUpperCase() ?? null,
       status: input.status as 'draft' | 'active' | 'suspended' | 'banned',
       twoFactorEmail: input.twoFactorEmail,

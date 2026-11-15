@@ -19,7 +19,12 @@ import { PhoneField } from "@/components/orders/PhoneField";
 import { COUNTRIES } from "@/lib/countries";
 import { phoneCodeForCountry } from "@/lib/phone-code";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
-import { sanitizePhoneInput, splitForField, usePhoneCheck } from "@/lib/phone/usePhoneCheck";
+import {
+  INVALID_PHONE,
+  sanitizePhoneInput,
+  splitForField,
+  usePhoneCheck,
+} from "@/lib/phone/usePhoneCheck";
 import {
   checkPhone,
   detectCountry,
@@ -45,7 +50,6 @@ const STEPS = [
 /** Mode 2: the account form is the whole sign-up — nothing else is rendered. */
 const SINGLE_STEP = [{ label: "Account" }];
 
-const INVALID_PHONE = "This is not a valid phone number";
 const countryOptions: SelectOption[] = COUNTRIES.map((c) => ({
   value: c.code,
   label: `${c.name} (${c.dial})`,

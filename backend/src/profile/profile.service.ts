@@ -6,6 +6,7 @@ import { AuthzService } from '../authz/authz.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import { isValidTimeZone } from '../common/datetime/zoned-time';
+import { resolvePhoneForSave } from '../common/phone/phone.guard';
 import { ProfileSocialModel, SaveProfileInput, UserProfileModel } from './profile.models';
 import { findPlatform, normalizeSocialUrl, SOCIAL_PLATFORMS } from './social-platforms';
 import { ORDER_DOC_NS } from '../orders/orders.cache';
@@ -278,7 +279,12 @@ export class ProfileService {
       lastName,
       username,
       email,
-      phone: input.phone?.trim() || null,
+      phone: resolvePhoneForSave({
+        raw: input.phone,
+        dialCode: input.phoneDialCode,
+        country: input.countryCode,
+        current: before.phone,
+      }),
       avatar: input.avatar?.trim() || null,
       banner: input.banner?.trim() || null,
       countryCode: input.countryCode?.trim().toUpperCase() || null,
