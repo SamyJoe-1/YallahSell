@@ -450,7 +450,7 @@ export class QsShipmentService {
              last_error_code = NULL, request_json = ${JSON.stringify(payload)}
        WHERE id = ${row.id}`;
     // The order now has an AWB — the orders list must show it at once.
-    await this.orders.invalidateQs(o.id);
+    await this.orders.invalidateAwbWrite(o.id);
     await this.purgeStaleRows(o.id, epoch);
     const moved = opts.moveOrders
       ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
@@ -925,7 +925,7 @@ export class QsShipmentService {
         last_error = NULL, move_error = NULL, terminal_at = NULL,
         final_moved_at = NULL, order_moved_at = NULL,
         pushed_at = COALESCE(pushed_at, NOW())`;
-    await this.orders.invalidateQs(o.id);
+    await this.orders.invalidateAwbWrite(o.id);
     await this.purgeStaleRows(o.id, epoch);
     return true;
   }

@@ -34,7 +34,7 @@
  */
 
 import { entityFeedKey } from '../activity/activity.types';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
@@ -326,6 +326,7 @@ export interface Viewer {
 
 @Injectable()
 export class OrdersService {
+  private readonly log = new Logger(OrdersService.name);
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
@@ -594,7 +595,9 @@ export class OrdersService {
         SELECT DISTINCT order_id FROM qs_shipments
          WHERE awb IN (${Prisma.join(tokens)})`;
       return rows.map((r) => BigInt(r.order_id));
-    } catch {
+    } catch (e) {
+      // Never silent: a failing lookup used to read as "no such AWB".
+      this.log.error(`AWB search lookup failed: ${e instanceof Error ? e.message : String(e)}`);
       return [];
     }
   }
@@ -1182,6 +1185,17 @@ export class OrdersService {
   /** Call right after ANY write of a shipment's AWB or status commits. */
   async invalidateQs(...orderIds: bigint[]): Promise<void> {
     await this.cache.del(...orderIds.map((id) => `qs:info:${id}`));
+  }
+
+  /**
+   * An AWB was just written/changed: also orphan cached order lists, whose
+   * search results (an AWB search resolves to order ids) may hold a stale
+   * "no match" from before the parcel existed. Rare event (push / Edit AWB),
+   * so the namespace bump is cheap; status-only webhooks keep using invalidateQs.
+   */
+  async invalidateAwbWrite(orderId: bigint): Promise<void> {
+    await this.invalidateQs(orderId);
+    await this.cache.bumpVersion(ORDER_LIST_NS);
   }
 
   /** Same, when only the shipment id is at hand. */

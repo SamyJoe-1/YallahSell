@@ -224,7 +224,7 @@ export class QsTrackingService {
       return { shipmentId: c.id, old: null, changed: true };
     });
     // Even when unchanged: cheap, and a re-save heals a stale entry.
-    await this.orders.invalidateQs(orderId);
+    await this.orders.invalidateAwbWrite(orderId);
     if (out.changed) {
       await this.cache.del(trackKey(out.shipmentId)).catch(() => undefined);
       this.activity.record({
