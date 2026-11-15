@@ -274,25 +274,35 @@ export class ProfileService {
 
     const socials = this.resolveSocials(input.socials);
 
-    const data: Prisma.UserUpdateInput = {
+    // Optional fields: `undefined` = NOT SENT ⇒ keep the stored value; an
+    // empty string = cleared. The social-links save sends only names + links,
+    // and used to null phone/avatar/banner/country by omission.
+    const countryCode =
+      input.countryCode === undefined
+        ? before.countryCode
+        : input.countryCode.trim().toUpperCase() || null;
+    const data = {
       firstName,
       lastName,
       username,
       email,
-      phone: resolvePhoneForSave({
-        raw: input.phone,
-        dialCode: input.phoneDialCode,
-        country: input.countryCode,
-        current: before.phone,
-      }),
-      avatar: input.avatar?.trim() || null,
-      banner: input.banner?.trim() || null,
-      countryCode: input.countryCode?.trim().toUpperCase() || null,
+      phone:
+        input.phone === undefined
+          ? before.phone
+          : resolvePhoneForSave({
+              raw: input.phone,
+              dialCode: input.phoneDialCode,
+              country: countryCode,
+              current: before.phone,
+            }),
+      avatar: input.avatar === undefined ? before.avatar : input.avatar.trim() || null,
+      banner: input.banner === undefined ? before.banner : input.banner.trim() || null,
+      countryCode,
       timezone,
       ...(input.twoFactorEmail !== undefined
         ? { twoFactorEmail: input.twoFactorEmail }
         : {}),
-    };
+    } satisfies Prisma.UserUpdateInput;
 
     // ONE transaction for the user row and the whole social set (doctrine §5).
     // Written as separate statements it is a profile that can end up with the

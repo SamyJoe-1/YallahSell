@@ -328,11 +328,13 @@ export function ProfileInformation({
           ...(profile.isSelf ? {} : { userId: profile.id }),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          phone: phoneNumber.trim() || undefined,
+          // Always sent: "" means "cleared". Omitted = keep (see the backend);
+          // only the social-links save omits these.
+          phone: phoneNumber.trim(),
           phoneDialCode: phoneNumber.trim() && phoneCode ? phoneCode : undefined,
-          avatar: avatar.trim() || undefined,
-          banner: banner.trim() || undefined,
-          countryCode: countryCode.trim().toUpperCase() || undefined,
+          avatar: avatar.trim(),
+          banner: banner.trim(),
+          countryCode: countryCode.trim().toUpperCase(),
           timezone: timezone.trim() || undefined,
           storeName: storeName.trim(),
           ...(profile.canEditIdentity
