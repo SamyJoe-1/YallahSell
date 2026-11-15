@@ -115,6 +115,12 @@ export class ApiAccessInternalController {
     return this.bulk.findOrders(id(b.merchantId), b.payload);
   }
 
+  @Post('fees/operational')
+  @HttpCode(200)
+  operationalFees() {
+    return this.data.operationalFees();
+  }
+
   @Post('products/marketplace')
   @HttpCode(200)
   marketplace(@Body() b: unknown) {

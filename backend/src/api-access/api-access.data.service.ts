@@ -459,6 +459,56 @@ export class ApiAccessDataService {
    * TTL 60s (combinatorial keyspace, bounded by TTL; no write-side invalidation —
    * the catalogue is a read-only API view and 60s staleness is the contract).
    */
+  /**
+   * Operational fees per country (the Shipping Lanes screen's fee trio).
+   * Identical for every merchant, so one document serves all keys.
+   * CACHE: `apiacc:fees:v{catalog}` 5 min — a fee edit bumps `ver:catalog`
+   * (instant); the TTL only bounds exchange-rate sync, which does not bump it.
+   * Countries whose three fees are all zero are omitted.
+   */
+  async operationalFees() {
+    const ver = await this.cache.version('catalog');
+    return this.cache.getOrLoad(`apiacc:fees:v${ver}`, 300, async () => {
+      const rows = await this.db.$queryRaw<
+        Array<{
+          code: string;
+          name_en: string;
+          name_ar: string;
+          currency_code: string;
+          currency_symbol: string | null;
+          exchange_rate: Prisma.Decimal;
+          callcenter_fee: Prisma.Decimal;
+          delivery_fee: Prisma.Decimal;
+          rto_fee: Prisma.Decimal;
+        }>
+      >`
+        SELECT c.code, c.name_en, c.name_ar, c.currency_code, c.currency_symbol, c.exchange_rate,
+               f.callcenter_fee, f.delivery_fee, f.rto_fee
+          FROM country_fees f
+          JOIN countries c ON c.id = f.country_id AND c.deleted_at IS NULL
+         WHERE f.deleted_at IS NULL
+           AND (f.callcenter_fee > 0 OR f.delivery_fee > 0 OR f.rto_fee > 0)
+         ORDER BY c.sort_order, c.name_en`;
+      const m = (v: Prisma.Decimal) => v.toFixed(2);
+      return {
+        data: rows.map((r) => ({
+          country: { code: r.code, nameEn: r.name_en, nameAr: r.name_ar },
+          currency: {
+            code: r.currency_code,
+            symbol: r.currency_symbol,
+            exchangeRate: r.exchange_rate.toFixed(6),
+          },
+          fees: {
+            callCenter: m(r.callcenter_fee),
+            delivery: m(r.delivery_fee),
+            rto: m(r.rto_fee),
+            totalOperation: m(r.callcenter_fee.add(r.delivery_fee)),
+          },
+        })),
+      };
+    });
+  }
+
   async marketplace(
     merchantId: bigint,
     f: { source: 'marketplace' | 'own'; country?: string; search?: string; page: number },

@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CONFIG, loadConfig } from './config';
 import { AccessLogService } from './bridge/access-log.service';
 import { BridgeClient } from './bridge/bridge.client';
+import { FeesController } from './fees/fees.controller';
 import { HealthController } from './health.controller';
 import { OrdersBulkController } from './orders/orders-bulk.controller';
 import { OrdersController } from './orders/orders.controller';
@@ -13,7 +14,7 @@ import { ApiExceptionFilter } from './security/exception.filter';
 import { RedisService } from './security/redis.service';
 
 @Module({
-  controllers: [OrdersController, OrdersBulkController, ProductsController, HealthController],
+  controllers: [OrdersController, OrdersBulkController, ProductsController, FeesController, HealthController],
   providers: [
     { provide: CONFIG, useFactory: loadConfig },
     RedisService,
