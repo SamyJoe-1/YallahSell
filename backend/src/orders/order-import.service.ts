@@ -99,7 +99,7 @@ import {
   REPORTS_CACHE_NS,
   bumpOrderViews,
 } from './orders.cache';
-import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
+import { normalisePhoneImport, PhoneError, type NormalisedPhone } from './phone';
 import {
   OrderCreateService,
   type IntakeContext,
@@ -310,7 +310,7 @@ export class OrderImportService {
       let error: string | null = null;
 
       try {
-        phoneE164 = normalisePhone(r.mobile ?? '', ctx.dialCode, knownCodes).e164;
+        phoneE164 = normalisePhoneImport(r.mobile ?? '', ctx.dialCode, knownCodes).e164;
       } catch (e) {
         if (!(e instanceof PhoneError)) throw e;
         error = e.message;
@@ -424,7 +424,7 @@ export class OrderImportService {
       // ── Phone ───────────────────────────────────────────────────────────
       let phone: NormalisedPhone;
       try {
-        phone = normalisePhone(head.mobile, ctx.dialCode, knownCodes);
+        phone = normalisePhoneImport(head.mobile, ctx.dialCode, knownCodes);
       } catch (e) {
         if (!(e instanceof PhoneError)) throw e;
         fail('invalid_phone', head.mobile.trim());

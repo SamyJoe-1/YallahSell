@@ -132,3 +132,13 @@ describe('normalisePhoneLoose', () => {
     expect(() => normalisePhoneLoose('abc', '966', CODES)).toThrow(PhoneError);
   });
 });
+
+describe('normalisePhoneImport', () => {
+  const { normalisePhoneImport } = require('./phone');
+  it('accepts a +-less foreign code in a Saudi file', () => {
+    expect(normalisePhoneImport('213558575126', '966', CODES).e164).toBe('213558575126');
+  });
+  it('still rejects a mistyped Gulf number', () => {
+    expect(() => normalisePhoneImport('12345678', '966', CODES)).toThrow(PhoneError);
+  });
+});

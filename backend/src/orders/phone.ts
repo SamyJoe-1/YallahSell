@@ -221,6 +221,39 @@ const WORLD_DIAL_CODES: readonly string[] = [
 ];
 
 /**
+ * Bulk-import normaliser. Strict rules first; then, ONLY if those fail, accept a
+ * number that carries a foreign dial code WITHOUT a '+' — spreadsheets strip the
+ * '+' (and Excel turns the cell into a plain number), so `213558575126` arrives
+ * in a Saudi file as an Algerian number the platform doesn't operate in.
+ *
+ * Safe against typos: it needs 11–15 digits (a mistyped 8–10 digit Gulf number
+ * still fails), a real ITU code at the front, and 7–12 national digits.
+ */
+export function normalisePhoneImport(
+  raw: string,
+  preferredCode: string,
+  knownCodes: readonly string[],
+): NormalisedPhone {
+  try {
+    return normalisePhone(raw, preferredCode, knownCodes);
+  } catch (e) {
+    if (!(e instanceof PhoneError)) throw e;
+    const digits = toAsciiDigits(String(raw ?? '')).replace(/\D/g, '').replace(/^0+/, '');
+    if (digits.length >= 11 && digits.length <= 15) {
+      const codes = [...WORLD_DIAL_CODES].sort((a, b) => b.length - a.length);
+      for (const code of codes) {
+        if (!digits.startsWith(code)) continue;
+        const national = digits.slice(code.length).replace(/^0+/, '');
+        if (national.length >= 7 && national.length <= 12) {
+          return { code, national, e164: code + national };
+        }
+      }
+    }
+    throw e;
+  }
+}
+
+/**
  * The intake-path normaliser. Same output shape as {@link normalisePhone}, but
  * a payload is NEVER refused for the way its phone is written — an order that
  * reached the queue already has a customer waiting for a call, and dropping it
