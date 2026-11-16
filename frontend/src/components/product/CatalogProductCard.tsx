@@ -11,8 +11,8 @@ import { ProductBadge } from "@/lib/badges";
  * THIS IS A PORT of `DefaultCard` in
  * `products-frontend/src/components/product/ProductCard.tsx` — same markup,
  * same classes, same 1:1 thumbnail, same badge (`lib/badges.tsx` is itself a
- * verbatim port), same one-line title, and the same card-only price rounding
- * and "price on request" fallback. The data comes from the backend's own
+ * verbatim port), same one-line title and "price on request" fallback.
+ * Price is shown exactly (decimals kept) like the product page, unlike the storefront card. The data comes from the backend's own
  * `toProductCard` mapper, so what shows here is exactly what a shopper sees.
  *
  * The only difference: it is a selectable button (the merchant picks cards)
@@ -34,19 +34,9 @@ export interface CatalogCardData {
   price?: CatalogMoney | null;
 }
 
-/** Card-only price tidying — see the original for the full reasoning. */
-function roundCardAmount(amount: number): number {
-  if (!Number.isFinite(amount)) return amount;
-  const cents = Math.round(amount * 100);
-  const whole = Math.floor(cents / 100);
-  const frac = cents - whole * 100;
-  if (frac >= 1 && frac <= 50) return whole;
-  if (frac >= 95) return whole + 1;
-  return amount;
-}
-
+/** Exact price, same as the product page (no card-only rounding): 21.30 stays 21.30. */
 function formatCardMoney(m: CatalogMoney, locale: "en" | "ar"): string {
-  const n = roundCardAmount(Number(m.amount));
+  const n = Number(m.amount);
   const formatted = new Intl.NumberFormat(locale === "ar" ? "ar-SA" : "en-US", {
     minimumFractionDigits: n % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
