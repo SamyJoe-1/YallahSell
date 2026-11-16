@@ -227,6 +227,12 @@ export class ApiAccessDataService {
     };
     const ship = await this.shipment(orderId);
     const flow = await this.statusHistory(orderId, o.createdAt, ship.events);
+    // Agent working the order — NAME only (never the id). One PK-joined probe.
+    const [ag] = await this.db.$queryRaw<{ name: string | null; username: string | null }[]>`
+      SELECT TRIM(CONCAT(u.first_name, ' ', u.last_name)) AS name, u.username AS username
+        FROM orders o JOIN users u ON u.id = o.agent_id
+       WHERE o.id = ${orderId} LIMIT 1`;
+    const agent = ag?.name || ag?.username || null;
 
     const cancel =
       typeof o.cancelReason === 'string' ? o.cancelReason : (o.cancelReason?.content ?? null);
@@ -236,6 +242,7 @@ export class ApiAccessDataService {
         id: orderId.toString(),
         reference: str(o.reference),
         awb: ship.awb,
+        agent,
         type: detail.type,
         status: detail.status,
         payment: detail.payment,

@@ -625,6 +625,7 @@ export class ApiAccessBulkOrdersService {
         type: true,
         status: true,
         payment: true,
+        agentId: true,
         countryId: true,
         currencyCode: true,
         clientName: true,
@@ -650,10 +651,23 @@ export class ApiAccessBulkOrdersService {
       : [];
     const codeById = new Map(countries.map((c) => [c.id, c.code] as const));
 
+    // Agent NAME only (never the id): one batched lookup over the distinct agents.
+    const agentIds = [...new Set(exact.map((r) => r.agentId).filter((a): a is bigint => a != null))];
+    const agentRows = agentIds.length
+      ? await this.db.users.findMany({
+          where: { id: { in: agentIds } },
+          select: { id: true, first_name: true, last_name: true, username: true },
+        })
+      : [];
+    const agentById = new Map(
+      agentRows.map((u) => [u.id.toString(), `${u.first_name} ${u.last_name}`.trim() || u.username] as const),
+    );
+
     const money = (v: unknown): string | null => (v == null ? null : Number(String(v)).toFixed(2));
     const found = exact.map((r) => ({
       id: r.id.toString(),
       reference: r.reference,
+      agent: r.agentId != null ? (agentById.get(r.agentId.toString()) ?? null) : null,
       type: r.type,
       status: r.status,
       payment: r.payment,
