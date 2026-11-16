@@ -249,4 +249,12 @@ export class SaveCrossSellInput {
   @ValidateNested({ each: true })
   @Type(() => CrossSellTargetInput)
   targets!: CrossSellTargetInput[];
+
+  /**
+   * false = ADD-ONLY merge: the targets are linked/priced and nothing else is
+   * touched (the "Add" pop-up only ever sees a capped/searched slice of the
+   * catalogue, so it can never be trusted to describe the whole list).
+   * true (default) = the list is complete, absent targets are unlinked ("View").
+   */
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() replace?: boolean;
 }

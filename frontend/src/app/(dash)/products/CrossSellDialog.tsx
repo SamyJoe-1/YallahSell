@@ -199,7 +199,7 @@ export function CrossSellDialog({
         skuId,
         price: price.trim(),
       }));
-      const n = await saveCrossSell(sourceSkuId, merchantKey, targets);
+      const n = await saveCrossSell(sourceSkuId, merchantKey, targets, mode === "view");
       notify.success(`Cross-sell list saved (${n} variant${n === 1 ? "" : "s"}).`);
       onSaved();
       onClose();

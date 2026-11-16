@@ -6143,6 +6143,7 @@ input RoleInput {
 
 input SaveCrossSellInput {
   merchantKey: ID!
+  replace: Boolean
   sourceSkuId: ID!
   targets: [CrossSellTargetInput!]!
 }

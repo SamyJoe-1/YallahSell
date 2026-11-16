@@ -185,10 +185,11 @@ export async function saveCrossSell(
   sourceSkuId: string,
   merchantKey: string,
   targets: Array<{ skuId: string; price: string }>,
+  replace = true,
 ): Promise<number> {
   const res = await gql<{ saveCrossSell: number }>(
     `mutation SaveCrossSell($input: SaveCrossSellInput!) { saveCrossSell(input: $input) }`,
-    { input: { sourceSkuId, merchantKey, targets } },
+    { input: { sourceSkuId, merchantKey, targets, replace } },
     { auth: true },
   );
   return res.saveCrossSell;

@@ -744,15 +744,17 @@ export class PricingService {
     const keepIds = planned.map((p) => p.targetSkuId);
 
     await this.db.$transaction(async (tx) => {
-      await tx.skuCrossSell.updateMany({
-        where: {
-          merchantKey,
-          sourceSkuId,
-          deletedAt: null,
-          ...(keepIds.length ? { targetSkuId: { notIn: keepIds } } : {}),
-        },
-        data: { active: false },
-      });
+      if (input.replace !== false) {
+        await tx.skuCrossSell.updateMany({
+          where: {
+            merchantKey,
+            sourceSkuId,
+            deletedAt: null,
+            ...(keepIds.length ? { targetSkuId: { notIn: keepIds } } : {}),
+          },
+          data: { active: false },
+        });
+      }
 
       for (const p of planned) {
         await tx.skuCrossSell.upsert({
