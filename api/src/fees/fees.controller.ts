@@ -20,8 +20,8 @@ export class FeesController {
   @ApiResponse({
     status: 200,
     description:
-      '`{ data: [{ country: { code, nameEn, nameAr }, currency: { code, symbol, exchangeRate }, ' +
-      'fees: { callCenter, delivery, rto, totalOperation } }] }` — money as 2-decimal strings.',
+      '`{ data: { "SA": { country: { code, nameEn, nameAr }, currency: { code, symbol, exchangeRate }, ' +
+      'fees: { callCenter, delivery, rto, totalOperation } }, "KW": {...} } }` — `data` is keyed by ISO country code. — money as 2-decimal strings.',
   })
   @ApiResponse({ status: 401, description: 'Missing, malformed or unknown API key.' })
   @ApiResponse({ status: 403, description: 'Key disabled.' })

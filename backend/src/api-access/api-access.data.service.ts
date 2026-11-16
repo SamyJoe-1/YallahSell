@@ -468,7 +468,7 @@ export class ApiAccessDataService {
    */
   async operationalFees() {
     const ver = await this.cache.version('catalog');
-    return this.cache.getOrLoad(`apiacc:fees:v${ver}`, 300, async () => {
+    return this.cache.getOrLoad(`apiacc:fees3:v${ver}`, 300, async () => {
       const rows = await this.db.$queryRaw<
         Array<{
           code: string;
@@ -490,8 +490,9 @@ export class ApiAccessDataService {
            AND (f.callcenter_fee > 0 OR f.delivery_fee > 0 OR f.rto_fee > 0)
          ORDER BY c.sort_order, c.name_en`;
       const m = (v: Prisma.Decimal) => v.toFixed(2);
-      return {
-        data: rows.map((r) => ({
+      const data: Record<string, unknown> = {};
+      for (const r of rows) {
+        data[r.code] = {
           country: { code: r.code, nameEn: r.name_en, nameAr: r.name_ar },
           currency: {
             code: r.currency_code,
@@ -504,8 +505,9 @@ export class ApiAccessDataService {
             rto: m(r.rto_fee),
             totalOperation: m(r.callcenter_fee.add(r.delivery_fee)),
           },
-        })),
-      };
+        };
+      }
+      return { data };
     });
   }
 
