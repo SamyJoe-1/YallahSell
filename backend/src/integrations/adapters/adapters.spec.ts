@@ -147,6 +147,16 @@ describe('customAdapter', () => {
     expect(c.extras.Governorate).toBe('Alexandria');
   });
 
+  it('reads the optional National Address when mapped, and stays null (not an extra) when not', () => {
+    const withNa = customAdapter(
+      { ...body, na: 'RRRD2929' },
+      { document: { ...doc, 'National Address': 'na' }, platformUrl: null },
+    );
+    expect(withNa.nationalAddress).toBe('RRRD2929');
+    expect(withNa.extras['National Address']).toBeUndefined();
+    expect(customAdapter(body, { document: doc, platformUrl: null }).nationalAddress).toBeNull();
+  });
+
   it('falls back to the configured platform url when no Store field is mapped', () => {
     const c = customAdapter(
       { ...body, shop: '' },

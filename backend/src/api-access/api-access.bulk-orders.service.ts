@@ -119,6 +119,7 @@ export interface ParsedOrder {
   address: string;
   amount: string;
   area: string | null;
+  nationalAddress: string | null;
   note: string | null;
   store: string | null;
   lines: Array<{ sku: string; quantity: string }>;
@@ -211,6 +212,7 @@ export function parseOrder(raw: unknown): ParseResult {
       address: scalar(o.address)!,
       amount: scalar(o.amount)!,
       area: clip(o.area, 120),
+      nationalAddress: clip(o.national_address, 190),
       note: clip(o.note, 1000),
       store: clip(o.store, 190),
       lines: parsedLines,
@@ -445,6 +447,7 @@ export class ApiAccessBulkOrdersService {
         reference: o.reference,
         city: o.city,
         area: o.area,
+        nationalAddress: o.nationalAddress,
         note: o.note,
       })),
     }));

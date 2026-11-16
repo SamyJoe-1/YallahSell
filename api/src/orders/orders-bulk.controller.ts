@@ -38,7 +38,7 @@ export class OrdersBulkController {
       'Creates orders exactly like the dashboard\'s **Import Orders** page and the integration webhook do — same ' +
       'required fields, same checks, same result.\n\n' +
       '**Required per order:** `name`, `phone`, `city`, `address`, `amount`, and `products` (each with `sku` and `quantity`). ' +
-      '**Optional:** `reference`, `area`, `note`, `store`, `extra`.\n\n' +
+      '**Optional:** `reference`, `area`, `national_address`, `note`, `store`, `extra`.\n\n' +
       '**Country and type.** `country` is required because it decides the fee profile. `order_type` defaults to `drop_shipping`. ' +
       'For `call_center`, `logistic` or `full_operation` the country must have a public fee profile for that type; if it does not, ' +
       'the whole call is refused with 422 and nothing is created. Send `fee_profile_id` to use a specific profile instead — it can be ' +
@@ -62,6 +62,8 @@ export class OrdersBulkController {
               phone: '+966501234567',
               city: 'Riyadh',
               address: 'King Fahd Rd, building 12',
+              national_address: 'RRRD2929',
+              note: 'Call before arriving.',
               amount: 250,
               reference: 'ORD-10254',
               products: [{ sku: 'SA-SC-177', quantity: 2 }],

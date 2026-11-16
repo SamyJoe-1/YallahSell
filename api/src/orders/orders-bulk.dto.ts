@@ -24,8 +24,11 @@ export class BulkOrderDoc {
   @ApiProperty({ type: [BulkProductLineDoc], description: 'Required. 1 to 50 lines.' }) products!: BulkProductLineDoc[];
   @ApiPropertyOptional({ example: 'ORD-10254', description: 'Your own order number. Also used to detect duplicates.' })
   reference?: string;
+  @ApiPropertyOptional({ example: 'RRRD2929', description: 'Saudi National Address short code. Max 190 characters.' })
+  national_address?: string;
   @ApiPropertyOptional({ example: 'Olaya' }) area?: string;
-  @ApiPropertyOptional({ example: 'Call before arriving.' }) note?: string;
+  @ApiPropertyOptional({ example: 'Call before arriving.', description: 'Free-text note for the call center / courier. Max 1000 characters.' })
+  note?: string;
   @ApiPropertyOptional({ example: 'myshop.com', description: 'Which of your stores the order came from.' }) store?: string;
   @ApiPropertyOptional({
     example: { campaign: 'summer', gift: 'yes' },

@@ -37,6 +37,7 @@ const CANONICAL_TOP = new Set([
   'City',
   'Area',
   'Address',
+  'National Address',
   'COD Amount',
 ]);
 
@@ -112,7 +113,7 @@ export function sheetAdapter(
     city: str(read('City')),
     area: str(read('Area')),
     address: str(read('Address')),
-    nationalAddress: null,
+    nationalAddress: str(read('National Address')),
     lat: null,
     lng: null,
     codAmount: num(read('COD Amount')),

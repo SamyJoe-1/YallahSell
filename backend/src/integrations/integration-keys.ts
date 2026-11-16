@@ -74,6 +74,11 @@ export const ORDER_KEYS: readonly OrderKey[] = [
   { key: 'City', labelKey: 'intKey.city', requirement: 'required' },
   { key: 'Address', labelKey: 'intKey.address', requirement: 'required' },
   {
+    key: 'National Address',
+    labelKey: 'intKey.nationalAddress',
+    requirement: 'optional',
+  },
+  {
     key: 'COD Amount',
     labelKey: 'intKey.codAmount',
     requirement: 'required',

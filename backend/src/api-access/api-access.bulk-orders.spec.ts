@@ -38,6 +38,19 @@ describe('parseOrder', () => {
     }
   });
 
+  it('carries the optional national_address and note, clipped, and does not require them', () => {
+    const r = parseOrder({ ...GOOD, national_address: ' RRRD2929 ', note: 'Call first' });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.order.nationalAddress).toBe('RRRD2929');
+      expect(r.order.note).toBe('Call first');
+    }
+    const bare = parseOrder(GOOD);
+    expect(bare.ok && bare.order.nationalAddress).toBeNull();
+    const long = parseOrder({ ...GOOD, national_address: 'x'.repeat(300) });
+    expect(long.ok && long.order.nationalAddress?.length).toBe(190);
+  });
+
   it.each(['name', 'phone', 'city', 'address', 'amount'])('requires %s', (key) => {
     const r = parseOrder({ ...GOOD, [key]: '  ' });
     expect(r.ok).toBe(false);

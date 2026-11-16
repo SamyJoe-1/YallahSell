@@ -34,6 +34,7 @@ const SAMPLE: Record<string, string> = {
   Phone: "0501234567",
   City: "Riyadh",
   Address: "12 Example Street",
+  "National Address": "RRRD2929",
   "COD Amount": "250",
   Store: "https://example.com",
   "Product Description": "Sample item",
