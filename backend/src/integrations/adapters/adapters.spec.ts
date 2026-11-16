@@ -157,6 +157,16 @@ describe('customAdapter', () => {
     expect(customAdapter(body, { document: doc, platformUrl: null }).nationalAddress).toBeNull();
   });
 
+  it('reads Note into the note slot (not an extra) when mapped, and leaves it null when not', () => {
+    const withNote = customAdapter(
+      { ...body, memo: 'Call before arriving' },
+      { document: { ...doc, Note: 'memo' }, platformUrl: null },
+    );
+    expect(withNote.note).toBe('Call before arriving');
+    expect(withNote.extras.Note).toBeUndefined();
+    expect(customAdapter(body, { document: doc, platformUrl: null }).note).toBeNull();
+  });
+
   it('falls back to the configured platform url when no Store field is mapped', () => {
     const c = customAdapter(
       { ...body, shop: '' },

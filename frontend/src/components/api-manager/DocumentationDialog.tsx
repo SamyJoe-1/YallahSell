@@ -279,6 +279,7 @@ X-Api-Key: <your credential from Settings>`}</Code>
     "city": "Riyadh",
     "address": "King Fahd Rd, building 12",
     "national_address": "RRRD2929",
+    "note": "Call before arriving.",
     "total": 250,
     "products": [{ "code": "SA-SC-177", "qty": 2, "price": 100 }]
   }'`}</Code>
@@ -296,7 +297,7 @@ X-Api-Key: <your credential from Settings>`}</Code>
             </p>
             <Code title="Signed call (bash)">{`TOKEN='YOUR_TOKEN'
 SECRET='YOUR_SIGNING_SECRET'
-BODY='{"order_no":"ORD-10254","customer":"Ahmed Ali","mobile":"0501234567","city":"Riyadh","address":"King Fahd Rd","national_address":"RRRD2929","total":250,"products":[{"code":"SA-SC-177","qty":2,"price":100}]}'
+BODY='{"order_no":"ORD-10254","customer":"Ahmed Ali","mobile":"0501234567","city":"Riyadh","address":"King Fahd Rd","national_address":"RRRD2929","note":"Call before arriving.","total":250,"products":[{"code":"SA-SC-177","qty":2,"price":100}]}'
 TS=$(date +%s)
 SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')
 curl -X POST "https://YOUR_WEBHOOK_HOST/webhook/custom/INTEGRATION_ID?t=$TOKEN" \\

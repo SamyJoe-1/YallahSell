@@ -51,6 +51,7 @@ export function shopifyAdapter(
         .filter(Boolean)
         .join(', ') || null,
     nationalAddress: null,
+    note: null,
     lat: str(ship.latitude),
     lng: str(ship.longitude),
     codAmount: num(body.total_price ?? body.current_total_price),

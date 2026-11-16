@@ -455,8 +455,9 @@ const SEED_FIELDS: Array<Omit<MappingLine, "parameter">> = [
   { key: "Phone", labelKey: "intKey.phone", requirement: "required", hint: "A COD lead with no phone number cannot be called, and is rejected." },
   { key: "City", labelKey: "intKey.city", requirement: "required" },
   { key: "Address", labelKey: "intKey.address", requirement: "required" },
-  { key: "National Address", labelKey: "intKey.nationalAddress", requirement: "optional" },
   { key: "COD Amount", labelKey: "intKey.codAmount", requirement: "required", hint: "What the courier collects at the door." },
+  { key: "National Address", labelKey: "intKey.nationalAddress", requirement: "optional" },
+  { key: "Note", labelKey: "intKey.note", requirement: "optional" },
   { key: "Store", labelKey: "intKey.store", requirement: "optional" },
   { key: "Product Description", labelKey: "intKey.productDescription", requirement: "optional" },
   { key: "Area", labelKey: "intKey.area", requirement: "optional" },
@@ -480,7 +481,8 @@ const SEED_PRODUCTS: Array<Omit<MappingLine, "parameter">> = [
  *   Date | Name | Phone | City | Address | Product | Quantity | Total Amount | UTM source | Note
  * — plus everyday variants. `Product` deliberately routes to the line-item SKU:
  * per the owner, that column carries the SKU code, not a description. `UTM
- * source` / `Note` have no canonical slot and fall through to extras.
+ * source` has no canonical slot and falls through to extras; `Note` fills the
+ * order's Note field.
  */
 const SYNONYMS: Record<string, string[]> = {
   Reference: ["reference", "ref", "orderid", "orderno", "ordernumber", "order", "invoice", "invoiceno"],
@@ -489,6 +491,7 @@ const SYNONYMS: Record<string, string[]> = {
   City: ["city", "town", "wilaya", "province", "governorate", "state"],
   Address: ["address", "addressline", "fulladdress", "street", "streetaddress", "deliveryaddress", "location", "addr"],
   "National Address": ["nationaladdress", "nationalshortaddress", "shortaddress", "splcode", "spl", "nationaladdresscode"],
+  Note: ["note", "notes", "ordernote", "ordernotes", "customernote", "comment", "comments", "remark", "remarks"],
   "COD Amount": ["totalamount", "total", "amount", "codamount", "cod", "grandtotal", "ordertotal", "totalprice", "amounttocollect", "collect", "montant", "prix"],
   Store: ["store", "storename", "shop", "shopname", "brand", "page"],
   "Product Description": ["productdescription", "productname", "description", "itemname", "designation", "productdetails", "note2"],
@@ -517,6 +520,7 @@ const DEFAULT_PARAMS: Record<string, string> = {
   City:                "city",
   Address:             "address",
   "National Address":  "national_address",
+  Note:                "note",
   "COD Amount":        "total_amount",
   Store:               "store",
   "Product Description": "description",

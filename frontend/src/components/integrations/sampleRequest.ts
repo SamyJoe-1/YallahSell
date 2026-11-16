@@ -18,6 +18,7 @@ const FIELD_SAMPLE: Record<string, string | number> = {
   City: "Riyadh",
   Address: "12 Example Street",
   "National Address": "RRRD2929",
+  Note: "Call before arriving.",
   "COD Amount": 250,
   Store: "https://example.com",
   "Product Description": "Sample item",

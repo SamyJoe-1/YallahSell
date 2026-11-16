@@ -393,6 +393,7 @@ export class OrderIngestService {
       (canonical.clientName ?? '').trim().slice(0, 120) || 'Unknown customer';
     const address = clip(canonical.address, 500);
     const nationalAddress = clip(canonical.nationalAddress, 190);
+    const note = clip(canonical.note, 1000);
 
     const extra: Record<string, string> = {
       source: canonical.provenance.source,
@@ -438,6 +439,7 @@ export class OrderIngestService {
           areaId: null,
           address,
           nationalAddress,
+          note,
           lat,
           lng,
         });
@@ -473,6 +475,7 @@ export class OrderIngestService {
               cityMatch?.name ?? (rawCity ? rawCity.slice(0, 120) : null),
             clientAddress: address,
             clientNationalAddress: nationalAddress,
+            clientNote: note,
             clientLat: lat,
             clientLng: lng,
             // COD is the whole order's price — primaryTotal (settlement
@@ -668,6 +671,7 @@ export class OrderIngestService {
           area: str(body.area),
           address: str(body.address),
           nationalAddress: null,
+          note: null,
           lat: null,
           lng: null,
           codAmount: num(body.amount),

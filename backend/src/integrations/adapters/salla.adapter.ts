@@ -79,6 +79,7 @@ export function sallaAdapter(
     area: str(addr.district) ?? str(addr.state),
     address,
     nationalAddress: null,
+    note: null,
     lat: str(addr.geolocation?.lat ?? addr.latitude),
     lng: str(addr.geolocation?.lng ?? addr.longitude),
     codAmount: num(

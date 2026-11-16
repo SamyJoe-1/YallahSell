@@ -28,6 +28,7 @@ export function easyOrderAdapter(
     area: str(body.area),
     address: str(body.address),
     nationalAddress: null,
+    note: null,
     lat: null,
     lng: null,
     codAmount: num(body.total_cost ?? body.cost),

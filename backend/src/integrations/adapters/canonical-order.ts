@@ -84,6 +84,8 @@ export interface CanonicalOrder {
   area: string | null;
   address: string | null;
   nationalAddress: string | null;
+  /** The customer / merchant note → `orders.client_note`. Only mapped sources fill it. */
+  note: string | null;
   /** Decimal degrees as strings; stored only as a pair. */
   lat: string | null;
   lng: string | null;
