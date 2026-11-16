@@ -57,6 +57,28 @@ const iso = (v: unknown): string | null => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 const str = (v: unknown): string | null => (v == null ? null : String(v));
+
+/**
+ * `orders.extra_json` → a flat `{ key: "value" }` object. The order document is cached,
+ * so the column arrives either parsed (cache miss) or as JSON text (cache hit) — both
+ * are normal. Malformed or non-object content yields `{}` rather than failing the call.
+ */
+export function extraObject(json: unknown): Record<string, string> {
+  let v: unknown = json;
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return {};
+    }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+    if (val != null) out[k] = String(val);
+  }
+  return out;
+}
 const money = (v: unknown): string | null =>
   v == null ? null : Number(String(v)).toFixed(2);
 
@@ -224,7 +246,7 @@ export class ApiAccessDataService {
       city?: { nameEn: string } | null;
       area?: { nameEn: string } | null;
       cancelReason?: { content: string } | string | null;
-      extra?: Array<{ key: string; value: string }> | null;
+      extraJson?: unknown;
     };
     const ship = await this.shipment(orderId);
     const flow = await this.statusHistory(orderId, o.createdAt, ship.events);
@@ -287,7 +309,7 @@ export class ApiAccessDataService {
         cancelReason: cancel,
         // Everything kept with the order beyond the fixed fields: the caller's own `extra`
         // keys plus the markers we add (source, store_url, external_ref, utm_source).
-        extra: Object.fromEntries((o.extra ?? []).map((e) => [e.key, e.value])),
+        extra: extraObject(o.extraJson),
         statusHistory: flow,
         createdAt: iso(o.createdAt),
         updatedAt: iso(o.updatedAt),
