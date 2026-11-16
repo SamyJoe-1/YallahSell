@@ -42,8 +42,8 @@ import { Row } from "./Sheet";
  * is a DISPLAY decision scoped to this band.
  */
 const ROUND = { round: true } as const;
-/** Unit cost, operation fee and floor price: one decimal, never ".0". */
-const ONE_DECIMAL = { oneDecimal: true } as const;
+/** Unit cost, operation fee and floor price: EXACT (same figure as the product card), never ".00". */
+const EXACT = undefined;
 
 /**
  * The width the arithmetic column is locked to.
@@ -91,7 +91,7 @@ export function PriceBlock({
           },
           locale,
         )
-      : formatMoney(m, locale, mode === "one" ? ONE_DECIMAL : ROUND);
+      : formatMoney(m, locale, mode === "one" ? EXACT : ROUND);
 
   const toggle = canSwitch ? (
     <CurrencyToggle
