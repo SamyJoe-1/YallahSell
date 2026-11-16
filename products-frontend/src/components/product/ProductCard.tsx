@@ -29,48 +29,9 @@ import { useI18n, type Locale } from "@/lib/i18n";
 import { ProductBadge } from "@/lib/badges";
 import { SmartImg } from "@/components/ui/SmartImg";
 
-/**
- * Card-only price tidying. Applies ONLY to cards — never to the product detail
- * page, which prints the exact price through `formatMoney` directly. A card is
- * a browsing signal; the detail page is the number someone acts on.
- *
- *   frac 0.01 – 0.50   →  DOWN to the whole number   (21.01–21.50 → 21)
- *   frac 0.95 – 0.99   →  UP to the next whole       (20.95–20.99 → 21)
- *   frac 0.51 – 0.94   →  UNCHANGED                  (21.60 stays 21.60)
- *
- * The untouched middle band is deliberate: those decimals carry real meaning
- * (21.60 is a price someone chose), while the two edge bands are noise that
- * makes a grid of prices hard to scan.
- *
- * ▲ Rounding DOWN never under-quotes the business here, because a card price
- * is not a checkout price — the detail page and the order both re-read the
- * exact value from the API. If that ever stops being true, this function has
- * to go, not be adjusted.
- *
- * ▲ THE FRACTION IS COMPUTED IN INTEGER CENTS, NOT BY SUBTRACTING FLOATS.
- * `amount - Math.floor(amount)` is wrong at exactly the boundary this function
- * tests. In IEEE-754, 16.01 - 16 = 0.0100000000000006 (passes `>= 0.01`) while
- * 55.01 - 55 = 0.0099999999999980 (FAILS it). That shipped, and produced a
- * catalog where 16.01 rendered as "16" and 55.01 rendered as "55.01" — the
- * same decimal, two different answers, on one screen. Money has two decimal
- * places; converting to an integer count of them makes every comparison exact
- * and the bug unrepresentable.
- */
-function roundCardAmount(amount: number): number {
-  if (!Number.isFinite(amount)) return amount;
-
-  // One rounding, at the known precision of the value, before any comparison.
-  const cents = Math.round(amount * 100);
-  const whole = Math.floor(cents / 100);
-  const frac = cents - whole * 100; // 0–99, exact
-
-  if (frac >= 1 && frac <= 50) return whole;
-  if (frac >= 95) return whole + 1;
-  return amount;
-}
-
+/** Exact price, identical to the product detail page (no card-only rounding). */
 function formatCardMoney(m: Money, locale: Locale): string {
-  return formatMoney({ ...m, amount: String(roundCardAmount(Number(m.amount))) }, locale);
+  return formatMoney(m, locale);
 }
 
 /**
