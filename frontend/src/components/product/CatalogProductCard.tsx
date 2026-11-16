@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/currency";
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
@@ -41,7 +42,7 @@ function formatCardMoney(m: CatalogMoney, locale: "en" | "ar"): string {
     minimumFractionDigits: n % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(n);
-  return `${formatted} ${m.currencySymbol ?? m.currencyCode}`;
+  return `${formatted} ${currencyLabel(m.currencyCode, m.currencySymbol, locale)}`;
 }
 
 const PRICE_ON_REQUEST = { en: "Price on request", ar: "السعر عند الطلب" } as const;

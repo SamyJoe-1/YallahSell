@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { formatMoney } from "@/lib/catalog";
+import { currencyLabel } from "@/lib/currency";
 import type { LandingPage, LandingSku } from "@/lib/landing";
 import type { LandingCopy } from "@/lib/landing.copy";
 import {
@@ -89,7 +90,7 @@ export function EditorialBuy({
             {price ? (
               <>
                 <span>{priceNumeral(price, page.locale)}</span>
-                <small>{price.currencySymbol ?? price.currencyCode}</small>
+                <small>{currencyLabel(price.currencyCode, price.currencySymbol, page.locale)}</small>
               </>
             ) : null}
           </p>

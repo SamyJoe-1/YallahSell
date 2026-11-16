@@ -9,6 +9,7 @@
 import { SITE, graphqlUrl } from "./site";
 import { reportFault } from "./log";
 import type { Locale } from "./i18n";
+import { currencyLabel } from "./currency";
 
 // ── Types (mirror backend/src/catalog/catalog.models.ts) ─────────────────────
 
@@ -786,7 +787,7 @@ export function formatMoney(
       ? { minimumFractionDigits: 0, maximumFractionDigits: 1 }
       : { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 },
   ).format(n);
-  return `${formatted} ${m.currencySymbol ?? m.currencyCode}`;
+  return `${formatted} ${currencyLabel(m.currencyCode, m.currencySymbol, locale)}`;
 }
 
 /** Marketing count: rounded figure prefixed with "+" when it differs. */

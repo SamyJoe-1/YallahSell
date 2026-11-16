@@ -7,6 +7,8 @@
  * next makes those comparisons silently wrong.
  */
 
+import { symbolLabel } from "@/lib/currency";
+
 const INT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const DEC1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const MONEY = new Intl.NumberFormat("en-US", {
@@ -74,11 +76,12 @@ export function fmtMoney(
 ): string {
   const n = typeof value === "string" ? Number(value) : value;
   if (!Number.isFinite(n)) return "—";
-  const sym = (
-    opts.symbol && opts.symbol !== currency
+  const sym = symbolLabel(
+    (opts.symbol && opts.symbol !== currency
       ? opts.symbol
       : currencyPrefix(currency)
-  ).trim();
+    ).trim(),
+  );
   if (opts.compact) {
     const abs = Math.abs(n);
     if (abs >= 1_000_000) return `${DEC1.format(n / 1_000_000)}M ${sym}`;

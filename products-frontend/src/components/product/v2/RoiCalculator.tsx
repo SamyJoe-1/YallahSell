@@ -3,6 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
+import { currencyLabel } from "@/lib/currency";
 import type { CountryOffer, ProductSku } from "@/lib/catalog";
 
 /**
@@ -105,7 +106,7 @@ export function RoiCalculator({
     locale === "ar" ? "ar-SA" : locale === "ru" ? "ru-RU" : "en-US",
     { maximumFractionDigits: 2 },
   );
-  const cur = offer.currencySymbol ?? offer.currencyCode;
+  const cur = currencyLabel(offer.currencyCode, offer.currencySymbol, locale);
   const money = (n: number) => `${cur} ${nf.format(n)}`;
 
   // The bar tracks the slider live — it is a shape, not a figure, so smoothing

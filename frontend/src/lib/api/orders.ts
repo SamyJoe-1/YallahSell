@@ -1,4 +1,5 @@
 import { gql } from "../graphql";
+import { symbolLabel } from "@/lib/currency";
 import type { MessageKey } from "../i18n";
 import type { PageInfo, TablePage } from "@/components/table/types";
 import type { Place } from "./geo";
@@ -485,7 +486,7 @@ export function formatMoney(value: string, currency?: string): string {
   const [whole, frac = "00"] = (negative ? value.slice(1) : value).split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const body = `${negative ? "-" : ""}${grouped}.${frac}`;
-  return currency ? `${body} ${currency}` : body;
+  return currency ? `${body} ${symbolLabel(currency)}` : body;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

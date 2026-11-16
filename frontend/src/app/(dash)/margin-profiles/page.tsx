@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/currency";
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
 import { EditIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cells";
@@ -40,7 +41,7 @@ function money(
   amount: string,
   r: Pick<MarginProfileRow, "currencySymbol" | "currencyCode">,
 ): string {
-  return `${amount} ${r.currencySymbol ?? r.currencyCode}`;
+  return `${amount} ${currencyLabel(r.currencyCode, r.currencySymbol)}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

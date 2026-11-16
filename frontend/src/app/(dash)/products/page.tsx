@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, symbolLabel } from "@/lib/currency";
 import * as React from "react";
 import Link from "next/link";
 import { DataTable } from "@/components/table/DataTable";
@@ -430,12 +431,12 @@ export default function ProductsPage() {
           const text =
             p.skuCount > 0
               ? priced(p.fromPrice)
-                ? `${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`
+                ? `${p.fromPrice} ${currencyLabel(p.currencyCode ?? "", p.currencySymbol)}`
                 : null
               : priced(p.servicesPrice)
-                ? `${p.servicesPrice} ${p.servicesCurrencySymbol ?? ""}`
+                ? `${p.servicesPrice} ${symbolLabel(p.servicesCurrencySymbol ?? "")}`
                 : priced(p.fromPrice)
-                  ? `${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`
+                  ? `${p.fromPrice} ${currencyLabel(p.currencyCode ?? "", p.currencySymbol)}`
                   : null;
           return text ? (
             <Num>

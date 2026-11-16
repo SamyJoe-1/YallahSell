@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/currency";
 import * as React from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -410,7 +411,7 @@ function moneyLines(b: OrderMoneyBlock): { main: string; approx: string | null }
   const usd = `$${formatMoney(b.usdAmount)}`;
   if (!b.currencyCode || b.currencyCode === "USD") return { main: usd, approx: null };
   return {
-    main: `${formatMoney(b.localAmount)} ${b.currencySymbol ?? b.currencyCode}`,
+    main: `${formatMoney(b.localAmount)} ${currencyLabel(b.currencyCode, b.currencySymbol)}`,
     approx: `≈ ${usd}`,
   };
 }
