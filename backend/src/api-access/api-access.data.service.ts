@@ -224,6 +224,7 @@ export class ApiAccessDataService {
       city?: { nameEn: string } | null;
       area?: { nameEn: string } | null;
       cancelReason?: { content: string } | string | null;
+      extra?: Array<{ key: string; value: string }> | null;
     };
     const ship = await this.shipment(orderId);
     const flow = await this.statusHistory(orderId, o.createdAt, ship.events);
@@ -284,6 +285,9 @@ export class ApiAccessDataService {
         },
         delayedTo: iso(o.delayedTo),
         cancelReason: cancel,
+        // Everything kept with the order beyond the fixed fields: the caller's own `extra`
+        // keys plus the markers we add (source, store_url, external_ref, utm_source).
+        extra: Object.fromEntries((o.extra ?? []).map((e) => [e.key, e.value])),
         statusHistory: flow,
         createdAt: iso(o.createdAt),
         updatedAt: iso(o.updatedAt),

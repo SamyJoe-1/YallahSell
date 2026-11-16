@@ -35,7 +35,7 @@ export class OrdersController {
     summary: 'Find one order (exact)',
     description:
       'Look an order up by our `orderId` OR by your own `reference` — exactly one of them. The match is exact; ' +
-      'a partial value never returns a "close" order. Returns the full order: client, items, call log, `awb` (null until a shipment exists) and `statusHistory` — the same flow the dashboard shows, including the carrier events. ' +
+      'a partial value never returns a "close" order. Returns the full order: client, items, call log, `awb` (null until a shipment exists), `client.nationalAddress`, `extra` (every extra key stored with the order, as an object) and `statusHistory` — the same flow the dashboard shows, including the carrier events. ' +
       'If your reference is shared by several of your orders the call returns 409 — use `orderId` then.',
   })
   @ApiResponse({ status: 200, description: '`{ data: OrderDetail }`' })
