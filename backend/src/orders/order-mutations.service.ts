@@ -1298,7 +1298,7 @@ export class OrderMutationsService {
    * logged on any other status never changes it.
    *
    *   pending|no_answer + answered → processing (Confirm stays MANUAL)
-   *   pending|no_answer + sent     → processing
+   *   pending + sent               → no_answer (streak untouched)
    *   pending|processing + no_answer → no_answer
    *   pending|processing|no_answer + 9th miss → cancelled (reason 56)
    *   any other status   → status untouched; only the streak/attempt counters
@@ -1368,8 +1368,12 @@ export class OrderMutationsService {
       // nothing else — it is not this call's job to drag a moved order back.
       // `pending` and `processing` are interchangeable sources for a miss, and
       // `pending` and `no_answer` for a reached customer.
-      if (input.result === 'answered' || input.result === 'sent') {
+      if (input.result === 'answered') {
         if (from === 'pending' || from === 'no_answer') next = 'processing';
+      } else if (input.result === 'sent') {
+        // A sent WhatsApp/email proves nobody picked up: it is a no-answer for
+        // the status, but not a miss for the streak (no auto-cancel from it).
+        if (from === 'pending') next = 'no_answer';
       } else if (input.result === 'no_answer') {
         if (
           from === 'pending' ||
