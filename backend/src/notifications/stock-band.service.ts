@@ -250,7 +250,14 @@ export class StockBandService {
     actorId: bigint | null,
   ): Promise<void> {
     try {
-      const staged = await this.apply(this.db, skuIds, actorId);
+      // MUST be a transaction: `stage` reads LAST_INSERT_ID(), which is only
+      // correct when the insert and the read share one connection. On the bare
+      // pooled client a bulk change (many SKUs in one second) interleaves
+      // connections and attaches a merchant's target to ANOTHER SKU's event —
+      // that is how a Services merchant got a dropshipping "out of stock" alert.
+      const staged = await this.db.$transaction((tx) =>
+        this.apply(tx, skuIds, actorId),
+      );
       this.notifications.publish(staged);
     } catch (e) {
       StockBandService.logger.error(

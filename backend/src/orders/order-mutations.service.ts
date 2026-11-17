@@ -1452,7 +1452,7 @@ export class OrderMutationsService {
         entityLabel: String(order.id),
         summary:
           `${input.channel} — ${input.result}` +
-          (next ? ` (order moved to ${next})` : ''),
+          (statusMoved && next ? ` (order moved to ${next})` : ''),
         // Structured, alongside the prose summary: `channel` and `result`
         // (both NULL → value, never a real "before") let the timeline render
         // "Made [WhatsApp] call with status [Answered]" as two colour-coded
