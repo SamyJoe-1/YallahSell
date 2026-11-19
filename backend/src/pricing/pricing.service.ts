@@ -95,6 +95,7 @@ export class PricingService {
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
       this.cache.bumpVersion('export'),
+      this.cache.bumpVersion('sellcfg'),
     ]);
     this.storefront.publish(['catalog']);
   }

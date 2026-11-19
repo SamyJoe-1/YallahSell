@@ -50,6 +50,8 @@ export class AdminMutationsService {
     await this.cache.bumpVersion('catalog');
     await this.cache.bumpVersion('admincount');
     await this.cache.bumpVersion('lp');
+    // Order product picker filters by category / country config (`ord:picker`).
+    await this.cache.bumpVersion('sellcfg');
     // Tier two. Bumping our own version makes the API correct instantly; the
     // storefront caches the API's answers as well, so it has to be told
     // separately or it keeps serving the pre-edit page until its own window

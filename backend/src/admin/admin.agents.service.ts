@@ -352,7 +352,12 @@ export class AdminAgentsService {
   private async afterWrite(userId: bigint, snapshots = false): Promise<void> {
     if (snapshots) {
       const v = await this.cache.version('authz');
-      await this.cache.del(`auth:v${v}:me:u${userId}`, `auth:v${v}:profile:u${userId}`);
+      await this.cache.del(
+        `auth:v${v}:me:u${userId}`,
+        `auth:v${v}:profile:u${userId}`,
+        `user:label:${userId}`,
+        `user:uname:${userId}`,
+      );
     }
     await this.cache.bumpVersion('admincount');
     // Operator pickers cache a 24h directory that now includes / excludes this person.

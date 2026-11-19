@@ -465,6 +465,8 @@ export class BulkActionsService {
         this.cache.bumpVersion('reports'),
         this.cache.bumpVersion('insights'),
         this.cache.bumpVersion('lp'),
+        // Order product picker: bulk price/stock edits change what is offered.
+        this.cache.bumpVersion('sellcfg'),
       ]);
       this.storefront.publish(['catalog']);
     } catch (e) {

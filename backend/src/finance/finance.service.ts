@@ -413,7 +413,9 @@ export class FinanceService {
   }
 
   private async invalidate(): Promise<void> {
-    await this.cache.del(FinanceService.KEY);
+    // `cat:lp:fees` is the landing builder's own copy of the same profiles
+    // (LandingService) — two caches, one table. Saving here must clear both.
+    await this.cache.del(FinanceService.KEY, 'cat:lp:fees');
     // Queue badges / pop-up estimates are built from a profile's Payment flag
     // and rates — rebuild them all.
     await this.cache.bumpVersion(ORDER_FIN_NS);

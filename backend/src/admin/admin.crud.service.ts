@@ -86,6 +86,7 @@ export class AdminCrudService {
       this.cache.bumpVersion('admincount'),
       this.cache.bumpVersion('export'),
       this.cache.bumpVersion('lp'),
+      this.cache.bumpVersion('sellcfg'),
     ]);
     // See AdminMutationsService.invalidateCatalog — the storefront is a second
     // cache tier and does not observe our version bumps.
@@ -210,6 +211,9 @@ export class AdminCrudService {
     // outside the versioned catalog namespace, so `invalidateCatalog` above
     // does not reach it.
     await this.geo.invalidateCountries();
+    // LandingService keeps its OWN copy of the country list (`cat:lp:countries`,
+    // 30d) — a second cache of the same table that `geo:countries` never reached.
+    await this.cache.del('cat:lp:countries');
     this.activity.record({
       action: input.id ? 'country.updated' : 'country.created',
       entityType: 'country',
@@ -876,7 +880,12 @@ export class AdminCrudService {
     // without this an admin's edit appears not to have taken for up to five
     // minutes, which reliably produces a second edit on top of the first.
     const v = await this.cache.version('authz');
-    await this.cache.del(`auth:v${v}:me:u${userId}`, `auth:v${v}:profile:u${userId}`);
+    await this.cache.del(
+      `auth:v${v}:me:u${userId}`,
+      `auth:v${v}:profile:u${userId}`,
+      `user:label:${userId}`,
+      `user:uname:${userId}`,
+    );
     await this.cache.bumpVersion('admincount');
     // The Orders "Assign" picker caches its operator directory for 24h under
     // this key (orders.cache.ts ORDER_AGENTS_KEY). Creating or editing a user

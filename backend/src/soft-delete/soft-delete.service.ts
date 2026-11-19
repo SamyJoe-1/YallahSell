@@ -27,8 +27,10 @@ import {
   AGENT_PERF_CACHE_NS,
   INSIGHTS_CACHE_NS,
   ORDER_COUNTS_NS,
+  ORDER_DOC_NS,
   ORDER_LIST_NS,
   REPORTS_CACHE_NS,
+  SELL_CFG_NS,
   bumpOrderViews,
 } from '../orders/orders.cache';
 
@@ -1186,9 +1188,22 @@ export class SoftDeleteService {
       // is cached per owner (`cat:int:v*:user:*`). Without this bump an archived
       // integration kept listing (while its detail query, which reads MySQL,
       // 404'd: "deleted and not deleted").
-      rootType === 'integration'
-        ? this.cache.bumpVersion('int')
-        : Promise.resolve(),
+      // `ordone` too: every cached order document embeds the store name.
+      ...(rootType === 'integration'
+        ? [this.cache.bumpVersion('int'), this.cache.bumpVersion(ORDER_DOC_NS)]
+        : []),
+      // Order product picker (`ord:picker:v{sellcfg}`, 6h) and Stock Management
+      // pages (`stk:*:v{reports}`, 6h) list products/SKUs/offers. Without these
+      // bumps an archived product stayed pickable on a new order and visible in
+      // stock for hours. `category` is a picker filter. Same failure class as
+      // the integrations list above.
+      ...(rootType === 'product' || rootType === 'sku' || rootType === 'offer' || rootType === 'category'
+        ? [
+            this.cache.bumpVersion(SELL_CFG_NS),
+            this.cache.bumpVersion(REPORTS_CACHE_NS),
+            this.cache.bumpVersion(INSIGHTS_CACHE_NS),
+          ]
+        : []),
       // Archiving/restoring an order changes the status-strip counts, which are
       // version-namespaced precisely because they cannot be point-invalidated
       // by filter signature (see orders.cache.ts). Without this a deleted order
@@ -1222,6 +1237,30 @@ export class SoftDeleteService {
     // user write. Scoped to `user`: no other entity feeds either picker.
     if (rootType === 'user') {
       await this.cache.del('ord:agents:all', 'adm:acctmgr:all');
+      // Per-user bare keys no namespace bump reaches. `auth:actv:u{id}` is the
+      // kill-switch the guards read on EVERY request (15 min TTL): left alone, an
+      // archived user kept working until it expired, and a RESTORED user stayed
+      // locked out. DEL → next request misses and the loader reads deleted_at.
+      if (rootId && /^\d+$/.test(rootId)) {
+        await this.cache.del(
+          `auth:actv:u${rootId}`,
+          `user:label:${rootId}`,
+          `user:uname:${rootId}`,
+          `notif:prefs:u${rootId}`,
+        );
+      }
+    }
+    // A role's membership defines who appears in the Assign-agent picker.
+    if (rootType === 'role' || rootType === 'permission') {
+      await this.cache.del('ord:agents:all');
+    }
+    // Country: the orders country filter (30d, per-viewer-scope keys), the
+    // landing country picker (30d literal) and its resolved fee profiles. No
+    // namespace covers them, so scan-delete — a country archive is rare.
+    if (rootType === 'country' && rootId && /^\d+$/.test(rootId)) {
+      await this.cache.del('cat:lp:countries', 'cat:lp:fees');
+      await this.cache.delMatching('ord:countries:*');
+      await this.cache.delMatching(`ord:fprof:${rootId}:*`);
     }
     // An archived / purged INTEGRATION must stop being reachable at the webhook door at once (not
     // after its first junk hit): its token is marked blocked in Redis, so WebhookShield drops the

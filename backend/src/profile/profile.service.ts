@@ -81,7 +81,13 @@ export class ProfileService {
    */
   private async invalidate(userId: bigint): Promise<void> {
     const v = await this.cache.version('authz');
-    await this.cache.del(`auth:v${v}:profile:u${userId}`, `auth:v${v}:me:u${userId}`);
+    await this.cache.del(
+      `auth:v${v}:profile:u${userId}`,
+      `auth:v${v}:me:u${userId}`,
+      // Order timelines / logs read the name from these (ActorLabelService, 24h).
+      `user:label:${userId}`,
+      `user:uname:${userId}`,
+    );
     await this.cache.bumpVersion('admincount');
     // The agent's name is embedded in every cached order they called.
     await this.cache.bumpVersion(ORDER_DOC_NS);

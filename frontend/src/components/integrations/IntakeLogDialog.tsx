@@ -111,7 +111,9 @@ export function IntakeLogDialog({
                     className="ml-auto text-xs text-primary-600 underline dark:text-primary-300"
                     onClick={() => {
                       onClose();
-                      router.push(`/orders/${r.orderId}`);
+                      router.push(
+                        `/orders?search=${encodeURIComponent(String(r.orderId))}&open=1`,
+                      );
                     }}
                   >
                     Order #{r.orderId}

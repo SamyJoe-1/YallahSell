@@ -234,7 +234,7 @@ export default function IntegrationIntakePage() {
             <button
               type="button"
               className="text-xs text-primary-600 underline dark:text-primary-300"
-              onClick={() => router.push(`/orders/${r.orderId}`)}
+              onClick={() => router.push(`/orders?search=${encodeURIComponent(String(r.orderId))}&open=1`)}
             >
               #{r.orderId}
             </button>

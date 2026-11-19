@@ -156,6 +156,7 @@ export class ProductStatusService {
       this.cache.bumpVersion('reports'),
       this.cache.bumpVersion('insights'),
       this.cache.bumpVersion('lp'),
+      this.cache.bumpVersion('sellcfg'), // order picker lists active products
     ]);
     // A status change is the single most visible write in the system: it is
     // what puts a product ON or OFF the marketplace. The storefront must hear
@@ -259,6 +260,7 @@ export class ProductStatusService {
       this.cache.bumpVersion('reports'),
       this.cache.bumpVersion('insights'),
       this.cache.bumpVersion('lp'),
+      this.cache.bumpVersion('sellcfg'), // order picker lists active products
     ]);
     // A status change is the single most visible write in the system: it is
     // what puts a product ON or OFF the marketplace. The storefront must hear
@@ -333,6 +335,7 @@ export class ProductStatusService {
       this.cache.bumpVersion('reports'),
       this.cache.bumpVersion('insights'),
       this.cache.bumpVersion('lp'),
+      this.cache.bumpVersion('sellcfg'), // order picker lists active products
     ]);
     // Both cache tiers, always (§5.1): the Redis bump alone leaves the
     // storefront serving the pre-toggle listing until its own window elapses.

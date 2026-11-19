@@ -2452,6 +2452,9 @@ export class AdminProductService {
       this.cache.bumpVersion('reports'),
       this.cache.bumpVersion('insights'),
       this.cache.bumpVersion('lp'),
+      // The order product picker (`ord:picker:v{sellcfg}`, 6h) lists products;
+      // a created / renamed / deactivated product must show up there at once.
+      this.cache.bumpVersion('sellcfg'),
     ]);
     this.storefront.publish(['catalog']);
   }
