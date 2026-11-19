@@ -391,14 +391,18 @@ export default function OrdersPage() {
   const [viewFor, setViewFor] = React.useState<string | null>(null);
   // `?search=<id>&open=1` (navbar quick-search for a merchant) opens that
   // order's quick-look popup once on arrival. Only a numeric id qualifies.
-  const autoOpenedRef = React.useRef(false);
+  // Not one-shot per mount: this page can stay mounted between visits, so each
+  // arrival with `open=1` must open again. The flag is stripped once consumed
+  // (replaceState — Next syncs it into useSearchParams) so it cannot re-fire.
   const openParam = params.get("open");
   const searchParam = params.get("search");
   React.useEffect(() => {
-    if (autoOpenedRef.current || openParam !== "1") return;
+    if (openParam !== "1") return;
     if (!searchParam || !/^\d+$/.test(searchParam)) return;
-    autoOpenedRef.current = true;
     setViewFor(searchParam);
+    const u = new URL(window.location.href);
+    u.searchParams.delete("open");
+    window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
   }, [openParam, searchParam]);
   const [callsFor, setCallsFor] = React.useState<string | null>(null);
   const [flowFor, setFlowFor] = React.useState<string | null>(null);
