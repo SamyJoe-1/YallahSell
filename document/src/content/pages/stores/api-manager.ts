@@ -236,7 +236,7 @@ curl -X POST "https://api.yallahsell.com/v1/orders/bulk/import" \\
       lang: "http",
       code: `Content-Type: application/json
 X-Yallahsell-Timestamp: 1763100000
-X-Yallahsell-Signature: 9f2c…(hex)
+X-Yallahsell-Signature: v1=9f2c…(hex)
 X-Api-Key: <your credential from Settings>`,
     },
     {
@@ -364,21 +364,6 @@ curl -X POST "https://YOUR_WEBHOOK_HOST/webhook/custom/INTEGRATION_ID?t=$TOKEN" 
         ar: "رد بحالة `2xx`. إذا رددت بغير ذلك (أو كان خادمك متوقفًا) نعيد المحاولة بعد دقيقة، 5 دقائق، 30 دقيقة، ساعتين، 6 ساعات، 12 ساعة و24 ساعة. بعد 8 محاولات فاشلة يُعلَّم الاتصال ~~فاشلًا نهائيًا~~ (ترى العدد في التبويب).",
       },
     },
-    { kind: "h", level: 3, id: "verify", text: { en: "Check it really came from us", ar: "تحقق أنه جاء منا فعلًا" } },
-    {
-      kind: "code",
-      lang: "js",
-      code: `import { createHmac, timingSafeEqual } from "node:crypto";
-
-// rawBody = the exact text we sent (before you parse it as JSON)
-function isFromYallahsell(rawBody, headers, signingSecret) {
-  const ts = headers["x-yallahsell-timestamp"];
-  const sig = headers["x-yallahsell-signature"];
-  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // too old
-  const mine = createHmac("sha256", signingSecret).update(ts + "." + rawBody).digest("hex");
-  return timingSafeEqual(Buffer.from(mine), Buffer.from(sig));
-}`,
-    },
     {
       kind: "note",
       tone: "info",
@@ -389,6 +374,187 @@ function isFromYallahsell(rawBody, headers, signingSecret) {
       },
     },
 
+    { kind: "h", level: 2, id: "verify", text: { en: "Verify a call is really from us", ar: "تحقق أن الاتصال جاء منا فعلًا" } },
+    {
+      kind: "p",
+      text: {
+        en: "Anyone on the internet can send a request to your endpoint and claim to be us. ==Every call we make to you is signed== — the Products Feed, Order Status and the test buttons alike. Check the signature **before** you trust the body. If it does not match, answer `401` and ignore the call.",
+        ar: "يستطيع أي شخص على الإنترنت إرسال طلب إلى نقطة الاتصال لديك وادّعاء أنه نحن. ==كل اتصال نجريه بك موقّع== — تغذية المنتجات وحالة الطلب وأزرار الاختبار. تحقق من التوقيع **قبل** أن تثق بالمحتوى. إذا لم يتطابق فرد بـ `401` وتجاهل الاتصال.",
+      },
+    },
+    { kind: "h", level: 3, id: "how-built", text: { en: "How the signature is built", ar: "كيف يُبنى التوقيع" } },
+    {
+      kind: "p",
+      text: {
+        en: "Nothing is hidden. For **every call we send**, our server does exactly this, in this order:",
+        ar: "لا شيء مخفي. في **كل اتصال نرسله** يفعل خادمنا هذا بالضبط وبهذا الترتيب:",
+      },
+    },
+    {
+      kind: "steps",
+      items: [
+        { title: { en: "Take the body", ar: "نأخذ المحتوى" }, body: { en: "The JSON we are about to send, as one compact text (no extra spaces or line breaks) — exactly the bytes that go on the wire.", ar: "الـ JSON الذي سنرسله، كنص مضغوط واحد (دون مسافات أو أسطر زائدة) — البايتات نفسها التي تُرسل فعليًا." } },
+        { title: { en: "Take the time", ar: "نأخذ الوقت" }, body: { en: "The current Unix time in whole seconds, as text, e.g. `1700000000`. It is sent to you in the `X-Yallahsell-Timestamp` header.", ar: "وقت Unix الحالي بالثواني الكاملة كنص، مثل `1700000000`. يصلك في ترويسة `X-Yallahsell-Timestamp`." } },
+        { title: { en: "Glue them with a dot", ar: "نربطهما بنقطة" }, body: { en: "`message = timestamp + \".\" + body`. The time is inside the message, so nobody can reuse an old signature with a new time.", ar: "`message = timestamp + \".\" + body`. الوقت داخل الرسالة، فلا يستطيع أحد إعادة استخدام توقيع قديم مع وقت جديد." } },
+        { title: { en: "Sign with your store's secret", ar: "نوقّع بسر متجرك" }, body: { en: "`HMAC-SHA256(key = your signing secret, data = message)` → 32 bytes, written as **64 lowercase hex characters**. The key is the `whsec_…` secret of **your store** (Settings tab → Signing secret → Show). It is unique per store and never changes unless we tell you.", ar: "`HMAC-SHA256(المفتاح = سر التوقيع الخاص بك، البيانات = message)` ← 32 بايت تُكتب كـ **64 حرف hex صغيرة**. المفتاح هو السر `whsec_…` الخاص بـ **متجرك** (تبويب الإعدادات ← سر التوقيع ← إظهار). فريد لكل متجر ولا يتغير ما لم نبلغك." } },
+        { title: { en: "Put `v1=` in front", ar: "نضيف `v1=` في البداية" }, body: { en: "The header value is `v1=` + the 64 hex characters. `v1` is the version of our signing scheme, so we can improve it later without breaking you.", ar: "قيمة الترويسة هي `v1=` + الـ 64 حرف hex. `v1` هو إصدار نظام التوقيع لدينا، لنتمكن من تطويره لاحقًا دون كسر تكاملك." } },
+        { title: { en: "Send", ar: "نرسل" }, body: { en: "Your credential headers plus `X-Yallahsell-Timestamp` and `X-Yallahsell-Signature`. ==The secret itself is never sent== — only the result of the calculation.", ar: "ترويسات بيانات اعتمادك بالإضافة إلى `X-Yallahsell-Timestamp` و`X-Yallahsell-Signature`. ==السر نفسه لا يُرسل أبدًا== — فقط نتيجة الحساب." } },
+      ],
+    },
+    {
+      kind: "p",
+      text: {
+        en: "To verify, you repeat steps 3 to 5 on your side with the same secret. Same inputs give the same output, so if your result equals the header, only someone holding the secret could have sent it — and the body was not changed on the way.",
+        ar: "للتحقق تكرر الخطوات من 3 إلى 5 عندك بالسر نفسه. المدخلات نفسها تعطي المخرجات نفسها، فإذا طابقت نتيجتك الترويسة فلا يستطيع إرسالها إلا من يملك السر — والمحتوى لم يتغير في الطريق.",
+      },
+    },
+    {
+      kind: "code",
+      lang: "text",
+      code: `secret    = whsec_test_secret
+timestamp = 1700000000
+body      = {"reference":"1048821","status_to":"confirmed"}
+
+message   = 1700000000.{"reference":"1048821","status_to":"confirmed"}
+hmac      = c179226864bd951f510c2c64fca29d25b261dfffd1fec3e92117388b0241cff7
+header    = X-Yallahsell-Signature: v1=c179226864bd951f510c2c64fca29d25b261dfffd1fec3e92117388b0241cff7`,
+    },
+    {
+      kind: "table",
+      head: [
+        { en: "You need", ar: "ما تحتاجه" },
+        { en: "Where it comes from", ar: "مصدره" },
+      ],
+      rows: [
+        [{ en: "**Signing secret**", ar: "**سر التوقيع**" }, { en: "Settings tab → Signing secret → **Show**. It starts with `whsec_`. Keep it on your server only.", ar: "تبويب الإعدادات ← سر التوقيع ← **إظهار**. يبدأ بـ `whsec_`. احتفظ به على خادمك فقط." }],
+        [{ en: "**Timestamp**", ar: "**الطابع الزمني**" }, { en: "Header `X-Yallahsell-Timestamp` — Unix seconds, e.g. `1700000000`.", ar: "الترويسة `X-Yallahsell-Timestamp` — ثوانٍ بنظام Unix، مثل `1700000000`." }],
+        [{ en: "**Signature**", ar: "**التوقيع**" }, { en: "Header `X-Yallahsell-Signature` — looks like `v1=` followed by 64 hex characters.", ar: "الترويسة `X-Yallahsell-Signature` — تبدو `v1=` متبوعة بـ 64 حرف hex." }],
+        [{ en: "**Raw body**", ar: "**المحتوى الخام**" }, { en: "The exact bytes we sent, ==before== you parse the JSON. Re-serialising the JSON changes the bytes and breaks the check.", ar: "البايتات التي أرسلناها بالضبط، ==قبل== تحليل الـ JSON. إعادة تحويل الـ JSON تغيّر البايتات وتفسد التحقق." }],
+      ],
+    },
+    {
+      kind: "steps",
+      items: [
+        { title: { en: "Read the two headers and the raw body", ar: "اقرأ الترويستين والمحتوى الخام" }, body: { en: "If either header is missing, reject with `401`.", ar: "إذا غابت إحداهما فارفض بـ `401`." } },
+        { title: { en: "Reject old calls", ar: "ارفض الاتصالات القديمة" }, body: { en: "If the timestamp differs from your clock by more than **300 seconds (5 minutes)**, reject. This stops someone replaying a captured call.", ar: "إذا اختلف الطابع الزمني عن ساعتك بأكثر من **300 ثانية (5 دقائق)** فارفض. هذا يمنع إعادة تشغيل اتصال تم التقاطه." } },
+        { title: { en: "Build the text to sign", ar: "ابنِ النص المراد توقيعه" }, body: { en: "`timestamp` + a dot `.` + `raw body`, e.g. `1700000000.{\"reference\":\"1048821\"}`.", ar: "`timestamp` + نقطة `.` + `المحتوى الخام`، مثل `1700000000.{\"reference\":\"1048821\"}`." } },
+        { title: { en: "Compute the HMAC", ar: "احسب الـ HMAC" }, body: { en: "HMAC-SHA256 of that text, with your signing secret as the key, written as lowercase hex. Put `v1=` in front.", ar: "احسب HMAC-SHA256 لذلك النص باستخدام سر التوقيع كمفتاح، بصيغة hex بأحرف صغيرة. ثم أضف `v1=` في البداية." } },
+        { title: { en: "Compare", ar: "قارن" }, body: { en: "Compare with the header using a **constant-time** compare (not `==`). Equal ⇒ it is us and the body is untouched. Different ⇒ reject with `401`.", ar: "قارن مع الترويسة بمقارنة **ثابتة الزمن** (وليس `==`). متطابق ⇒ هو نحن والمحتوى سليم. مختلف ⇒ ارفض بـ `401`." } },
+      ],
+    },
+    {
+      kind: "code",
+      lang: "js",
+      code: `// Node.js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+// rawBody = the exact text we sent (a string/Buffer, NOT the parsed JSON)
+function isFromYallahsell(rawBody, headers, signingSecret) {
+  const ts = headers["x-yallahsell-timestamp"];
+  const sig = headers["x-yallahsell-signature"];
+  if (!ts || !sig) return false;
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // too old / replay
+  const mine = Buffer.from("v1=" + createHmac("sha256", signingSecret).update(ts + "." + rawBody).digest("hex"));
+  const theirs = Buffer.from(sig);
+  return mine.length === theirs.length && timingSafeEqual(mine, theirs);
+}`,
+    },
+    {
+      kind: "code",
+      lang: "python",
+      code: `# Python
+import hmac, hashlib, time
+
+def is_from_yallahsell(raw_body: bytes, headers: dict, signing_secret: str) -> bool:
+    ts = headers.get("X-Yallahsell-Timestamp")
+    sig = headers.get("X-Yallahsell-Signature")
+    if not ts or not sig:
+        return False
+    if abs(time.time() - float(ts)) > 300:      # too old / replay
+        return False
+    mine = "v1=" + hmac.new(
+        signing_secret.encode(), ts.encode() + b"." + raw_body, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(mine, sig)`,
+    },
+    {
+      kind: "code",
+      lang: "php",
+      code: `<?php
+// PHP
+function isFromYallahsell(string $rawBody, array $headers, string $secret): bool {
+    $ts  = $headers['X-Yallahsell-Timestamp'] ?? '';
+    $sig = $headers['X-Yallahsell-Signature'] ?? '';
+    if ($ts === '' || $sig === '') return false;
+    if (abs(time() - (int)$ts) > 300) return false;          // too old / replay
+    $mine = 'v1=' . hash_hmac('sha256', $ts . '.' . $rawBody, $secret);
+    return hash_equals($mine, $sig);
+}`,
+    },
+    {
+      kind: "note",
+      tone: "info",
+      title: { en: "Test your code against this example", ar: "اختبر كودك بهذا المثال" },
+      text: {
+        en: "Secret `whsec_test_secret`, timestamp `1700000000`, body `{\"reference\":\"1048821\",\"status_to\":\"confirmed\"}` must give exactly `v1=c179226864bd951f510c2c64fca29d25b261dfffd1fec3e92117388b0241cff7`. (Skip the 5-minute age check while testing with this old timestamp.)",
+        ar: "السر `whsec_test_secret` والطابع الزمني `1700000000` والمحتوى `{\"reference\":\"1048821\",\"status_to\":\"confirmed\"}` يجب أن يعطي بالضبط `v1=c179226864bd951f510c2c64fca29d25b261dfffd1fec3e92117388b0241cff7`. (تجاوز فحص عمر 5 دقائق عند الاختبار بهذا الطابع القديم.)",
+      },
+    },
+    { kind: "h", level: 3, id: "two-directions", text: { en: "Two directions, two secrets — do not mix them up", ar: "اتجاهان وسران مختلفان — لا تخلط بينهما" } },
+    {
+      kind: "table",
+      head: [
+        { en: "", ar: "" },
+        { en: "We call you (Products Feed, Order Status, tests)", ar: "نحن نتصل بك (تغذية المنتجات، حالة الطلب، الاختبارات)" },
+        { en: "You call us (Insert Order webhook)", ar: "أنت تتصل بنا (webhook إدراج طلب)" },
+      ],
+      rows: [
+        [
+          { en: "**Who signs**", ar: "**من يوقّع**" },
+          { en: "Us", ar: "نحن" },
+          { en: "You", ar: "أنت" },
+        ],
+        [
+          { en: "**Secret**", ar: "**السر**" },
+          { en: "Your store's `whsec_…` (Settings tab)", ar: "`whsec_…` الخاص بمتجرك (تبويب الإعدادات)" },
+          { en: "The integration's own signing secret (Insert Order tab)", ar: "سر التوقيع الخاص بالربط (تبويب إدراج طلب)" },
+        ],
+        [
+          { en: "**Time header**", ar: "**ترويسة الوقت**" },
+          { en: "`X-Yallahsell-Timestamp`", ar: "`X-Yallahsell-Timestamp`" },
+          { en: "`X-Timestamp`", ar: "`X-Timestamp`" },
+        ],
+        [
+          { en: "**Signature header**", ar: "**ترويسة التوقيع**" },
+          { en: "`X-Yallahsell-Signature`", ar: "`X-Yallahsell-Signature`" },
+          { en: "`X-Signature`", ar: "`X-Signature`" },
+        ],
+        [
+          { en: "**Value format**", ar: "**شكل القيمة**" },
+          { en: "`v1=` + 64 hex", ar: "`v1=` + 64 hex" },
+          { en: "64 hex only — ==no `v1=`==", ar: "64 hex فقط — ==بدون `v1=`==" },
+        ],
+        [
+          { en: "**Signed text**", ar: "**النص الموقّع**" },
+          { en: "`timestamp.body`", ar: "`timestamp.body`" },
+          { en: "`timestamp.body`", ar: "`timestamp.body`" },
+        ],
+        [
+          { en: "**Time window**", ar: "**نافذة الوقت**" },
+          { en: "You enforce 5 minutes", ar: "تطبّق أنت 5 دقائق" },
+          { en: "We enforce 5 minutes", ar: "نطبّق نحن 5 دقائق" },
+        ],
+      ],
+    },
+    {
+      kind: "note",
+      tone: "warn",
+      title: { en: "The usual reasons it does not match", ar: "الأسباب المعتادة لعدم التطابق" },
+      text: {
+        en: "Forgot the `v1=` prefix · signed the parsed/re-serialised JSON instead of the raw body · used the wrong secret (the **signing secret**, not your API key or credential header) · compared with `==` · server clock off by more than 5 minutes.",
+        ar: "نسيان البادئة `v1=` · توقيع الـ JSON المحلَّل/المُعاد تحويله بدل المحتوى الخام · استخدام سر خاطئ (**سر التوقيع** وليس مفتاح الـ API أو ترويسة الاعتماد) · المقارنة بـ `==` · انحراف ساعة الخادم أكثر من 5 دقائق.",
+      },
+    },
     { kind: "h", level: 2, id: "testing", text: { en: "Test buttons", ar: "أزرار الاختبار" } },
     {
       kind: "p",

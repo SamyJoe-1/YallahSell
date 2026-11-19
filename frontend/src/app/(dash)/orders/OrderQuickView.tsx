@@ -48,6 +48,8 @@ interface Props {
   open: boolean;
   orderId: string | null;
   onClose: () => void;
+  /** Fired after the order changed inside the pop-up, so the host list can refetch. */
+  onChanged?: () => void;
 }
 
 const KIND_KEY: Record<string, MessageKey> = {
@@ -57,7 +59,7 @@ const KIND_KEY: Record<string, MessageKey> = {
   free_gift: "orders.kind.free_gift",
 };
 
-export function OrderQuickView({ open, orderId, onClose }: Props) {
+export function OrderQuickView({ open, orderId, onClose, onChanged }: Props) {
   const { t } = useI18n();
   const router = useAppRouter();
   const { base } = useOrdersScope();
@@ -85,11 +87,12 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
     try {
       setOrder(await fetchOrder(orderId));
       setFailed(null);
+      onChanged?.();
     } catch (e) {
       setFailed((e as Error).message);
       notify.error((e as Error).message);
     }
-  }, [orderId]);
+  }, [orderId, onChanged]);
 
   React.useEffect(() => {
     if (!open || !orderId) return;

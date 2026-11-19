@@ -6,6 +6,8 @@ import { notify } from "@/lib/notify";
 
 /** Public merchant API (x-api-key): products + orders. */
 const SWAGGER_URL = "https://api.yallahsell.com/docs";
+/** Public, login-free version of this guide (the doc site). */
+const DOCS_URL = "https://doc.yallahsell.com/en/stores/api-manager";
 
 /** A code block with a Copy button. */
 function Code({ children, title }: { children: string; title?: string }) {
@@ -77,7 +79,8 @@ const TOC: Array<[string, string]> = [
   ["insert", "5. Insert Order"],
   ["status", "6. Order Status"],
   ["testing", "7. Test buttons"],
-  ["help", "8. Words & problems"],
+  ["verify", "8. Verify a call is from us"],
+  ["help", "9. Words & problems"],
 ];
 
 const jump = (id: string): void => {
@@ -92,6 +95,16 @@ export function DocumentationDialog({ open, onClose }: { open: boolean; onClose:
   return (
     <Modal open={open} onClose={onClose} size="xl" title="API Manager — Documentation" description="Everything explained step by step, no experience needed.">
       <div className="max-h-[70vh] overflow-y-auto overscroll-contain pe-2">
+        <a
+          href={DOCS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mb-3 flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] px-4 py-3 text-sm font-semibold hover:bg-[var(--surface-muted)]"
+        >
+          <span>🔗 Open this guide as a public page (no login) — share it with your developer</span>
+          <span aria-hidden>↗</span>
+        </a>
+
         <a
           href={SWAGGER_URL}
           target="_blank"
@@ -249,7 +262,7 @@ export function DocumentationDialog({ open, onClose }: { open: boolean; onClose:
 }`}</Code>
             <Code title="Headers on every call we make to you">{`Content-Type: application/json
 X-Yallahsell-Timestamp: 1763100000
-X-Yallahsell-Signature: 9f2c…(hex)
+X-Yallahsell-Signature: v1=9f2c…(hex)
 X-Api-Key: <your credential from Settings>`}</Code>
             <ul className="list-disc ps-6">
               <li><b>Daily push ON/OFF</b> — shown here, switched by our team (it only turns on after a successful test).</li>
@@ -341,17 +354,9 @@ curl -X POST "https://YOUR_WEBHOOK_HOST/webhook/custom/INTEGRATION_ID?t=$TOKEN" 
               Answer with a <K>2xx</K> status. If you answer anything else (or your server is down) we try again after 1 min, 5 min, 30 min, 2 h,
               6 h, 12 h and 24 h. After 8 failed tries the call is marked <b>failed for good</b> (you will see the count on the tab).
             </p>
-            <h3 className="mt-4 font-semibold">Check it really came from us</h3>
-            <Code title="Node.js example">{`import { createHmac, timingSafeEqual } from "node:crypto";
-
-// rawBody = the exact text we sent (before you parse it as JSON)
-function isFromYallahsell(rawBody, headers, signingSecret) {
-  const ts = headers["x-yallahsell-timestamp"];
-  const sig = headers["x-yallahsell-signature"];
-  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // too old
-  const mine = createHmac("sha256", signingSecret).update(ts + "." + rawBody).digest("hex");
-  return timingSafeEqual(Buffer.from(mine), Buffer.from(sig));
-}`}</Code>
+            <Note tone="warn" title="Always check the signature">
+              <p>Anyone can send a request to your endpoint and say they are us. Read <b>section 8</b> to see exactly how our signature is built and how to verify it.</p>
+            </Note>
             <Note tone="info" title="Webhook ON / OFF">
               <p>You can see if it is on. Our team switches it on, and only after a successful test with the current settings.</p>
             </Note>
@@ -374,8 +379,120 @@ function isFromYallahsell(rawBody, headers, signingSecret) {
           </Section>
         </div>
 
+        <div id="doc-verify">
+          <Section id="verify" emoji="🛡️" title="8. Verify a call is really from us" tint="bg-danger/15">
+            <p>
+              Anyone on the internet can send a request to your endpoint and claim to be us. <b>Every call we make to you is signed</b> — the
+              Products Feed, Order Status and the test buttons. Check the signature <b>before</b> you trust the body. No match ⇒ answer{" "}
+              <K>401</K> and ignore the call.
+            </p>
+
+            <h3 className="mt-4 font-semibold">How the signature is built</h3>
+            <ol className="list-decimal ps-6">
+              <li><b>Take the body</b> — the JSON we are about to send, as one compact text. Exactly the bytes that go on the wire.</li>
+              <li><b>Take the time</b> — current Unix time in whole seconds, as text, e.g. <K>1700000000</K>. It reaches you in the <K>X-Yallahsell-Timestamp</K> header.</li>
+              <li><b>Glue with a dot</b> — <K>message = timestamp + &quot;.&quot; + body</K>. The time is inside the message, so an old signature cannot be reused with a new time.</li>
+              <li>
+                <b>Sign with your store&apos;s secret</b> — <K>HMAC-SHA256(key = signing secret, data = message)</K>, written as{" "}
+                <b>64 lowercase hex characters</b>. The key is the <K>whsec_…</K> secret of your store (Settings tab → Signing secret → <b>Show</b>).
+                Unique per store.
+              </li>
+              <li><b>Put <K>v1=</K> in front</b> — the header value is <K>v1=</K> + the 64 hex characters (<K>v1</K> = version of our scheme).</li>
+              <li><b>Send</b> — your credential headers + <K>X-Yallahsell-Timestamp</K> + <K>X-Yallahsell-Signature</K>. The secret itself is <b>never</b> sent.</li>
+            </ol>
+            <p>
+              To verify you repeat steps 3–5 with the same secret. If your result equals the header, only someone holding the secret could have
+              sent it, and the body was not changed on the way.
+            </p>
+            <Code title="Worked example (use it to test your code)">{`secret    = whsec_test_secret
+timestamp = 1700000000
+body      = {"reference":"1048821","status_to":"confirmed"}
+
+message   = 1700000000.{"reference":"1048821","status_to":"confirmed"}
+hmac      = c179226864bd951f510c2c64fca29d25b261dfffd1fec3e92117388b0241cff7
+header    = X-Yallahsell-Signature: v1=c179226864bd951f510c2c64fca29d25b261dfffd1fec3e92117388b0241cff7`}</Code>
+
+            <h3 className="mt-4 font-semibold">What to do on your server</h3>
+            <ol className="list-decimal ps-6">
+              <li>Read <K>X-Yallahsell-Timestamp</K>, <K>X-Yallahsell-Signature</K> and the <b>raw body</b> (the exact text, <i>before</i> parsing the JSON). Missing header ⇒ <K>401</K>.</li>
+              <li>If the timestamp is more than <b>300 seconds (5 minutes)</b> away from your clock ⇒ <K>401</K> (stops replays).</li>
+              <li>Build <K>timestamp + &quot;.&quot; + rawBody</K>, compute HMAC-SHA256 with your signing secret, hex, and add <K>v1=</K>.</li>
+              <li>Compare with the header using a <b>constant-time</b> compare (not <K>==</K>). Equal ⇒ it is us. Different ⇒ <K>401</K>.</li>
+            </ol>
+            <Code title="Node.js">{`import { createHmac, timingSafeEqual } from "node:crypto";
+
+// rawBody = the exact text we sent (string/Buffer, NOT the parsed JSON)
+function isFromYallahsell(rawBody, headers, signingSecret) {
+  const ts = headers["x-yallahsell-timestamp"];
+  const sig = headers["x-yallahsell-signature"];
+  if (!ts || !sig) return false;
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // too old / replay
+  const mine = Buffer.from("v1=" + createHmac("sha256", signingSecret).update(ts + "." + rawBody).digest("hex"));
+  const theirs = Buffer.from(sig);
+  return mine.length === theirs.length && timingSafeEqual(mine, theirs);
+}`}</Code>
+            <Code title="Python">{`import hmac, hashlib, time
+
+def is_from_yallahsell(raw_body: bytes, headers: dict, signing_secret: str) -> bool:
+    ts = headers.get("X-Yallahsell-Timestamp")
+    sig = headers.get("X-Yallahsell-Signature")
+    if not ts or not sig:
+        return False
+    if abs(time.time() - float(ts)) > 300:      # too old / replay
+        return False
+    mine = "v1=" + hmac.new(signing_secret.encode(), ts.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mine, sig)`}</Code>
+            <Code title="PHP">{`<?php
+function isFromYallahsell(string $rawBody, array $headers, string $secret): bool {
+    $ts  = $headers['X-Yallahsell-Timestamp'] ?? '';
+    $sig = $headers['X-Yallahsell-Signature'] ?? '';
+    if ($ts === '' || $sig === '') return false;
+    if (abs(time() - (int)$ts) > 300) return false;          // too old / replay
+    $mine = 'v1=' . hash_hmac('sha256', $ts . '.' . $rawBody, $secret);
+    return hash_equals($mine, $sig);
+}`}</Code>
+
+            <h3 className="mt-4 font-semibold">Two directions, two secrets — do not mix them up</h3>
+            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+              <table className="w-full text-start text-xs">
+                <thead className="bg-[var(--surface-muted)]">
+                  <tr>
+                    <th className="p-2 text-start"></th>
+                    <th className="p-2 text-start">We call you (feed, order status, tests)</th>
+                    <th className="p-2 text-start">You call us (Insert Order webhook)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["Who signs", "Us", "You"],
+                    ["Secret", "Your store's whsec_… (Settings tab)", "The integration's signing secret (Insert Order tab)"],
+                    ["Time header", "X-Yallahsell-Timestamp", "X-Timestamp"],
+                    ["Signature header", "X-Yallahsell-Signature", "X-Signature"],
+                    ["Value format", "v1= + 64 hex", "64 hex only — NO v1="],
+                    ["Signed text", "timestamp.body", "timestamp.body"],
+                    ["5-minute window", "You enforce it", "We enforce it"],
+                  ].map((r) => (
+                    <tr key={r[0]} className="border-t border-[var(--border)]">
+                      <td className="p-2 font-semibold">{r[0]}</td>
+                      <td className="p-2" dir="ltr">{r[1]}</td>
+                      <td className="p-2" dir="ltr">{r[2]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Note tone="warn" title="The usual reasons it does not match">
+              <p>
+                Forgot <K>v1=</K> · signed the parsed / re-serialised JSON instead of the raw body · used the wrong secret (the <b>signing secret</b>,
+                not your API key or credential header) · compared with <K>==</K> · server clock off by more than 5 minutes.
+              </p>
+            </Note>
+          </Section>
+        </div>
+
         <div id="doc-help">
-          <Section id="help" emoji="📖" title="8. Words & problems" tint="bg-accent/15">
+          <Section id="help" emoji="📖" title="9. Words & problems" tint="bg-accent/15">
             <dl className="grid gap-2 sm:grid-cols-2">
               {[
                 ["API", "A phone line between two computer systems."],

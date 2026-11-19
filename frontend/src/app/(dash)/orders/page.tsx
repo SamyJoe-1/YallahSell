@@ -1582,6 +1582,7 @@ export default function OrdersPage() {
         open={viewFor !== null}
         orderId={viewFor}
         onClose={() => setViewFor(null)}
+        onChanged={refresh}
       />
 
       {reviewFor !== null && (
