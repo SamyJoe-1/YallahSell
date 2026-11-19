@@ -6,6 +6,7 @@ import { ui } from "@/lib/ui-strings";
 import { cn } from "@/lib/cn";
 import { RichText } from "./RichText";
 import { ShotViewer } from "./ShotViewer";
+import { CopyButton } from "./CopyButton";
 
 /**
  * The block renderer.
@@ -315,14 +316,22 @@ function BlockView({
 
     case "code":
       return (
-        <pre
-          className="doc-scroll overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-code)] p-3.5 text-[12.5px] leading-[1.65]"
-          // Code is never translated, so it never flips direction — an RTL page
-          // rendering a shell command right-to-left is unreadable.
-          dir="ltr"
-        >
-          <code className="font-mono text-[var(--text-heading)]">{block.code}</code>
-        </pre>
+        <div className="relative" dir="ltr">
+          <CopyButton
+            text={block.code}
+            label={ui("copy", locale)}
+            doneLabel={ui("copied", locale)}
+            className="absolute right-2 top-2 z-10"
+          />
+          <pre
+            className="doc-scroll overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-code)] p-3.5 pe-16 text-[12.5px] leading-[1.65]"
+            // Code is never translated, so it never flips direction — an RTL page
+            // rendering a shell command right-to-left is unreadable.
+            dir="ltr"
+          >
+            <code className="font-mono text-[var(--text-heading)]">{block.code}</code>
+          </pre>
+        </div>
       );
   }
 }

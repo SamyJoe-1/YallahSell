@@ -4,7 +4,9 @@ import type { DocPage, Locale } from "@/content/types";
 import { neighbours } from "@/content/registry";
 import { tr } from "@/lib/locale";
 import { ui } from "@/lib/ui-strings";
+import { pageToMarkdown } from "@/lib/to-markdown";
 import { Blocks } from "./Blocks";
+import { DownloadMdButton } from "./DownloadMdButton";
 import { RichText, stripMarkup } from "./RichText";
 
 /**
@@ -31,6 +33,13 @@ export function Article({ page, locale }: { page: DocPage; locale: Locale }) {
     <div className="grid gap-10 2xl:grid-cols-[minmax(0,1fr)_200px]">
       <article className="min-w-0">
         <header className="mb-8">
+          <div className="mb-3 flex justify-end">
+            <DownloadMdButton
+              markdown={pageToMarkdown(page, locale)}
+              filename={`${page.slug.replace(/\//g, "-") || "index"}.${locale}.md`}
+              label={ui("downloadMd", locale)}
+            />
+          </div>
           <h1 className="text-[30px] font-bold leading-[1.2] tracking-[-0.02em] text-[var(--text-heading)] sm:text-[34px]">
             {tr(page.title, locale)}
           </h1>
