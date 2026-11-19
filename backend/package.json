@@ -36,6 +36,8 @@
     "orders:cold-call": "ts-node -r tsconfig-paths/register src/cli/cold-order-calls.ts",
     "orders:cold-call:prod": "node dist/src/cli/cold-order-calls.js",
     "orders:recalc-finance": "ts-node -r tsconfig-paths/register src/cli/recalc-finance.ts",
+    "orders:repoint-profile": "ts-node -r tsconfig-paths/register src/cli/repoint-fee-profile.ts",
+    "orders:repoint-profile:prod": "node dist/src/cli/repoint-fee-profile.js",
     "wallet:recalc": "node dist/src/cli/wallet-recalc.js",
     "wallet:recalc:dev": "ts-node -r tsconfig-paths/register src/cli/wallet-recalc.ts",
     "orders:recalc-finance:prod": "node dist/src/cli/recalc-finance.js",
