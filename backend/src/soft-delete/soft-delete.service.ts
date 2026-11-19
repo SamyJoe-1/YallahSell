@@ -1182,6 +1182,13 @@ export class SoftDeleteService {
       // storefront" failure this comment already warns about, just for
       // landing pages instead of catalog rows.
       this.cache.bumpVersion('lp'),
+      // 'int' — IntegrationsService.NS: the merchant's whole integrations list
+      // is cached per owner (`cat:int:v*:user:*`). Without this bump an archived
+      // integration kept listing (while its detail query, which reads MySQL,
+      // 404'd: "deleted and not deleted").
+      rootType === 'integration'
+        ? this.cache.bumpVersion('int')
+        : Promise.resolve(),
       // Archiving/restoring an order changes the status-strip counts, which are
       // version-namespaced precisely because they cannot be point-invalidated
       // by filter signature (see orders.cache.ts). Without this a deleted order
