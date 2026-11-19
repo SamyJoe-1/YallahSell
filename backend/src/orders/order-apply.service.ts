@@ -1301,9 +1301,8 @@ export class OrderApplyService {
       data: {
         status: resetTo,
         epoch: { increment: 1 },
-        // The call flow starts over with a clean streak; the contact log keeps
-        // every attempt, tagged with the epoch it belonged to.
-        noAnswerStreak: 0,
+        // noAnswerStreak is deliberately NOT reset: it is the lifetime count of
+        // no-answer calls, and 9 of them auto-cancels even across resets.
         cancelReasonId: null,
         delayedTo: null,
         confirmedAt: null,

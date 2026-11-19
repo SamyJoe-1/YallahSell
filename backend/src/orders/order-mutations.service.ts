@@ -1358,9 +1358,15 @@ export class OrderMutationsService {
 
       // The no-answer run is tracked whatever the status — it is a fact about
       // the calls, not about where the order sits.
-      if (input.result === 'answered') streak = 0;
-      else if (input.result === 'no_answer')
-        streak = current.noAnswerStreak + 1;
+      // TOTAL misses over the order's whole life (every epoch, never zeroed by
+      // an answered call or a reset back to pending) — counted from the log,
+      // which already holds this call, so old orders self-heal too.
+      if (input.result === 'no_answer') {
+        const total = await tx.orderContact.count({
+          where: { orderId: order.id, result: 'no_answer' },
+        });
+        streak = Math.min(255, total); // column is TINYINT UNSIGNED
+      }
 
       // STATUS IS ONLY EVER MOVED OUT OF `pending`. A call logged on an order
       // that has already left the call-center queue (processing, no_answer,
