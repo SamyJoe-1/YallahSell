@@ -161,6 +161,8 @@ export interface StockWarning {
 export interface ApplyOutcome {
   staged: StagedNotification[];
   warnings: StockWarning[];
+  /** True when this entry really took units off (or put them back on) the shelf. */
+  stockMoved?: boolean;
 }
 
 const EMPTY_OUTCOME: ApplyOutcome = { staged: [], warnings: [] };
@@ -547,7 +549,7 @@ export class OrderApplyService {
     // Returned rather than published: nothing may be announced while this
     // transaction can still roll back. The caller publishes after commit.
     const staged = await this.stockBands.apply(tx, skuIds, actorId);
-    return { staged, warnings };
+    return { staged, warnings, stockMoved: true };
   }
 
   /**
@@ -1532,6 +1534,7 @@ export class OrderApplyService {
     }
     if (order.status === 'returned') {
       await this.restoreStock(tx, order, 'return', actorId);
+      outcome = { ...outcome, stockMoved: true };
     }
     if (isBillingPoint(machine, order.status)) {
       await this.settleFinance(tx, order, actorId);

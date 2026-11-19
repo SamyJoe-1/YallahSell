@@ -574,6 +574,9 @@ export class WalletWriteService {
   async afterStoreFee(userId: bigint): Promise<void> {
     await this.cache.bumpVersion(`walletfees:${userId}`);
     await this.cache.del(walletOverviewKey(userId));
+    // A store fee writes wallet_txn + wallet_rollup: the wallet grid and the
+    // /wallets table read those, and only the balance card was refreshed.
+    await this.wallet.invalidateLists();
   }
 
   /**

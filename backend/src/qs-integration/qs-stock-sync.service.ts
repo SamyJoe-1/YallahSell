@@ -447,7 +447,14 @@ export class QsStockSyncService {
         actorId,
         diff: { stock: [item.listTotal, item.qs] },
       });
-      void this.cache.bumpVersion('catalog');
+      // Physical stock moved: the storefront, the admin product list, Stock
+      // Management / Reports and the order picker all show it.
+      void Promise.all([
+        this.cache.bumpVersion('catalog'),
+        this.cache.bumpVersion('admincount'),
+        this.cache.bumpVersion('reports'),
+        this.cache.bumpVersion('sellcfg'),
+      ]);
       return {
         ...base,
         after: item.qs,

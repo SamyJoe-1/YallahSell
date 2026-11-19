@@ -262,6 +262,23 @@ export class OrderMutationsService {
     await Promise.all(ops);
   }
 
+  /**
+   * Stock moved on an order edge. The admin product / SKU lists (`admincount`)
+   * and the order product picker (`sellcfg`) both show stock and are cached in
+   * namespaces no order write used to touch, so they kept the old figure until
+   * a TTL ran out. Best-effort: never fail a committed status move over it.
+   */
+  private async bumpStockViews(): Promise<void> {
+    try {
+      await Promise.all([
+        this.cache.bumpVersion('admincount'),
+        this.cache.bumpVersion('sellcfg'),
+      ]);
+    } catch {
+      /* never fail the write over a cache signal */
+    }
+  }
+
   /** Best-effort: the rollup version and the TTL remain the backstop. */
   private async bumpOwnerFees(id: bigint): Promise<void> {
     try {
@@ -325,6 +342,8 @@ export class OrderMutationsService {
     // Non-fatal: "it worked, and SKU X is down to 4". Surfaced beside the
     // success, never as an error.
     let warnings: StockWarning[] = [];
+    // Set when this move really took units off / put them back on the shelf.
+    let stockMoved = false;
 
     // ▲ RETRIED ON LOCK CONFLICTS ONLY. Entering `wfd` locks the order row and
     // every SKU in the basket; two of those interleaving is a transient
@@ -517,6 +536,7 @@ export class OrderMutationsService {
             const outcome = await this.apply.onStatusEntered(tx, ctx, actorId);
             staged = outcome.staged;
             warnings = outcome.warnings;
+            stockMoved = outcome.stockMoved === true;
 
             // The reason is stored by TEXT so the status-history popup can show it
             // later even after a reset clears `cancel_reason_id` on the order.
@@ -608,6 +628,9 @@ export class OrderMutationsService {
     // alert its decrement triggered — go out together.
     this.notifications.publish(staged);
     if (!deferInvalidate) await this.invalidate(id, true); // status moved
+    // Stock changed: the admin product lists and the order picker show it, and
+    // they are versioned on their own namespaces (not the order ones above).
+    if (stockMoved) await this.bumpStockViews();
     return warnings;
   }
 
@@ -972,6 +995,7 @@ export class OrderMutationsService {
     });
 
     await this.invalidate(id, true); // status moved
+    await this.bumpStockViews(); // reset unwinds the order's stock
   }
 
   /**

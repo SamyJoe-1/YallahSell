@@ -19,6 +19,7 @@ describe('MyProductsSkusService.runSync', () => {
       get: jest.fn().mockResolvedValue(cursor),
       set: jest.fn().mockResolvedValue(undefined),
       del: jest.fn().mockResolvedValue(undefined),
+      bumpVersion: jest.fn().mockResolvedValue(undefined),
     };
   }
 
@@ -56,6 +57,18 @@ describe('MyProductsSkusService.runSync', () => {
     );
     // Lock always released, success or not.
     expect(cache.del).toHaveBeenCalledWith('mps:sync:lock');
+    // New rows change what merchants see in Stock Management → refresh it.
+    expect(cache.bumpVersion).toHaveBeenCalledWith('reports');
+  });
+
+  it('does not refresh Stock Management when the sync inserted nothing', async () => {
+    const cache = makeCache({ lockFree: true, cursor: '10' });
+    const db = makeDb(55n, 0);
+    const svc = new MyProductsSkusService(db as never, cache as never);
+
+    await svc.runSync();
+
+    expect(cache.bumpVersion).not.toHaveBeenCalled();
   });
 
   it('does nothing when the ledger has not moved past the cursor', async () => {

@@ -126,6 +126,10 @@ export class MyProductsSkusService implements OnModuleInit, OnModuleDestroy {
         MyProductsSkusService.CURSOR_TTL_SEC,
       );
 
+      // New rows change which products a merchant sees in Stock Management
+      // (`stk:*:v{reports}`, 6h) — refresh it, or they appear hours late.
+      if (Number(result) > 0) await this.cache.bumpVersion('reports');
+
       this.logger.log(
         `my_products_skus sync: cursor ${cursor} -> ${maxId}, ${result} row(s) touched.`,
       );
