@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { ApiManagerShell } from "@/components/api-manager/ApiManagerShell";
+import { DocumentationDialog } from "@/components/api-manager/DocumentationDialog";
 import { MerchantStoreForm } from "@/components/api-manager/MerchantSettings";
+import { Button } from "@/components/ui/Button";
 import { fetchApiManagerOverview, type ApiManagerOverview } from "@/lib/api/apiManager";
 import { friendlyMessage } from "@/lib/useResource";
 
@@ -16,6 +18,7 @@ export default function ApiManagerPage() {
   const [err, setErr] = React.useState<string | null>(null);
   const [tick, setTick] = React.useState(0);
   const reload = React.useCallback(() => setTick((n) => n + 1), []);
+  const [docs, setDocs] = React.useState(false);
 
   React.useEffect(() => {
     let live = true;
@@ -32,7 +35,15 @@ export default function ApiManagerPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      {!data.store && <h1 className="mb-4 text-xl font-semibold">API Manager</h1>}
+      {!data.store && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-semibold">API Manager</h1>
+          <Button size="sm" variant="accent" onClick={() => setDocs(true)}>
+            Documentation
+          </Button>
+          <DocumentationDialog open={docs} onClose={() => setDocs(false)} />
+        </div>
+      )}
       {data.store ? (
         <ApiManagerShell
           staff={false}

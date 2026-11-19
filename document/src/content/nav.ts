@@ -120,6 +120,11 @@ export const NAV: NavSection[] = [
         slug: "stores/landing-pages",
         title: { en: "Landing pages", ar: "صفحات الهبوط" },
       },
+      {
+        key: "api-manager",
+        slug: "stores/api-manager",
+        title: { en: "API Manager", ar: "مدير الـ API" },
+      },
     ],
   },
 
