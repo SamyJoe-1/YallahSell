@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { STORE_HOST_MARK } from "@/lib/store-host";
+import { isMissingPage } from "@/lib/missing-page-gate";
 
 /**
  * 090 — merchant stores on their OWN hosts.
@@ -139,6 +140,12 @@ export async function proxy(req: NextRequest) {
     if (t) {
       const blocked = await countryGate(req, t.kind, t.slug);
       if (blocked) return blocked;
+    }
+    // Dead catalog URLs get a real 404 (see lib/missing-page-gate).
+    if (await isMissingPage(pathname)) {
+      const nf = req.nextUrl.clone();
+      nf.pathname = "/__not-found";
+      return NextResponse.rewrite(nf, { status: 404, headers: { "cache-control": "public, max-age=300" } });
     }
     return NextResponse.next();
   }

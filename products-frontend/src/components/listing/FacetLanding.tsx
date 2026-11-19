@@ -81,9 +81,20 @@ export const loadFacet = cache(
     // Facets unreachable ⇒ we cannot tell "unknown slug" from "backend down",
     // and answering 404 to a valid URL during an outage would ask Google to
     // drop a real page. Degrade instead: soft empty + noindex, never 404.
-    const resolved = facets.error
+    let resolved = facets.error
       ? undefined
       : RESOLVERS[type](facets.data, slug);
+
+    // Country URLs are slugged from the ENGLISH name (`/ar/country/bahrain`,
+    // which is what the sitemap lists). Arabic names slugify to nothing, so the
+    // slug above only matches the ISO code and every such URL was a "Not found".
+    // Resolve against the English facets, then re-resolve by code for the
+    // Arabic display name.
+    if (!facets.error && !resolved && type === "country" && locale !== "en") {
+      const en = await fetchFacetsSafe("en", facetPath(type, slug));
+      const hit = en.error ? undefined : RESOLVERS.country(en.data, slug);
+      if (hit) resolved = RESOLVERS.country(facets.data, hit.filterValue);
+    }
 
     if (!facets.error && !resolved) return { notFound: true as const };
 
