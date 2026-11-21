@@ -22,6 +22,12 @@ export type ReportDateField =
   | "CANCELLED"
   | "RETURNED";
 
+export type ReportOrderType =
+  | "drop_shipping"
+  | "call_center"
+  | "logistic"
+  | "full_operation";
+
 export type ReportGrain = "day" | "week" | "month" | "year";
 
 export interface ReportFilterInput {
@@ -34,6 +40,8 @@ export interface ReportFilterInput {
   merchantId?: string;
   productId?: string;
   agentId?: string;
+  /** Order service type. Omitted = all. */
+  type?: ReportOrderType;
   /** Bulk order-id lookup — the date window is skipped when set. */
   orderIds?: string[];
   grain?: ReportGrain;

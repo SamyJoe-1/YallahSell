@@ -16,6 +16,7 @@ import {
   IsString,
   Matches,
 } from 'class-validator';
+import { OrderTypeGql } from '../orders/orders.models';
 
 /**
  * Reports section — the money view, wired to real order data.
@@ -102,6 +103,12 @@ export class ReportFilterInput {
   @IsOptional()
   @IsString()
   agentId?: string;
+
+  /** Order service type (Dropshipping / Call center / Logistic / Full operation). Omitted = all. */
+  @Field(() => OrderTypeGql, { nullable: true })
+  @IsOptional()
+  @IsIn(Object.values(OrderTypeGql))
+  type?: OrderTypeGql;
 
   /**
    * Bulk order-id lookup (Operation Performance). When present the date window

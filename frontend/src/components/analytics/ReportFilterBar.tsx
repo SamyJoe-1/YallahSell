@@ -55,6 +55,16 @@ const DATE_FIELD_OPTIONS: { value: ReportDateField; label: string }[] = [
 const dateFieldLabel = (v: ReportDateField): string =>
   DATE_FIELD_OPTIONS.find((o) => o.value === v)?.label ?? v;
 
+const ORDER_TYPE_OPTIONS: { value: NonNullable<ReportFilters["type"]> | ""; label: string }[] = [
+  { value: "", label: "All types" },
+  { value: "drop_shipping", label: "Dropshipping" },
+  { value: "call_center", label: "Call center" },
+  { value: "logistic", label: "Logistic" },
+  { value: "full_operation", label: "Full operation" },
+];
+const orderTypeLabel = (v: string): string =>
+  ORDER_TYPE_OPTIONS.find((o) => o.value === v)?.label ?? v;
+
 /** A session-lived value→label cache shared by every popup instance. */
 const labelCache = new Map<string, string>();
 const remember = (k: string, label: string): void => {
@@ -206,6 +216,9 @@ function buildPills(
       filterKey: "agentId",
       text: `Agent: ${labelCache.get(`a:${f.agentId}`) ?? `#${f.agentId}`}`,
     });
+  }
+  if (f.type) {
+    out.push({ key: "type", filterKey: "type", text: `Type: ${orderTypeLabel(f.type)}` });
   }
   if (f.orderIds && f.orderIds.length > 0) {
     out.push({
@@ -470,6 +483,21 @@ function FilterPopup({
               </div>
             ))}
 
+          <div>
+            <FieldLabel>Type</FieldLabel>
+            <Select
+              value={{
+                value: draft.type ?? "",
+                label: orderTypeLabel(draft.type ?? ""),
+              }}
+              onChange={(o) =>
+                set("type", o && o.value ? (o.value as ReportFilters["type"]) : undefined)
+              }
+              options={ORDER_TYPE_OPTIONS}
+              aria-label="Order type"
+            />
+          </div>
+
           {supportsOrderIds && (
           <div>
             <FieldLabel>Filters</FieldLabel>
@@ -498,6 +526,7 @@ function FilterPopup({
                 merchantId: undefined,
                 productId: undefined,
                 agentId: undefined,
+                type: undefined,
                 orderIds: [],
               });
               setIdsText("");
@@ -522,6 +551,7 @@ function FilterPopup({
                   merchantId: draft.merchantId,
                   productId: draft.productId,
                   agentId: draft.agentId,
+                  type: draft.type,
                   orderIds: parseIds(idsText),
                 })
               }

@@ -50,8 +50,16 @@ const OWNED_KEYS = [
   "merchant",
   "product",
   "agent",
+  "type",
   "ids",
 ] as const;
+
+const ORDER_TYPES: NonNullable<ReportFilters["type"]>[] = [
+  "drop_shipping",
+  "call_center",
+  "logistic",
+  "full_operation",
+];
 
 const DEFAULT_PRESET: ReportPreset = "last_30";
 const DEFAULT_DATE_FIELD: ReportDateField = "CREATION";
@@ -85,6 +93,7 @@ function parseFilters(
     merchantId: params.get("merchant") ?? undefined,
     productId: params.get("product") ?? undefined,
     agentId: params.get("agent") ?? undefined,
+    type: ORDER_TYPES.find((t) => t === params.get("type")),
     orderIds: (params.get("ids") ?? "")
       .split(",")
       .filter((i) => /^\d{1,18}$/.test(i))
@@ -110,6 +119,7 @@ function toQuery(
   if (f.merchantId) params.set("merchant", f.merchantId);
   if (f.productId) params.set("product", f.productId);
   if (f.agentId) params.set("agent", f.agentId);
+  if (f.type) params.set("type", f.type);
   if (f.orderIds && f.orderIds.length > 0) params.set("ids", f.orderIds.join(","));
 
   const q = params.toString();
@@ -206,6 +216,7 @@ export function useReportFilters(
     !!filters.merchantId ||
     !!filters.productId ||
     !!filters.agentId ||
+    !!filters.type ||
     (filters.orderIds?.length ?? 0) > 0;
 
   const activeCount =
@@ -215,6 +226,7 @@ export function useReportFilters(
     (filters.merchantId ? 1 : 0) +
     (filters.productId ? 1 : 0) +
     (filters.agentId ? 1 : 0) +
+    (filters.type ? 1 : 0) +
     ((filters.orderIds?.length ?? 0) > 0 ? 1 : 0);
 
   const range = React.useMemo(
@@ -233,9 +245,10 @@ export function useReportFilters(
       merchantId: filters.merchantId,
       productId: filters.productId,
       agentId: filters.agentId,
+      type: filters.type,
       orderIds: filters.orderIds,
     }),
-    [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.productId, filters.agentId, filters.orderIds],
+    [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.productId, filters.agentId, filters.type, filters.orderIds],
   );
 
   // ── mock series, kept for the sibling prototype pages ──

@@ -87,6 +87,7 @@ export default function InsightsPage() {
     m: apiInput.merchantId ?? null,
     p: apiInput.productId ?? null,
     a: apiInput.agentId ?? null,
+    t: apiInput.type ?? null,
   });
 
   React.useEffect(() => {
@@ -102,6 +103,7 @@ export default function InsightsPage() {
       merchantId: apiInput.merchantId,
       productId: apiInput.productId,
       agentId: apiInput.agentId,
+      type: apiInput.type,
     })
       .then((p) => {
         if (alive) setPayload(p);

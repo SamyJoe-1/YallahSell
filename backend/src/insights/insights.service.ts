@@ -287,6 +287,7 @@ export class InsightsService {
       merchantId: input.merchantId ? BigInt(input.merchantId) : undefined,
       agentId: input.agentId ? BigInt(input.agentId) : undefined,
       productId: input.productId ? BigInt(input.productId) : undefined,
+      orderType: input.type ?? undefined,
     };
 
     const sig = createHash('sha1')
@@ -299,6 +300,7 @@ export class InsightsService {
           m: scope.merchantId?.toString() ?? null,
           p: scope.productId?.toString() ?? null,
           a: scope.agentId?.toString() ?? null,
+          ot: scope.orderType ?? null,
           g: grain,
         }),
       )
