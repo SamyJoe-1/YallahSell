@@ -130,6 +130,8 @@ export type FilterKind =
 export interface FilterOption {
   value: string;
   label: string;
+  /** Heading this option is listed under (a `select` renders a grouped list). */
+  group?: string;
   /** Optional leading mark — a flag, a status dot. */
   icon?: React.ReactNode;
 }

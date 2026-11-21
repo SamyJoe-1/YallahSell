@@ -35,12 +35,15 @@ export class FinanceResolver {
     @Args('countryId', { type: () => Int, nullable: true }) countryId?: number,
     @Args('operation', { type: () => ProfileOperation, nullable: true })
     operation?: ProfileOperation,
+    @Args('operations', { type: () => [ProfileOperation], nullable: true })
+    operations?: ProfileOperation[],
     @Args('public', { nullable: true }) isPublic?: boolean,
     @Args('search', { nullable: true }) search?: string,
   ): Promise<ProfileFeeModel[]> {
     return this.finance.list({
       countryId,
       operation,
+      operations,
       public: isPublic,
       search,
     });

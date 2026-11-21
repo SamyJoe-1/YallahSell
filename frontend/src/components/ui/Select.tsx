@@ -77,6 +77,8 @@ export function Select({ label, error, invalid, id, ...props }: SelectProps) {
           menu: () =>
             "mt-1.5 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-lg",
           menuList: () => "p-1 max-h-64",
+          groupHeading: () =>
+            "px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]",
           option: ({ isFocused, isSelected }) =>
             cn(
               "cursor-pointer rounded-[var(--radius-xs)] px-3 py-2 text-sm",

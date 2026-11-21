@@ -9,6 +9,20 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { matchOption } from "@/lib/option-match";
+
+/** Options carrying a `group` render under that heading; the rest stay flat, first. */
+function groupOptions<O extends { group?: string }>(
+  opts: O[],
+): Array<O | { label: string; options: O[] }> {
+  if (!opts.some((o) => o.group)) return opts;
+  const out: Array<O | { label: string; options: O[] }> = opts.filter((o) => !o.group);
+  const groups = new Map<string, O[]>();
+  for (const o of opts) {
+    if (o.group) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
+  }
+  for (const [label, options] of groups) out.push({ label, options });
+  return out;
+}
 import { XIcon } from "./icons";
 import { DATE_PRESETS, type DatePreset, type FilterDef, type TableState } from "./types";
 
@@ -380,7 +394,7 @@ export function FilterPanel({
                         : null
                     }
                     onChange={(o) => set(f.key, o?.value || undefined)}
-                    options={f.options ?? []}
+                    options={groupOptions(f.options ?? [])}
                     placeholder={t("table.any")}
                     isClearable
                     isSearchable={f.searchable !== false}

@@ -5,6 +5,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { absoluteMediaUrl } from '../common/public-urls';
 import { ReportFilterInput } from '../reports/reports.models';
+import { mergeOrderTypes } from '../orders/order-status';
 import {
   bucketGrid,
   grainFor,
@@ -287,7 +288,7 @@ export class InsightsService {
       merchantId: input.merchantId ? BigInt(input.merchantId) : undefined,
       agentId: input.agentId ? BigInt(input.agentId) : undefined,
       productId: input.productId ? BigInt(input.productId) : undefined,
-      orderType: input.type ?? undefined,
+      orderTypes: mergeOrderTypes(input.type, input.types),
     };
 
     const sig = createHash('sha1')
@@ -300,7 +301,7 @@ export class InsightsService {
           m: scope.merchantId?.toString() ?? null,
           p: scope.productId?.toString() ?? null,
           a: scope.agentId?.toString() ?? null,
-          ot: scope.orderType ?? null,
+          ot: scope.orderTypes ?? null,
           g: grain,
         }),
       )

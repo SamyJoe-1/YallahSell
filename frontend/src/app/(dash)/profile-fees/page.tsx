@@ -139,12 +139,15 @@ export default function ProfileFeesPage() {
         key: "operation",
         label: t("col.operation"),
         kind: "select",
-        options: (
-          ["call_center", "logistic", "full_operation", "dropshipping"] as const
-        ).map((o) => ({
-          value: o,
-          label: t(OPERATION_LABEL[o]),
-        })),
+        options: [
+          { value: "dropshipping", label: t(OPERATION_LABEL.dropshipping) },
+          { value: "services", label: `${t("orders.typeGroup.services")} (all)`, group: t("orders.typeGroup.services") },
+          ...(["call_center", "logistic", "full_operation"] as const).map((o) => ({
+            value: o,
+            label: t(OPERATION_LABEL[o]),
+            group: t("orders.typeGroup.services"),
+          })),
+        ],
       },
       { key: "public", label: t("col.visibility"), kind: "bool" },
     ],

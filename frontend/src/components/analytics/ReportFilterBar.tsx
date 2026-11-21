@@ -55,15 +55,29 @@ const DATE_FIELD_OPTIONS: { value: ReportDateField; label: string }[] = [
 const dateFieldLabel = (v: ReportDateField): string =>
   DATE_FIELD_OPTIONS.find((o) => o.value === v)?.label ?? v;
 
-const ORDER_TYPE_OPTIONS: { value: NonNullable<ReportFilters["type"]> | ""; label: string }[] = [
+type OrderTypeOption = { value: NonNullable<ReportFilters["type"]> | ""; label: string };
+const ORDER_TYPE_OPTIONS: Array<OrderTypeOption | { label: string; options: OrderTypeOption[] }> = [
   { value: "", label: "All types" },
   { value: "drop_shipping", label: "Dropshipping" },
-  { value: "call_center", label: "Call center" },
-  { value: "logistic", label: "Logistic" },
-  { value: "full_operation", label: "Full operation" },
+  {
+    label: "Services",
+    options: [
+      { value: "services", label: "Services (all)" },
+      { value: "call_center", label: "Call center" },
+      { value: "logistic", label: "Logistic" },
+      { value: "full_operation", label: "All" },
+    ],
+  },
 ];
-const orderTypeLabel = (v: string): string =>
-  ORDER_TYPE_OPTIONS.find((o) => o.value === v)?.label ?? v;
+const orderTypeLabel = (v: string): string => {
+  for (const o of ORDER_TYPE_OPTIONS) {
+    if ("options" in o) {
+      const hit = o.options.find((x) => x.value === v);
+      if (hit) return hit.label;
+    } else if (o.value === v) return o.label;
+  }
+  return v;
+};
 
 /** A session-lived value→label cache shared by every popup instance. */
 const labelCache = new Map<string, string>();

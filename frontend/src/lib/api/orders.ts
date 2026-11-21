@@ -416,8 +416,36 @@ export const TYPE_LABEL: Record<OrderType, string> = {
   drop_shipping: "Drop-shipping",
   call_center: "Call Center",
   logistic: "Logistics",
-  full_operation: "Full Operation",
+  full_operation: "All",
 };
+
+/**
+ * UI-only filter value for the "Services" group (Call Center + Logistic + All).
+ * The API has no such type — it takes `types: [...]` — so it is expanded here,
+ * at the edge, by `typeVars`.
+ */
+export const SERVICES_GROUP = "services";
+export const SERVICE_TYPES: OrderType[] = ["call_center", "logistic", "full_operation"];
+
+/** Order-type filter options, grouped: Drop-shipping on its own, then Services. */
+export function orderTypeFilterOptions(
+  servicesLabel = "Services",
+): Array<{ value: string; label: string; group?: string }> {
+  return [
+    { value: "drop_shipping", label: TYPE_LABEL.drop_shipping },
+    { value: SERVICES_GROUP, label: servicesLabel + " (all)", group: servicesLabel },
+    ...SERVICE_TYPES.map((ty) => ({ value: ty, label: TYPE_LABEL[ty], group: servicesLabel })),
+  ];
+}
+
+/** Filter value → GraphQL `type` / `types` variables. */
+export function typeVars(v: string | null | undefined): {
+  type?: string;
+  types?: OrderType[];
+} {
+  if (!v) return {};
+  return v === SERVICES_GROUP ? { types: SERVICE_TYPES } : { type: v };
+}
 
 /**
  * One colour per order type — the Type column renders inside a widget, not as
@@ -509,12 +537,12 @@ const ORDER_ROW_FIELDS = `
  * view pins to the caller.
  */
 const ORDER_FILTER_VARS =
-  "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
+  "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, $types: [OrderType!], " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const ORDER_FILTER_ARGS =
-  "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
+  "status: $status, statuses: $statuses, type: $type, types: $types, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
@@ -540,7 +568,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     dateTo: q.get("to") || undefined,
     status: q.get("status") || undefined,
     statuses: statuses.length ? statuses : undefined,
-    type: q.get("type") || undefined,
+    ...typeVars(q.get("type")),
     countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
     cityId: q.get("cityId") || undefined,
     agentId: q.get("agentId") || undefined,
@@ -592,13 +620,13 @@ export function fetchOrders(
 const COUNT_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], " +
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
-  "$type: OrderType, $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
+  "$type: OrderType, $types: [OrderType!], $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
   "$merchantId: ID, $merchantIds: [ID!], $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const COUNT_ARGS =
   "status: $status, statuses: $statuses, " +
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
-  "type: $type, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
+  "type: $type, types: $types, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
   "merchantId: $merchantId, merchantIds: $merchantIds, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
 
@@ -684,6 +712,7 @@ function countVars(
     dateFrom: v.dateFrom,
     dateTo: v.dateTo,
     type: v.type,
+    types: v.types,
     countryId: v.countryId,
     cityId: v.cityId,
     agentId: overrides?.agentId ?? v.agentId,

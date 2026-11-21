@@ -160,6 +160,8 @@ export default function OperationPerformancePage() {
       merchantId: apiInput.merchantId,
       productId: apiInput.productId,
       agentId: apiInput.agentId,
+      type: apiInput.type,
+      types: apiInput.types,
       orderIds: apiInput.orderIds?.length ? apiInput.orderIds : undefined,
     };
   }, [ready, apiInput, codeToId]);

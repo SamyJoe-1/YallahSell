@@ -84,6 +84,7 @@ import {
   type DispatchStage,
   type OrderStatus,
   type OrderType,
+  mergeOrderTypes,
 } from './order-status';
 import {
   machineType,
@@ -258,6 +259,7 @@ export interface OrderListFilter {
    */
   statuses?: OrderStatus[] | null;
   type?: OrderType | null;
+  types?: OrderType[] | null;
   countryId?: number | null;
   cityId?: string | null;
   merchantId?: string | null;
@@ -389,6 +391,7 @@ export class OrdersService {
   ): Promise<Prisma.OrderWhereInput> {
     const picked = numericIds(f.ids ?? undefined);
     const merchants = OrdersService.merchantSet(f);
+    const typeSet = mergeOrderTypes(f.type, f.types);
     const cold = OrdersService.coldClause(viewer);
     const items = OrdersService.itemsClause(f.productIds, f.skuIds);
     // The search clause is an `OR` — the SAME key `scopeFor` uses for a
@@ -450,7 +453,9 @@ export class OrdersService {
         : f.status
           ? { status: f.status }
           : {}),
-      ...(f.type ? { type: f.type } : {}),
+      ...(typeSet
+        ? { type: typeSet.length === 1 ? typeSet[0] : { in: typeSet } }
+        : {}),
       ...(f.countryId ? { countryId: f.countryId } : {}),
       ...(f.cityId ? { clientCityId: BigInt(f.cityId) } : {}),
       ...(merchants.length === 1
@@ -857,7 +862,7 @@ export class OrdersService {
       f.statuses && f.statuses.length
         ? [...f.statuses].sort().join('+')
         : (f.status ?? '-'),
-      f.type ?? '-',
+      mergeOrderTypes(f.type, f.types)?.join('+') ?? '-',
       f.countryId ?? '-',
       f.cityId ?? '-',
       OrdersService.merchantSet(f).join(',') || '-',
@@ -1479,6 +1484,7 @@ export class OrdersService {
    * takes the live path. Returns `null` for those.
    */
   private rollupScope(viewer: Viewer, f: OrderListFilter): RollupScope | null {
+    const typeSet = mergeOrderTypes(f.type, f.types);
     if (
       f.search?.trim() ||
       f.productIds?.length ||
@@ -1488,6 +1494,7 @@ export class OrdersService {
       f.payment ||
       f.cancelReasonId ||
       f.ids?.length ||
+      (typeSet && typeSet.length > 1) ||
       (f.dateField && f.dateField !== 'created')
     ) {
       return null;
@@ -1516,7 +1523,7 @@ export class OrdersService {
       agentId: f.agentId ? BigInt(f.agentId) : null,
       unassigned: !!f.unassigned,
       countryId: f.countryId ?? null,
-      type: f.type ?? null,
+      type: typeSet?.[0] ?? null,
       fromDay: w.gte ? localDay(w.gte) : null,
       toDay: w.lt ? localDay(w.lt) : null,
     };

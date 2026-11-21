@@ -93,6 +93,8 @@ export class FinanceService {
   async list(filter?: {
     countryId?: number | null;
     operation?: ProfileOperation | null;
+    /** The "Services" group — any of these. Unioned with `operation`. */
+    operations?: ProfileOperation[] | null;
     public?: boolean | null;
     search?: string | null;
   }): Promise<ProfileFeeModel[]> {
@@ -103,6 +105,8 @@ export class FinanceService {
       (r) =>
         (filter.countryId == null || r.countryId === filter.countryId) &&
         (filter.operation == null || r.operation === filter.operation) &&
+        (!filter.operations?.length ||
+          filter.operations.includes(r.operation as ProfileOperation)) &&
         (filter.public == null || r.public === filter.public) &&
         (!needle ||
           r.name.toLowerCase().includes(needle) ||

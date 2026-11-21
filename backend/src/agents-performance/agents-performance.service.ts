@@ -1,3 +1,4 @@
+import { mergeOrderTypes } from '../orders/order-status';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -162,6 +163,7 @@ export class AgentsPerformanceService {
       merchantId: input.merchantId ? BigInt(input.merchantId) : undefined,
       agentId: input.agentId ? BigInt(input.agentId) : undefined,
       productId: input.productId ? BigInt(input.productId) : undefined,
+      orderTypes: mergeOrderTypes(input.type, input.types),
     };
 
     const sig = createHash('sha1')
@@ -174,6 +176,7 @@ export class AgentsPerformanceService {
           m: scope.merchantId?.toString() ?? null,
           p: scope.productId?.toString() ?? null,
           a: scope.agentId?.toString() ?? null,
+          ot: scope.orderTypes ?? null,
           g: grain,
         }),
       )

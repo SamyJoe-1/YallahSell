@@ -76,8 +76,8 @@ export interface ReportScope {
   merchantId?: bigint;
   agentId?: bigint;
   productId?: bigint;
-  /** `orders.type`: drop_shipping | call_center | logistic | full_operation. */
-  orderType?: string;
+  /** `orders.type` IN (…). Sorted, de-duplicated; absent = every type. */
+  orderTypes?: string[];
   /** Bulk id lookup — when set, the date window is skipped (see ReportFilterInput). */
   orderIds?: bigint[];
 }
@@ -110,8 +110,8 @@ export function scopeWhere(scope: ReportScope): Prisma.Sql {
   if (scope.agentId != null) {
     parts.push(Prisma.sql`o.agent_id = ${scope.agentId}`);
   }
-  if (scope.orderType) {
-    parts.push(Prisma.sql`o.type = ${scope.orderType}`);
+  if (scope.orderTypes && scope.orderTypes.length > 0) {
+    parts.push(Prisma.sql`o.type IN (${Prisma.join(scope.orderTypes)})`);
   }
   if (scope.productId != null) {
     parts.push(

@@ -426,3 +426,17 @@ export function canAdvanceDispatch(
  */
 export const DISPATCH_STAGE_LABEL_KEY = (stage: DispatchStage): string =>
   `status.dispatch.${stage}`;
+
+/**
+ * Union of the single `type` filter and the multi-select `types` filter, as a
+ * sorted, de-duplicated list (stable for cache keys). `undefined` = no type
+ * constraint.
+ */
+export function mergeOrderTypes(
+  type?: OrderType | null,
+  types?: readonly OrderType[] | null,
+): OrderType[] | undefined {
+  const set = new Set<OrderType>(types ?? []);
+  if (type) set.add(type);
+  return set.size > 0 ? [...set].sort() : undefined;
+}

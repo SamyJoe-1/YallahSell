@@ -1034,6 +1034,14 @@ export class OrderListArgs extends AdminListArgs {
   @IsEnum(OrderTypeGql)
   type?: OrderTypeGql;
 
+  /** Several service types at once (the "Services" group). Unioned with `type`. */
+  @Field(() => [OrderTypeGql], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @IsEnum(OrderTypeGql, { each: true })
+  types?: OrderTypeGql[];
+
   @Field(() => Int, { nullable: true })
   @IsOptional()
   @IsInt()

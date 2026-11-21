@@ -56,7 +56,7 @@ export interface ReportFilters {
   /** Numeric user id, as a string. */
   agentId?: string;
   /** Order service type (`orders.type`). Omitted = all. */
-  type?: "drop_shipping" | "call_center" | "logistic" | "full_operation";
+  type?: "drop_shipping" | "call_center" | "logistic" | "full_operation" | "services";
   /** Bulk order ids (Operation Performance only) — bypasses the date window. */
   orderIds?: string[];
 }

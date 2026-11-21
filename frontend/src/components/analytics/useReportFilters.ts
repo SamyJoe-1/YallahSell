@@ -59,6 +59,7 @@ const ORDER_TYPES: NonNullable<ReportFilters["type"]>[] = [
   "call_center",
   "logistic",
   "full_operation",
+  "services",
 ];
 
 const DEFAULT_PRESET: ReportPreset = "last_30";
@@ -245,7 +246,9 @@ export function useReportFilters(
       merchantId: filters.merchantId,
       productId: filters.productId,
       agentId: filters.agentId,
-      type: filters.type,
+      ...(filters.type === "services"
+        ? { types: ["call_center", "logistic", "full_operation"] as Array<"call_center" | "logistic" | "full_operation"> }
+        : { type: filters.type }),
       orderIds: filters.orderIds,
     }),
     [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.productId, filters.agentId, filters.type, filters.orderIds],

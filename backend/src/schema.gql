@@ -3472,6 +3472,7 @@ type Mutation {
     status: OrderStatus
     statuses: [OrderStatus!]
     type: OrderType
+    types: [OrderType!]
 
     """Only orders with no assigned operator. Takes precedence over agentId."""
     unassigned: Boolean
@@ -5671,6 +5672,7 @@ type Query {
     status: OrderStatus
     statuses: [OrderStatus!]
     type: OrderType
+    types: [OrderType!]
 
     """Only orders with no assigned operator. Takes precedence over agentId."""
     unassigned: Boolean
@@ -5732,6 +5734,7 @@ type Query {
     status: OrderStatus
     statuses: [OrderStatus!]
     type: OrderType
+    types: [OrderType!]
 
     """Only orders with no assigned operator. Takes precedence over agentId."""
     unassigned: Boolean
@@ -5771,6 +5774,7 @@ type Query {
     status: OrderStatus
     statuses: [OrderStatus!]
     type: OrderType
+    types: [OrderType!]
 
     """Only orders with no assigned operator. Takes precedence over agentId."""
     unassigned: Boolean
@@ -5785,7 +5789,7 @@ type Query {
   productPricing(productId: Int!): ProductPricingModel!
   profileFee(id: ID!): ProfileFee!
   profileFeeOptions: [FeeOption!]!
-  profileFees(countryId: Int, operation: ProfileOperation, public: Boolean, search: String): [ProfileFee!]!
+  profileFees(countryId: Int, operation: ProfileOperation, operations: [ProfileOperation!], public: Boolean, search: String): [ProfileFee!]!
   qsAccounts: [QsAccount!]!
   qsAttempts(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsAttemptPage!
   qsCallLog(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsCallLogPage!
@@ -6009,6 +6013,7 @@ input ReportFilterInput {
   productId: ID
   to: String!
   type: OrderType
+  types: [OrderType!]
 }
 
 enum ReportGrain {

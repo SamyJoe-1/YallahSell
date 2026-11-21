@@ -110,6 +110,14 @@ export class ReportFilterInput {
   @IsIn(Object.values(OrderTypeGql))
   type?: OrderTypeGql;
 
+  /** Several service types at once (the "Services" group). Unioned with `type`. */
+  @Field(() => [OrderTypeGql], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @IsIn(Object.values(OrderTypeGql), { each: true })
+  types?: OrderTypeGql[];
+
   /**
    * Bulk order-id lookup (Operation Performance). When present the date window
    * is NOT applied — pasting ids means "these orders", wherever they fall.

@@ -42,6 +42,8 @@ export interface ReportFilterInput {
   agentId?: string;
   /** Order service type. Omitted = all. */
   type?: ReportOrderType;
+  /** Several service types at once (the "Services" group). */
+  types?: ReportOrderType[];
   /** Bulk order-id lookup — the date window is skipped when set. */
   orderIds?: string[];
   grain?: ReportGrain;

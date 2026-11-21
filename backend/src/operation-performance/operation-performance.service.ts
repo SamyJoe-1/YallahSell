@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { mergeOrderTypes } from '../orders/order-status';
 import { createHash } from 'node:crypto';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -204,6 +205,7 @@ export class OperationPerformanceService {
         input.orderIds && input.orderIds.length > 0
           ? [...new Set(input.orderIds)].map((i) => BigInt(i)).sort((a, b) => (a < b ? -1 : 1))
           : undefined,
+      orderTypes: mergeOrderTypes(input.type, input.types),
     };
   }
 
@@ -218,6 +220,7 @@ export class OperationPerformanceService {
           m: scope.merchantId?.toString() ?? null,
           p: scope.productId?.toString() ?? null,
           a: scope.agentId?.toString() ?? null,
+          ot: scope.orderTypes ?? null,
           // Large lists hash to one fixed-size token, never into the key itself.
           o: scope.orderIds
             ? createHash('sha1').update(scope.orderIds.join(',')).digest('hex')

@@ -124,6 +124,8 @@ export default function MyAnalyticsPage() {
       dateField: apiInput.dateField,
       countryIds: countryIds.length ? countryIds : undefined,
       productId: apiInput.productId,
+      type: apiInput.type,
+      types: apiInput.types,
       // Forced to the caller — this page never shows an Agent filter.
       agentId: myId,
     })

@@ -81,14 +81,16 @@ export async function fetchProfileFees(
   q: URLSearchParams,
 ): Promise<TablePage<ProfileFeeRow>> {
   const res = await gql<{ profileFees: ProfileFeeRow[] }>(
-    `query ProfileFees($countryId: Int, $operation: ProfileOperation, $public: Boolean, $search: String) {
-       profileFees(countryId: $countryId, operation: $operation, public: $public, search: $search) {
+    `query ProfileFees($countryId: Int, $operation: ProfileOperation, $operations: [ProfileOperation!], $public: Boolean, $search: String) {
+       profileFees(countryId: $countryId, operation: $operation, operations: $operations, public: $public, search: $search) {
          ${ROW_FIELDS}
        }
      }`,
     {
       countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
-      operation: (q.get("operation") as ProfileOperation | null) || undefined,
+      ...(q.get("operation") === "services"
+        ? { operations: ["call_center", "logistic", "full_operation"] }
+        : { operation: (q.get("operation") as ProfileOperation | null) || undefined }),
       public:
         q.get("public") === "true"
           ? true

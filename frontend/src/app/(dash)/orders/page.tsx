@@ -30,6 +30,8 @@ import {
   formatMoney,
   STATUS_KEY,
   TYPE_LABEL,
+  orderTypeFilterOptions,
+  typeVars,
   type OrderRow,
   type OrderStatus,
   type OrderTone,
@@ -150,13 +152,6 @@ const VIEW_TITLE: Record<ViewKey, MessageKey> = {
   delivered: "nav.ordersDelivered",
   returned: "nav.ordersReturned",
 };
-
-const TYPES: OrderType[] = [
-  "drop_shipping",
-  "call_center",
-  "logistic",
-  "full_operation",
-];
 
 const STATUS_OPTIONS: Array<{ value: OrderStatus; labelKey: MessageKey }> = [
   { value: "pending", labelKey: "status.pending" },
@@ -517,7 +512,7 @@ export default function OrdersPage() {
         sort: state.sort,
         dir: state.dir,
         search: (v.search as string) || undefined,
-        type: (v.type as string) || undefined,
+        ...typeVars(v.type as string),
         countryId: num(v.countryId),
         cityId: (v.cityId as string) || undefined,
         merchantIds: arr(v.merchantIds).length ? arr(v.merchantIds) : undefined,
@@ -1125,7 +1120,7 @@ export default function OrdersPage() {
         key: "type",
         label: t("col.type"),
         kind: "select",
-        options: TYPES.map((ty) => ({ value: ty, label: TYPE_LABEL[ty] })),
+        options: orderTypeFilterOptions(t("orders.typeGroup.services")),
       },
       ...(canAssign
         ? [
