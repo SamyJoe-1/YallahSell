@@ -18,6 +18,7 @@ import {
   type OrderTone,
 } from "@/lib/api/orders";
 import { isColdPath } from "@/lib/orders-scope";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 
 /**
  * The status STATE CARDS above the Orders table on All / My Orders.
@@ -64,6 +65,20 @@ export const ORDER_CARD_GROUPS: OrderCardGroup[] = [
 ];
 
 /**
+ * Merchants keep the original eight: Cancelled, and the combined WFD / DIP card.
+ * Everyone else (admin / staff) gets WFD and DIP split in `ORDER_CARD_GROUPS`.
+ */
+const MERCHANT_ONLY_GROUPS: OrderCardGroup[] = [
+  { key: "cancelled", labelKey: "status.cancelled", statuses: ["cancelled"], tone: "danger" },
+  { key: "wfd_dip", labelKey: "orders.card.shipping", statuses: ["wfd", "dip"], tone: "info" },
+];
+export const MERCHANT_CARD_GROUPS: OrderCardGroup[] = ORDER_CARD_GROUPS.flatMap((g) =>
+  g.key === "wfd" ? [MERCHANT_ONLY_GROUPS[0]] : g.key === "dip" ? [MERCHANT_ONLY_GROUPS[1]] : [g],
+);
+/** Every card either view can emit, so `?cards=` resolves whoever opens the link. */
+const ALL_CARD_GROUPS: OrderCardGroup[] = [...ORDER_CARD_GROUPS, ...MERCHANT_ONLY_GROUPS];
+
+/**
  * The three MONEY cards. Each is also a filter: its `?cards=` key maps to the
  * exact status set its figure is computed from, so clicking a card lists the
  * very orders that add up to the number on it.
@@ -96,7 +111,7 @@ type MoneyKey = keyof typeof MONEY_CARD_GROUPS;
 export function cardGroupStatuses(key: string | null): OrderStatus[] {
   if (!key) return [];
   if (key in MONEY_CARD_GROUPS) return [...MONEY_CARD_GROUPS[key as MoneyKey]];
-  return ORDER_CARD_GROUPS.find((g) => g.key === key)?.statuses ?? [];
+  return ALL_CARD_GROUPS.find((g) => g.key === key)?.statuses ?? [];
 }
 
 /**
@@ -162,6 +177,19 @@ const CARD_ICON: Record<string, React.ReactNode> = {
     <svg {...ICON_ATTRS}>
       <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.7" />
       <path d="m8.5 12 2.5 2.5 4.5-5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  cancelled: (
+    <svg {...ICON_ATTRS}>
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.7" />
+      <path d="m9 9 6 6m0-6-6 6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  ),
+  wfd_dip: (
+    <svg {...ICON_ATTRS}>
+      <path d="M3 7h11v10H3zM14 10h4l3 3v4h-7" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <circle cx="7" cy="18" r="1.8" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="17" cy="18" r="1.8" stroke="currentColor" strokeWidth="1.6" />
     </svg>
   ),
   wfd: (
@@ -269,6 +297,10 @@ function Card({
 const MOBILE_COLUMNS: string[][] = [
   ["all", "pending", "no_answer", "confirmed"],
   ["wfd", "dip", "delivered", "returned"],
+];
+const MERCHANT_MOBILE_COLUMNS: string[][] = [
+  ["all", "pending", "no_answer", "confirmed"],
+  ["cancelled", "wfd_dip", "delivered", "returned"],
 ];
 
 /** Dark navy gradient shell shared by every mobile card (the owner's reference). */
@@ -541,6 +573,9 @@ export function OrderStatusStrip({
   refreshKey = 0,
 }: Props) {
   const { t } = useI18n();
+  const isMerchant = useDashboardUser()?.roleKey === "merchant";
+  const cardGroups = isMerchant ? MERCHANT_CARD_GROUPS : ORDER_CARD_GROUPS;
+  const mobileColumns = isMerchant ? MERCHANT_MOBILE_COLUMNS : MOBILE_COLUMNS;
   const router = useAppRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -603,7 +638,7 @@ export function OrderStatusStrip({
   };
 
   const byKey = (k: string): OrderCardGroup =>
-    ORDER_CARD_GROUPS.find((g) => g.key === k)!;
+    ALL_CARD_GROUPS.find((g) => g.key === k)!;
   const isActive = (k: string): boolean => (k === "all" ? !active : active === k);
 
   // ≥640: the eight-card grid (4-up, then 8-up from `xl` — `lg` put ~110px
@@ -613,7 +648,7 @@ export function OrderStatusStrip({
   return (
     <div className="space-y-2">
       <div className="hidden gap-2 sm:grid sm:grid-cols-4 xl:grid-cols-8">
-        {ORDER_CARD_GROUPS.map((g) => (
+        {cardGroups.map((g) => (
           <Card
             key={g.key}
             label={t(g.labelKey)}
@@ -642,7 +677,7 @@ export function OrderStatusStrip({
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:hidden">
-        {MOBILE_COLUMNS.map((col, i) => (
+        {mobileColumns.map((col, i) => (
           <div key={i} className={cn(DARK_CARD, "flex flex-col gap-0.5")}>
             {col.map((k) => {
               const g = byKey(k);
