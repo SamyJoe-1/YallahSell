@@ -950,6 +950,13 @@ export class OrdersService {
           // 119 — only to resolve the ID prefix below (no join: see prefixMap).
           feeProfileId: true,
           dropProfileId: true,
+          // Only to derive `finishedAt` below.
+          confirmedAt: true,
+          cancelledAt: true,
+          closedAt: true,
+          deliveredAt: true,
+          returnedAt: true,
+          paidAt: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -1043,9 +1050,40 @@ export class OrdersService {
             ar: null,
           };
           const badge = fin.get(o.id.toString()) ?? null;
-          const { feeProfileId, dropProfileId, ...rest } = o;
+          const {
+            feeProfileId,
+            dropProfileId,
+            confirmedAt,
+            cancelledAt,
+            closedAt,
+            deliveredAt,
+            returnedAt,
+            paidAt,
+            ...rest
+          } = o;
+          // Finished for its TYPE. call_center: confirmed / cancelled.
+          // Every other type: returned, or delivered — and, when the order is
+          // finance-managed, only once it is PAID (then the paid moment is the
+          // finish). Anything else is still open → null.
+          const payment = o.payment ?? 'unpaid';
+          const finished: Date | null =
+            o.type === 'call_center'
+              ? o.status === 'confirmed'
+                ? confirmedAt
+                : o.status === 'cancelled'
+                  ? (cancelledAt ?? closedAt)
+                  : null
+              : o.status === 'returned'
+                ? returnedAt
+                : o.status === 'delivered' &&
+                    !(o.financeManaged && payment === 'unpaid')
+                  ? payment === 'paid'
+                    ? (paidAt ?? deliveredAt)
+                    : deliveredAt
+                  : null;
           return {
             ...rest,
+            finishedAt: finished?.toISOString() ?? null,
             ...OrdersService.prefixOf(prefixes, feeProfileId, dropProfileId),
             finalRequestId: pendingReq.get(o.id.toString()) ?? null,
             profitKind: badge?.kind ?? null,

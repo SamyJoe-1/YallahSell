@@ -194,6 +194,12 @@ export class OrderListItemModel {
       'When the operator was set. NULL when unassigned or never assigned.',
   })
   assignedAt!: Date | null;
+  @Field(() => Date, {
+    nullable: true,
+    description:
+      'When the order finished for its type: call_center = confirmed/cancelled; every other type = delivered (and paid, when finance-managed) / returned. NULL while still open.',
+  })
+  finishedAt!: Date | null;
   @Field(() => String, {
     nullable: true,
     description:

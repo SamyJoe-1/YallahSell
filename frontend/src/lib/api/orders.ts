@@ -125,6 +125,8 @@ export interface OrderRow {
   payment: OrderPayment;
   createdAt: string;
   updatedAt: string;
+  /** Finished for its type (call center: confirmed/cancelled; others: delivered[paid]/returned). NULL = open. */
+  finishedAt: string | null;
 }
 
 export interface OrderItemRow {
@@ -526,7 +528,7 @@ const ORDER_ROW_FIELDS = `
   countryId currencyCode currencySymbol
   merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
   idPrefix idSuffix grandTotal payableTotal finalRequestId profitKind profitAmount integrationId firstProductEn firstProductAr
-  callAttempts noAnswerStreak stockManaged financeManaged payment createdAt updatedAt
+  callAttempts noAnswerStreak stockManaged financeManaged payment createdAt updatedAt finishedAt
 `;
 
 /**

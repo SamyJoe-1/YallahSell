@@ -67,6 +67,8 @@ export class OrdersMapper {
         // Same JSON round-trip hazard as createdAt: a cache hit hands this back
         // as an ISO string, and the nullable DateTime scalar only accepts Date.
         assignedAt: o.assignedAt ? new Date(o.assignedAt as string | Date) : null,
+        // Same round-trip hazard; absent on a page cached before this field.
+        finishedAt: o.finishedAt ? new Date(o.finishedAt as string | Date) : null,
         statusLabelKey: STATUS_LABEL_KEY(
           o.type as OrderType,
           o.status as OrderStatus,

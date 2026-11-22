@@ -53,7 +53,7 @@ import {
 } from "./BulkOrdersActionDialog";
 import { OrderQuickView } from "./OrderQuickView";
 import { FinalPriceDecisionDialog } from "@/components/orders/FinalPriceRequest";
-import { PenLine } from "lucide-react";
+import { BadgeCheck, PenLine } from "lucide-react";
 import { OrderStatusFlowDialog } from "./OrderStatusFlowDialog";
 import { OrderCallsHistoryById } from "./OrderCallsHistoryDialog";
 import { OrderProductManagerDialog } from "./OrderProductManagerDialog";
@@ -786,6 +786,7 @@ export default function OrdersPage() {
                 order type and, for a logistic order in wfd, the dispatch stage. */}
             {/* Click opens the status history right here. The hover title
                 below stays on the badge itself. */}
+            <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={(e) => {
@@ -814,6 +815,17 @@ export default function OrdersPage() {
                 .join(" · ")}
             />
             </button>
+            {/* Finished for its type — the hover title is the finish moment. */}
+            {o.finishedAt && (
+              <span
+                title={new Date(o.finishedAt).toLocaleString()}
+                aria-label={new Date(o.finishedAt).toLocaleString()}
+                className="inline-flex shrink-0 cursor-default text-primary-500"
+              >
+                <BadgeCheck className="h-4 w-4 fill-primary-500/15" strokeWidth={2.2} aria-hidden />
+              </span>
+            )}
+            </div>
             <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1">
                 <span

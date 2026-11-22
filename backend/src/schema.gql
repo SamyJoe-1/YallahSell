@@ -4282,6 +4282,11 @@ type OrderListItem {
   finalRequestId: ID
   financeManaged: Boolean!
 
+  """
+  When the order finished for its type: call_center = confirmed/cancelled; every other type = delivered (and paid, when finance-managed) / returned. NULL while still open.
+  """
+  finishedAt: DateTime
+
   """Same, Arabic."""
   firstProductAr: String
 
