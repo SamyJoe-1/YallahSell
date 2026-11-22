@@ -44,6 +44,7 @@ function ctx(feeProfileId: number | null = 1): ApplyContext {
     stockManaged: true,
     financeManaged: true,
     deductCost: true,
+    feeFree: false,
     payment: 'paid',
     feeProfileId,
     primaryTotal: D(1000),
@@ -525,5 +526,31 @@ describe('order.upsell dedup — unit fee charged once even at confirmed then de
   test('second fire at delivered swallowed — not charged twice', async () => {
     const tx = makeTx({ profileDetails: CALL_CENTER_DETAILS, duplicate: true });
     await expect(svc.accrueUnitFee(tx, ctx(1), 'order.upsell', 3)).resolves.toBeUndefined();
+  });
+});
+
+// ─── 122: free-of-fees orders ────────────────────────────────────────────────
+
+describe('feeFree orders accrue nothing and never read the profile', () => {
+  const free = (): ApplyContext => ({ ...ctx(1), feeFree: true });
+
+  test('accrueFee', async () => {
+    const tx = makeTx({ profileDetails: CALL_CENTER_DETAILS });
+    await svc.accrueFee(tx, free(), 'order.confirmed');
+    expect(tx.orderFee.create).not.toHaveBeenCalled();
+    expect(tx.profileFee.findUnique).not.toHaveBeenCalled();
+  });
+
+  test('accrueUnitFee', async () => {
+    const tx = makeTx({ profileDetails: CALL_CENTER_DETAILS });
+    await svc.accrueUnitFee(tx, free(), 'order.upsell', 3);
+    expect(tx.orderFee.create).not.toHaveBeenCalled();
+    expect(tx.profileFee.findUnique).not.toHaveBeenCalled();
+  });
+
+  test('accruePerEventFee', async () => {
+    const tx = makeTx({ profileDetails: CALL_CENTER_DETAILS });
+    await svc.accruePerEventFee(tx, free(), 'order.call');
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 });

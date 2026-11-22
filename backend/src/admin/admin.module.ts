@@ -18,6 +18,7 @@ import { AdminContentService } from './admin.content.service';
 import { AdminCrudService } from './admin.crud.service';
 import { AdminProductService } from './admin.product.service';
 import { AdminActivityService } from './admin.activity.service';
+import { FeeWaiverModule } from '../orders/fee-waiver.module';
 import { AdminMutationsService } from './admin.mutations.service';
 import { AdminRateSyncService } from './admin.rate-sync.service';
 import { ExportModule } from '../export/export.module';
@@ -40,6 +41,7 @@ import { SkuListResolver } from '../sku-list/sku-list.resolver';
  */
 @Module({
   imports: [
+    FeeWaiverModule,
     SoftDeleteModule,
     CatalogModule,
     PrismaModule,

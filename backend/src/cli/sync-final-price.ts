@@ -45,6 +45,8 @@ const SELECT = {
   stockManaged: true,
   financeManaged: true,
   deductCost: true,
+
+  feeFree: true,
   feeProfileId: true,
   primaryTotal: true,
   grandTotal: true,

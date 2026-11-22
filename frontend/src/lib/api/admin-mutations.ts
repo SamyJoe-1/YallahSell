@@ -834,3 +834,39 @@ export async function deleteMyProduct(productId: number): Promise<void> {
     { auth: true },
   );
 }
+
+/** 122 — an account's free-of-fees grant (Users → Edit → Access). */
+export interface FeeWaiver {
+  enabled: boolean;
+  freeLeft: number;
+  granted: number;
+}
+
+export async function fetchUserFeeWaiver(userId: string): Promise<FeeWaiver> {
+  const res = await gql<{ adminUserFeeWaiver: FeeWaiver }>(
+    `query AdminUserFeeWaiver($userId: ID!) {
+       adminUserFeeWaiver(userId: $userId) { enabled freeLeft granted }
+     }`,
+    { userId },
+    { auth: true },
+  );
+  return res.adminUserFeeWaiver;
+}
+
+/** `limit` is the TOTAL free orders for the account; already-used orders stay used. */
+export async function setUserFeeWaiver(
+  userId: string,
+  enabled: boolean,
+  limit: number,
+): Promise<FeeWaiver> {
+  const res = await gql<{ adminSetUserFeeWaiver: FeeWaiver }>(
+    `mutation SetUserFeeWaiver($userId: ID!, $enabled: Boolean!, $limit: Int!) {
+       adminSetUserFeeWaiver(userId: $userId, enabled: $enabled, limit: $limit) {
+         enabled freeLeft granted
+       }
+     }`,
+    { userId, enabled, limit },
+    { auth: true },
+  );
+  return res.adminSetUserFeeWaiver;
+}

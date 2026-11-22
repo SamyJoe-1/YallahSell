@@ -92,6 +92,8 @@ const CONTEXT_SELECT = {
   financeManaged: true,
   /// 117. Frozen "deduct product cost" switch — settle() reads it.
   deductCost: true,
+
+  feeFree: true,
   payment: true,
   feeProfileId: true,
   /// 098. Private drop-shipping profile + its frozen phase switches.

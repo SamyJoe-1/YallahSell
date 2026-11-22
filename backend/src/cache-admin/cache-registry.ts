@@ -572,6 +572,20 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
 
+  // ── Fee waiver (122) ──────────────────────────────────────────────────────
+  {
+    id: 'orders.feeWaiver',
+    label: 'Free-of-fees flag',
+    description:
+      'Per-account "is the free-of-fees grant on?" boolean (`feewaiver:on:{userId}`), 24h TTL, dropped on the admin save and when the last free slot is used. Only gates whether order creation tries to take a slot; the decision itself is made under a row lock in the database.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['feewaiver:on:*'],
+    },
+    inspect: async () => ['feewaiver:on:*'],
+    impact: 'low',
+  },
+
   // ── Orders: the view page, the queue, the timeline ────────────────────────
   {
     id: 'orders.documents',

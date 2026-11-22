@@ -92,6 +92,8 @@ import {
 } from './admin.models';
 import { AdminRateSyncService } from './admin.rate-sync.service';
 import { AdminUsersService } from './admin.users.service';
+import { FeeWaiverService } from '../orders/fee-waiver.service';
+import { FeeWaiverModel } from './fee-waiver.model';
 import { AdminCatalogService } from './admin.catalog.service';
 import { AdminAccessService } from './admin.access.service';
 import { AdminMutationsService } from './admin.mutations.service';
@@ -165,6 +167,7 @@ export class AdminResolver {
     private readonly wallet: WalletService,
     private readonly invoices: InvoicesService,
     private readonly rateSync: AdminRateSyncService,
+    private readonly feeWaiver: FeeWaiverService,
   ) {}
 
   /** Reject an unknown entity before it reaches a cascade plan lookup. */
@@ -279,6 +282,33 @@ export class AdminResolver {
       throw AppException.notFound('That user does not exist.');
     }
     return this.users.permissionOverrides(BigInt(userId));
+  }
+
+  /** 122 — the account's free-of-fees grant (Access tab). Read: users.view. */
+  @Query(() => FeeWaiverModel)
+  @Permissions('users.view')
+  adminUserFeeWaiver(
+    @Args('userId', { type: () => ID }) userId: string,
+  ): Promise<FeeWaiverModel> {
+    if (!/^\d+$/.test(userId)) {
+      throw AppException.notFound('That user does not exist.');
+    }
+    return this.feeWaiver.get(BigInt(userId));
+  }
+
+  /** 122 — set the account's grant. `limit` is the TOTAL free orders; used ones stay used. users.manage. */
+  @Mutation(() => FeeWaiverModel)
+  @Permissions('users.manage')
+  adminSetUserFeeWaiver(
+    @Args('userId', { type: () => ID }) userId: string,
+    @Args('enabled') enabled: boolean,
+    @Args('limit', { type: () => Int }) limit: number,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<FeeWaiverModel> {
+    if (!/^\d+$/.test(userId)) {
+      throw AppException.notFound('That user does not exist.');
+    }
+    return this.feeWaiver.set(BigInt(userId), enabled, limit, me.id);
   }
 
   @Query(() => AdminProductPageModel)

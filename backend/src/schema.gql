@@ -2030,6 +2030,12 @@ type FeeOption {
   labelKey: String!
 }
 
+type FeeWaiverModel {
+  enabled: Boolean!
+  freeLeft: Int!
+  granted: Int!
+}
+
 type FinalPriceRequest {
   createdAt: DateTime!
   decidedAt: DateTime
@@ -3229,6 +3235,7 @@ type Mutation {
   adminSetAgentPassword(input: SetAgentPasswordInput!): Boolean!
   adminSetProductAvailability(available: Boolean!, productId: Int!): Boolean!
   adminSetUserActive(active: Boolean!, userId: ID!): Boolean!
+  adminSetUserFeeWaiver(enabled: Boolean!, limit: Int!, userId: ID!): FeeWaiverModel!
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
@@ -5342,6 +5349,7 @@ type Query {
   adminSkuStock(limit: Int, productId: Int!, skuId: ID!): AdminSkuStockDetail!
   adminTraders(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminTraderPage!
   adminUser(id: ID!): AdminUserRow!
+  adminUserFeeWaiver(userId: ID!): FeeWaiverModel!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
   adminUsers(accountManagerId: String, active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
 

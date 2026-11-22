@@ -24,6 +24,7 @@ function dropCtx(extra: Partial<ApplyContext> = {}): ApplyContext {
     stockManaged: true,
     financeManaged: true,
     deductCost: true,
+    feeFree: false,
     payment: 'paid',
     feeProfileId: null,
     primaryTotal: D(1000),

@@ -45,6 +45,7 @@ const COUNTRY_OPTIONS: SelectOption[] = COUNTRIES.map((c) => ({
 }));
 import { ProfileInformation } from "@/components/profile/ProfileInformation";
 import { PermissionOverridesPanel, RolesMultiSelect } from "./UserAccessPanel";
+import { FeeWaiverButton } from "./FeeWaiverDialog";
 
 /**
  * Create AND edit a user — a PAGE, not a dialog.
@@ -565,12 +566,15 @@ export function UserForm({ userId }: { userId?: string }) {
           />
 
           <div className="flex flex-col gap-2 sm:col-span-2" data-field="roleIds">
-            <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-              Roles
-              <span className="ml-1 font-normal normal-case text-[var(--text-muted)]">
-                — permissions are the UNION of every role held
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                Roles
+                <span className="ml-1 font-normal normal-case text-[var(--text-muted)]">
+                  — permissions are the UNION of every role held
+                </span>
               </span>
-            </span>
+              {isEdit && <FeeWaiverButton userId={userId} />}
+            </div>
             <RolesMultiSelect roles={roles} selected={form.values.roleIds} onChange={changeRoles} />
           </div>
 
@@ -647,6 +651,7 @@ export function UserForm({ userId }: { userId?: string }) {
           busy={overridesBusy}
         />
       )}
+
       </>
       )}
     </div>

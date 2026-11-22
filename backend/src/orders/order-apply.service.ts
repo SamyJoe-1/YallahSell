@@ -100,6 +100,8 @@ export interface ApplyContext {
   financeManaged: boolean;
   /** 117 — frozen copy of the profile's "deduct product cost" switch. */
   deductCost: boolean;
+  /** 122 — frozen at creation: this order was granted free of fees. Accrues nothing, settles no fee leg. */
+  feeFree: boolean;
   /**
    * 094 (was the boolean `paid`): `unpaid` → `paid` (Set as paid) → `refunded`
    * (Refund). Only `unpaid` on a delivered finance-managed order is read as
@@ -696,7 +698,7 @@ export class OrderApplyService {
    * price list to charge against.
    */
   async accrueFee(tx: Tx, order: ApplyContext, feeKey: string): Promise<void> {
-    if (order.feeProfileId === null) return;
+    if (order.feeFree || order.feeProfileId === null) return;
 
     const option = findFeeOption(feeKey);
     if (!option) {
@@ -802,6 +804,7 @@ export class OrderApplyService {
     feeKey: string,
     qty: number,
   ): Promise<void> {
+    if (order.feeFree) return;
     const profileId = await this.unitFeeProfileId(tx, order);
     if (profileId === null || qty <= 0) return;
 
@@ -863,7 +866,7 @@ export class OrderApplyService {
     order: ApplyContext,
     feeKey: string,
   ): Promise<void> {
-    if (order.feeProfileId === null) return;
+    if (order.feeFree || order.feeProfileId === null) return;
 
     const option = findFeeOption(feeKey);
     if (!option) {
@@ -1146,6 +1149,11 @@ export class OrderApplyService {
     callcenterFee: Prisma.Decimal;
   }> {
     const ZERO = new Prisma.Decimal(0);
+
+    // 122 — free of fees: no delivery / RTO / call-center leg, and no lookup.
+    if (order.feeFree) {
+      return { deliveryFee: ZERO, rtoFee: ZERO, callcenterFee: ZERO };
+    }
 
     // 098 — a PRIVATE profile REPLACES the three legs (and the per-product
     // delivery/RTO overrides: a negotiated contract is one price, not a base
@@ -1560,6 +1568,7 @@ export class OrderApplyService {
     order: ApplyContext,
     lines: readonly { kind: string; qty: number }[],
   ): Promise<Prisma.Decimal> {
+    if (order.feeFree) return new D(0);
     const profileId = await this.unitFeeProfileId(tx, order);
     if (profileId === null) return new D(0);
     const profile = await tx.profileFee.findUnique({

@@ -2499,6 +2499,8 @@ export class OrdersService {
         logisticOn: true,
         financeManaged: true,
         deductCost: true,
+
+        feeFree: true,
         payment: true,
         epoch: true,
         primaryTotal: true,
@@ -2571,6 +2573,7 @@ export class OrdersService {
     );
     // Same projection the view pop-up uses (fee-projection.ts).
     const projectDeliveredFees = (o: (typeof orders)[number]): Prisma.Decimal => {
+      if (o.feeFree) return new Prisma.Decimal(0); // 122
       const qty = (kind: string) =>
         o.items.filter((i) => i.kind === kind).reduce((n, i) => n + i.qty, 0);
       return sumFeeLines(
@@ -2589,6 +2592,7 @@ export class OrdersService {
     const needsRate = orders.filter(
       (o) =>
         o.type === 'drop_shipping' &&
+        !o.feeFree &&
         (isUnpaid(o) ||
           (o.status !== 'delivered' &&
             o.status !== 'returned' &&
@@ -2762,6 +2766,7 @@ export class OrdersService {
         );
         const dropLift =
           o.feeProfileId === null &&
+          !o.feeFree &&
           !hasAccruedLift &&
           (o.status !== 'delivered' || isUnpaid(o))
             ? projectedLiftFee(o)
@@ -2802,13 +2807,15 @@ export class OrdersService {
       epoch: number;
       items: Array<{ kind: string; qty: number }>;
       fees?: Array<{ feeKey: string; epoch: number; amount: Prisma.Decimal }>;
+      /** 122 — free of fees: nothing is projected. */
+      feeFree?: boolean;
     },
     status: string,
   ): Promise<{
     lines: Array<{ feeKey: string; label: string; amount: string }>;
     paymentOn: boolean;
   }> {
-    if (order.feeProfileId === null)
+    if (order.feeProfileId === null || order.feeFree)
       return { lines: [], paymentOn: order.financeManaged };
     const profile = await this.db.profileFee.findUnique({
       where: { id: order.feeProfileId },
@@ -3008,8 +3015,9 @@ export class OrdersService {
         // has not settled yet — see `estimateShipmentFees`. Cheap (two
         // indexed reads) and inside the same cached document as everything
         // else on this page, so a cache hit costs nothing.
-        const estimatedFees =
-          order.type === 'drop_shipping'
+        const estimatedFees = order.feeFree
+          ? { deliveryFee: '0.00', callcenterFee: '0.00' }
+          : order.type === 'drop_shipping'
             ? await this.estimateShipmentFees(
                 order.countryId,
                 order.items
@@ -3025,7 +3033,7 @@ export class OrdersService {
         // `dropshipping` fee profile (integration's own, else the country's).
         // Read here, inside the cached document, like the shipment estimate.
         const liftFeeRates =
-          order.type === 'drop_shipping'
+          order.type === 'drop_shipping' && !order.feeFree
             ? await this.dropLiftRates(
                 order.countryId,
                 order.dropProfileId ?? order.integration?.feeProfileId ?? null,

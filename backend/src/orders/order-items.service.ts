@@ -124,6 +124,8 @@ export class OrderItemsService {
         primaryTotal: true,
         finalTotal: true,
         deductCost: true,
+
+        feeFree: true,
         liftTotal: true,
       },
     });

@@ -21,6 +21,7 @@ import { OrderPickerService } from './order-picker.service';
 import { ActorLabelService } from './actor-label.service';
 import { OrderIntakeResolver } from './order-intake.resolver';
 import { OrderCreateService } from './order-create.service';
+import { FeeWaiverModule } from './fee-waiver.module';
 import { OrderImportService } from './order-import.service';
 import { OrderIngestService } from './order-ingest.service';
 import { OrderSheetService } from './order-sheet.service';
@@ -87,6 +88,7 @@ import { DispatchGateRegistry } from './dispatch-gate';
     AuthModule,
     AuthzModule,
     ActivityModule,
+    FeeWaiverModule,
     GeoModule,
     // OrderApplyService writes the wallet projection (wallet_txn + wallet_rollup)
     // inside its own settlement transaction — see WalletWriteService.

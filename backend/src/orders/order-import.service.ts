@@ -849,8 +849,10 @@ export class OrderImportService {
         `;
         const beforeId = BigInt(rawBeforeId.toString());
 
+        // 122 — the first `freeCount` rows are free of fees (one row lock for the whole batch).
+        const freeCount = await this.creates.grantFeeFree(tx, ctx.merchantId, staged.length);
         await tx.order.createMany({
-          data: staged.map((s) => ({
+          data: staged.map((s, i) => ({
             ...cold,
             reference: s.externalRef,
             type: scope.type,
@@ -866,6 +868,7 @@ export class OrderImportService {
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,
             deductCost: ctx.shape.deductCost,
+            feeFree: i < freeCount,
             clientId: clientByPhone.get(s.phone.e164) ?? null,
             clientName: s.name,
             clientPhone: s.phone.national,

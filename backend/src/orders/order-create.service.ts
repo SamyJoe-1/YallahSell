@@ -37,6 +37,7 @@ import { InHouseMerchantsService } from '../settings/in-house-merchants.service'
 import { OrderMoneyRollupService } from './order-money-rollup.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { OrderMutationsService } from './order-mutations.service';
+import { FeeWaiverService } from './fee-waiver.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import type { ProfileOperation } from '../prisma/catalog/generated';
@@ -118,7 +119,13 @@ export class OrderCreateService {
     private readonly rollup: OrderMoneyRollupService,
     private readonly inHouse: InHouseMerchantsService,
     private readonly mutations: OrderMutationsService,
+    private readonly feeWaiver: FeeWaiverService,
   ) {}
+
+  /** 122 — how many of `n` new orders for this merchant are free of fees. Call inside the creating tx. */
+  grantFeeFree(tx: Prisma.TransactionClient, merchantId: bigint, n: number): Promise<number> {
+    return this.feeWaiver.grant(tx, merchantId, n);
+  }
 
   private readonly logger = new Logger(OrderCreateService.name);
 
@@ -603,6 +610,7 @@ export class OrderCreateService {
         lng,
       });
 
+      const free = (await this.grantFeeFree(tx, ctx.merchantId, 1)) > 0;
       return tx.order.create({
         data: {
           type: input.type,
@@ -619,6 +627,7 @@ export class OrderCreateService {
           stockManaged: ctx.shape.stockManaged,
           financeManaged: ctx.shape.financeManaged,
           deductCost: ctx.shape.deductCost,
+          feeFree: free,
           clientId,
           clientName: name,
           clientPhone: phone.national,

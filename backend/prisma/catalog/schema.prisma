@@ -2143,6 +2143,8 @@ model Order {
   financeManaged        Boolean             @map("finance_managed")
   /// 117. FROZEN copy of the profile's deduct_cost (like finance_managed). 0 = the three cost totals below are stored as 0.
   deductCost            Boolean             @default(true) @map("deduct_cost")
+  /// 122. FROZEN at creation: granted free of fees (no order_fees, no delivery/RTO/call-center leg).
+  feeFree               Boolean             @default(false) @map("fee_free")
   /// The reset counter. Scopes every derived row, so a re-confirm after Reset
   /// writes under epoch N+1 and CANNOT collide with epoch N.
   epoch                 Int                 @default(1) @db.UnsignedInt
@@ -3790,4 +3792,15 @@ enum FinalPriceRequestStatus {
   pending
   approved
   rejected
+}
+
+/// 122. Per-account fee waiver. No row / enabled=0 = off (default).
+model UserFeeWaiver {
+  userId    BigInt   @id @map("user_id")
+  enabled   Boolean  @default(false)
+  freeLeft  Int      @default(0) @map("free_left") @db.UnsignedInt
+  granted   Int      @default(0) @db.UnsignedInt
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("user_fee_waiver")
 }

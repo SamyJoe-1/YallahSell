@@ -444,6 +444,7 @@ export class OrderIngestService {
           lng,
         });
 
+        const free = (await this.creates.grantFeeFree(tx, ctx.merchantId, 1)) > 0;
         const order = await tx.order.create({
           data: {
             reference: canonical.provenance.externalRef
@@ -462,6 +463,7 @@ export class OrderIngestService {
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,
             deductCost: ctx.shape.deductCost,
+            feeFree: free,
             integrationId: integ.id,
             extraJson: extra,
             clientId,
