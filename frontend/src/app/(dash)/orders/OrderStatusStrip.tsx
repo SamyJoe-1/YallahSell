@@ -40,8 +40,11 @@ export interface OrderCardGroup {
   labelKey: MessageKey;
   /** Empty = no status filter ("All"). */
   statuses: OrderStatus[];
-  tone: OrderTone;
+  tone: CardTone;
 }
+
+/** Order tones plus a strip-only violet so WFD never reads like DIP (sky). */
+type CardTone = OrderTone | "violet";
 
 /** The eight cards, in the order the owner specified. */
 export const ORDER_CARD_GROUPS: OrderCardGroup[] = [
@@ -54,8 +57,8 @@ export const ORDER_CARD_GROUPS: OrderCardGroup[] = [
   },
   { key: "no_answer", labelKey: "status.no_answer", statuses: ["no_answer"], tone: "warning" },
   { key: "confirmed", labelKey: "status.confirmed", statuses: ["confirmed"], tone: "success" },
-  { key: "cancelled", labelKey: "status.cancelled", statuses: ["cancelled"], tone: "danger" },
-  { key: "wfd_dip", labelKey: "orders.card.shipping", statuses: ["wfd", "dip"], tone: "info" },
+  { key: "wfd", labelKey: "orders.card.wfd", statuses: ["wfd"], tone: "violet" },
+  { key: "dip", labelKey: "orders.card.dip", statuses: ["dip"], tone: "info" },
   { key: "delivered", labelKey: "status.delivered", statuses: ["delivered"], tone: "success" },
   { key: "returned", labelKey: "status.returned", statuses: ["returned"], tone: "danger" },
 ];
@@ -102,7 +105,11 @@ export function cardGroupStatuses(key: string | null): OrderStatus[] {
  * strip size. Every tone carries an explicit light AND dark value so the wash
  * survives a theme flip instead of vanishing into the surface.
  */
-const TONE_SKIN: Record<OrderTone, { box: string; text: string }> = {
+const TONE_SKIN: Record<CardTone, { box: string; text: string }> = {
+  violet: {
+    box: "bg-violet-50 dark:bg-violet-500/10",
+    text: "text-violet-700 dark:text-violet-300",
+  },
   neutral: {
     box: "bg-[var(--surface-muted)]",
     text: "text-[var(--text-strong)]",
@@ -157,13 +164,12 @@ const CARD_ICON: Record<string, React.ReactNode> = {
       <path d="m8.5 12 2.5 2.5 4.5-5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
-  cancelled: (
+  wfd: (
     <svg {...ICON_ATTRS}>
-      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.7" />
-      <path d="m9 9 6 6m0-6-6 6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M5 4h14M5 20h14M7 4c0 5 5 5 5 8s-5 3-5 8M17 4c0 5-5 5-5 8s5 3 5 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
-  wfd_dip: (
+  dip: (
     <svg {...ICON_ATTRS}>
       <path d="M3 7h11v10H3zM14 10h4l3 3v4h-7" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
       <circle cx="7" cy="18" r="1.8" stroke="currentColor" strokeWidth="1.6" />
@@ -262,7 +268,7 @@ function Card({
 
 const MOBILE_COLUMNS: string[][] = [
   ["all", "pending", "no_answer", "confirmed"],
-  ["cancelled", "wfd_dip", "delivered", "returned"],
+  ["wfd", "dip", "delivered", "returned"],
 ];
 
 /** Dark navy gradient shell shared by every mobile card (the owner's reference). */
@@ -270,7 +276,8 @@ export const DARK_CARD =
   "rounded-[var(--radius-md)] bg-gradient-to-br from-primary-500/[0.16] to-primary-500/[0.05] p-3 max-[399px]:p-1.5 ring-1 ring-inset ring-primary-500/25 dark:from-primary-900 dark:via-primary-950 dark:to-[#0a1229] dark:shadow-sm dark:ring-white/10";
 
 /** Value colours that stay legible on the navy surface. */
-const DARK_VALUE: Record<OrderTone, string> = {
+const DARK_VALUE: Record<CardTone, string> = {
+  violet: "text-violet-600 dark:text-violet-400",
   neutral: "text-slate-600 dark:text-slate-200",
   info: "text-sky-600 dark:text-sky-400",
   success: "text-emerald-600 dark:text-emerald-400",
