@@ -79,6 +79,14 @@ interface Props {
    */
   buildArgs?: (state: TableState) => Record<string, unknown>;
   /**
+   * With `buildArgs`: the section's OWN start/poll pair, in place of the Orders one.
+   * (Clients ride this: same job engine, its own mutation and its own grant.)
+   */
+  exportApi?: {
+    start: (args: Record<string, unknown>) => Promise<ExportJob>;
+    poll: (id: string) => Promise<ExportJob>;
+  };
+  /**
    * Row count for the CURRENT filtered view — passed down from the list
    * query the table already ran (`page.pageInfo.total`), never fetched here.
    * A dedicated "how many would this export" call would be a second query
@@ -116,7 +124,7 @@ function seedPreset(state: TableState): DatePreset {
   return state.datePreset === "all" ? "this_month" : state.datePreset;
 }
 
-export function ExportDialog({ open, onClose, kind, state, showDate, total, selectedIds, t, buildArgs, columnOptions }: Props) {
+export function ExportDialog({ open, onClose, kind, state, showDate, total, selectedIds, t, buildArgs, exportApi, columnOptions }: Props) {
   // Non-empty ⇒ the sheet is exactly the ticked rows; the date window does not
   // apply and its control is not shown.
   const hasSelection = Boolean(selectedIds && selectedIds.length);
@@ -210,7 +218,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
           };
       const ids = selectedIds && selectedIds.length ? selectedIds : undefined;
       const started = buildArgs
-        ? await startOrdersExport({
+        ? await (exportApi?.start ?? startOrdersExport)({
             perPage: state.perPage,
             ...buildArgs(state),
             ...dateArgs,
@@ -231,7 +239,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
           return;
         }
         try {
-          const next = await (buildArgs ? pollOrdersExportJob : pollExportJob)(
+          const next = await (buildArgs ? (exportApi?.poll ?? pollOrdersExportJob) : pollExportJob)(
             started.id,
           );
           failedPolls = 0;

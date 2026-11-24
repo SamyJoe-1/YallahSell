@@ -45,7 +45,8 @@
  * `npm run order-money:rebuild` afterwards.
  */
 
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { ClientStatsService } from '../clients/client-stats.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
@@ -291,6 +292,9 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
+    // 123 — every order write already calls `touch`, so the per-client stats ride
+    // the same hook instead of 12 call sites each learning a second one.
+    @Optional() private readonly clientStats?: ClientStatsService,
   ) {}
 
   onModuleInit(): void {
@@ -328,6 +332,7 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
    * synchronous (a Set insert); the work happens in the background.
    */
   touch(ids: ReadonlyArray<bigint | number | string>): void {
+    this.clientStats?.touchOrders(ids);
     for (const id of ids) this.pending.add(String(id));
     if (this.pending.size >= FLUSH_AT) {
       void this.flush();

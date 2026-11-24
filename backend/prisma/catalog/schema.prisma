@@ -2941,6 +2941,66 @@ model Client {
   @@map("clients")
 }
 
+/// 123 — per-client order rollup (all merchants summed) + the staff-only Hidden
+/// flag. Written ONLY by ClientStatsService, which re-derives it from `orders`.
+model ClientStat {
+  clientId    BigInt    @id @map("client_id") @db.UnsignedBigInt
+  isHidden    Boolean   @default(false) @map("is_hidden")
+  hiddenAt    DateTime? @map("hidden_at") @db.DateTime(0)
+  hiddenBy    BigInt?   @map("hidden_by") @db.UnsignedBigInt
+  total       Int       @default(0) @db.UnsignedInt
+  confirmed   Int       @default(0) @db.UnsignedInt
+  cancelled   Int       @default(0) @db.UnsignedInt
+  delivered   Int       @default(0) @db.UnsignedInt
+  returned    Int       @default(0) @db.UnsignedInt
+  active      Int       @default(0) @db.UnsignedInt
+  codUsd      Decimal   @default(0.00) @map("cod_usd") @db.Decimal(16, 2)
+  salesUsd    Decimal   @default(0.00) @map("sales_usd") @db.Decimal(16, 2)
+  codLocal    Decimal   @default(0.00) @map("cod_local") @db.Decimal(16, 2)
+  salesLocal  Decimal   @default(0.00) @map("sales_local") @db.Decimal(16, 2)
+  currencyCode String?  @map("currency_code") @db.Char(3)
+  hasActive   Boolean   @default(false) @map("has_active")
+  isJunk      Boolean   @default(false) @map("is_junk")
+  lastOrderId BigInt?   @map("last_order_id") @db.UnsignedBigInt
+  lastOrderAt DateTime? @map("last_order_at") @db.DateTime(0)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@index([isHidden, lastOrderAt, clientId], map: "idx_cs_all")
+  @@index([isHidden, hasActive, lastOrderAt, clientId], map: "idx_cs_active")
+  @@index([isHidden, isJunk, lastOrderAt, clientId], map: "idx_cs_junk")
+  @@index([isHidden, total, clientId], map: "idx_cs_fresh")
+  @@map("client_stats")
+}
+
+/// 123 — the same numbers per (merchant, client): what ONE merchant sees.
+model ClientMerchantStat {
+  merchantId  BigInt    @map("merchant_id") @db.UnsignedBigInt
+  clientId    BigInt    @map("client_id") @db.UnsignedBigInt
+  total       Int       @default(0) @db.UnsignedInt
+  confirmed   Int       @default(0) @db.UnsignedInt
+  cancelled   Int       @default(0) @db.UnsignedInt
+  delivered   Int       @default(0) @db.UnsignedInt
+  returned    Int       @default(0) @db.UnsignedInt
+  active      Int       @default(0) @db.UnsignedInt
+  codUsd      Decimal   @default(0.00) @map("cod_usd") @db.Decimal(16, 2)
+  salesUsd    Decimal   @default(0.00) @map("sales_usd") @db.Decimal(16, 2)
+  codLocal    Decimal   @default(0.00) @map("cod_local") @db.Decimal(16, 2)
+  salesLocal  Decimal   @default(0.00) @map("sales_local") @db.Decimal(16, 2)
+  currencyCode String?  @map("currency_code") @db.Char(3)
+  hasActive   Boolean   @default(false) @map("has_active")
+  isJunk      Boolean   @default(false) @map("is_junk")
+  lastOrderId BigInt?   @map("last_order_id") @db.UnsignedBigInt
+  lastOrderAt DateTime? @map("last_order_at") @db.DateTime(0)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@id([merchantId, clientId])
+  @@index([clientId], map: "idx_cms_client")
+  @@index([merchantId, lastOrderAt, clientId], map: "idx_cms_all")
+  @@index([merchantId, hasActive, lastOrderAt, clientId], map: "idx_cms_active")
+  @@index([merchantId, isJunk, lastOrderAt, clientId], map: "idx_cms_junk")
+  @@map("client_merchant_stats")
+}
+
 model deletion_batches {
   id           String    @id @db.Char(36)
   root_type    String    @db.VarChar(40)
@@ -3803,4 +3863,37 @@ model UserFeeWaiver {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
 
   @@map("user_fee_waiver")
+}
+
+/// 126 — a named group of clients. Written ONLY by ClientGroupsService.
+model ClientGroup {
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  name      String   @unique(map: "uq_client_groups_name") @db.VarChar(80)
+  createdBy BigInt?  @map("created_by") @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  @@map("client_groups")
+}
+
+/// 126 — (group, client). A client in N groups = N rows.
+model ClientGroupMember {
+  groupId   Int      @map("group_id") @db.UnsignedInt
+  clientId  BigInt   @map("client_id") @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@id([groupId, clientId])
+  @@index([clientId, groupId], map: "idx_cgm_client")
+  @@map("client_group_members")
+}
+
+/// 126 — (group, agent): the agents a group is assigned to.
+model ClientGroupAgent {
+  groupId   Int      @map("group_id") @db.UnsignedInt
+  agentId   BigInt   @map("agent_id") @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@id([groupId, agentId])
+  @@index([agentId, groupId], map: "idx_cga_agent")
+  @@map("client_group_agents")
 }

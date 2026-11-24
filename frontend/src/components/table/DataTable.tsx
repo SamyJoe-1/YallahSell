@@ -17,6 +17,7 @@ import { RowActionGroup } from "./RowActionGroup";
 import { SearchSheet } from "./SearchSheet";
 import { EmptyState } from "./EmptyState";
 import { XIcon, CaretUpIcon, CaretDownIcon, SearchGlyph, PlusGlyph } from "./icons";
+import type { ExportJob } from "@/lib/api/exports";
 import { NewArrivalsBadge } from "@/components/shell/NewArrivalsBadge";
 import type { SignalSection } from "@/lib/api/signals";
 import { useRowsViewport } from "@/lib/useRowsViewport";
@@ -68,6 +69,11 @@ export interface DataTableProps<Row> {
    * routes <ExportDialog> to the dedicated mutation. Requires `exportKind`.
    */
   exportArgs?: (state: TableState) => Record<string, unknown>;
+  /** With `exportArgs`: the section own start/poll pair (default: Orders). */
+  exportApi?: {
+    start: (args: Record<string, unknown>) => Promise<ExportJob>;
+    poll: (id: string) => Promise<ExportJob>;
+  };
   /** Lets the export dialog offer a remembered "Customize columns" picker. */
   exportColumns?: ExportColumnOption[];
   /**
@@ -162,6 +168,7 @@ export function DataTable<Row>({
   title,
   exportKind,
   exportArgs,
+  exportApi,
   exportColumns,
   exportExtra,
   toolbarActions = [],
@@ -944,6 +951,7 @@ export function DataTable<Row>({
         selectedIds={[...selected]}
         t={t}
         buildArgs={exportArgs}
+        exportApi={exportApi}
         columnOptions={exportColumns}
       />
     </div>

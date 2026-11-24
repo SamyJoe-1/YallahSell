@@ -56,6 +56,7 @@ import { itemsEditable } from './order-status';
 import type { OrderStatus } from './order-status';
 import { normalisePhone, PhoneError } from './phone';
 import { ActorLabelService } from './actor-label.service';
+import { ClientStatsService } from '../clients/client-stats.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -90,6 +91,7 @@ export class OrderClientService {
     private readonly activity: ActivityService,
     private readonly cache: CacheService,
     private readonly actorLabels: ActorLabelService,
+    private readonly clientStats: ClientStatsService,
   ) {}
 
   /**
@@ -293,7 +295,11 @@ export class OrderClientService {
       return s === '' ? null : s;
     };
 
+    // 123 — the order may move to ANOTHER client (a corrected phone), so BOTH
+    // the old and the new client's numbers must be re-derived afterwards.
+    const touchedClients: Array<bigint | null> = [];
     await this.db.$transaction(async (tx) => {
+      touchedClients.length = 0;
       const order = await tx.order.findFirst({
         where: { id: input.orderId, deletedAt: null },
         select: {
@@ -366,6 +372,7 @@ export class OrderClientService {
         where: { id: order.id },
         data: { ...next, clientId },
       });
+      touchedClients.push(order.clientId, clientId);
 
       // Only the fields that actually moved. A diff listing fourteen unchanged
       // rows is a timeline nobody reads, and the feed renders these as
@@ -407,6 +414,8 @@ export class OrderClientService {
         });
       }
     });
+
+    this.clientStats.touchClients(touchedClients);
 
     await this.cache.del(orderCacheKey(input.orderId), orderFinKey(input.orderId));
 

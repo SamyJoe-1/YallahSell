@@ -108,6 +108,28 @@ export const PERMISSIONS = [
   //            it. Folding this into `create` would hand every agent that
   //            gesture on the day they are hired.
   ['orders.import', 'orders'],
+  // Clients (123). `clients.view` = EVERY client, all merchants' numbers, Hidden
+  // and Fresh Leads (staff). `clients.viewOwn` = the SAME pages force-scoped to
+  // clients who ordered from the caller, with only his own orders' numbers (a
+  // merchant). Two keys for the same reason as reports.view / reports.viewOwn: one
+  // key meaning "mine" for one role and "everyone's" for another is how a support
+  // agent ends up reading somebody's customer list.
+  //   clients.hide    Hide / Unhide (the Hidden page).
+  //   clients.create  Create client + Import clients.
+  ['clients.view', 'clients'],
+  ['clients.viewOwn', 'clients'],
+  ['clients.hide', 'clients'],
+  ['clients.create', 'clients'],
+  //   clients.delete  Delete a client with no live order (Fresh Leads). Destructive, so its own key.
+  ['clients.delete', 'clients'],
+  //   clients.viewGroups  an AGENT's view: only the clients of the groups assigned to him
+  //                       (Clients ▸ Groups ▸ Assign agents). View + Create order, nothing else.
+  //   clients.groups      Set / Remove group in bulk, and the Groups page (create, rename,
+  //                       delete, assign agents). Staff.
+  //   clients.export      export the Clients table (scoped exactly like the screen).
+  ['clients.viewGroups', 'clients'],
+  ['clients.groups', 'clients'],
+  ['clients.export', 'clients'],
   //   delete   archive an order (single or bulk) into the Archive section,
   //            restorable as one batch. A supervisory act, separate from every
   //            status grant: cancelling an order and hiding it from the queue
@@ -487,6 +509,9 @@ export const SELLER_PERMS = [
   // Reports — HIS OWN only. `reports.viewOwn` makes the resolver force
   // merchant_id = me on every figure; the sidebar row sits after Products.
   'reports.viewOwn',
+  // Clients — only people who ordered from HIM, only his orders' numbers.
+  'clients.viewOwn',
+  'clients.export',
   'wallet.view', 'wallet.export', 'profile.manage',
   // Add + edit his own store connections directly, like staff. NOT
   // `integrations.delete` (new, staff-only) and NOT `integrations.viewAll`

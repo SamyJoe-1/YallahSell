@@ -250,6 +250,40 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // CLIENTS (123) — the customers behind the orders. ONE page (/clients)
+        // sliced by `?view=`, like Orders. Active / Junk / Fresh / Hidden are
+        // staff views of the global list; the merchant sidebar below lists only
+        // the three he can use (his own clients, his own numbers).
+        key: "clients",
+        labelKey: "nav.clients",
+        icon: "users",
+        permission: "clients.view",
+        children: [
+          { key: "clients-all", labelKey: "nav.clientsAll", href: "/clients" },
+          { key: "clients-active", labelKey: "nav.clientsActive", href: "/clients?view=active" },
+          { key: "clients-junk", labelKey: "nav.clientsJunk", href: "/clients?view=junk" },
+          { key: "clients-fresh", labelKey: "nav.clientsFresh", href: "/clients?view=fresh" },
+          { key: "clients-hidden", labelKey: "nav.clientsHidden", href: "/clients?view=hidden" },
+          // Last row: group management (create / rename / delete / assign to agents).
+          { key: "clients-groups", labelKey: "nav.clientsGroups", href: "/clients/groups", permission: "clients.groups" },
+        ],
+      },
+      {
+        // An AGENT's Clients: only the clients of the groups assigned to him. Staff
+        // already have the full group above, so visibleSections drops this one for
+        // anyone holding clients.view.
+        key: "clients-agent",
+        labelKey: "nav.clients",
+        icon: "users",
+        permission: "clients.viewGroups",
+        children: [
+          { key: "clients-all", labelKey: "nav.clientsAll", href: "/clients" },
+          { key: "clients-active", labelKey: "nav.clientsActive", href: "/clients?view=active" },
+          { key: "clients-junk", labelKey: "nav.clientsJunk", href: "/clients?view=junk" },
+          { key: "clients-fresh", labelKey: "nav.clientsFresh", href: "/clients?view=fresh" },
+        ],
+      },
+      {
         // COLD ORDERS — the company's own ("YallahSell Merchants") accounts'
         // orders, the SAME queue mounted at /orders/cold. Admin dashboard only:
         // gated on `orders.viewAll`, and the merchant sidebar below is a
@@ -572,6 +606,17 @@ const MERCHANT_SECTIONS: NavSection[] = [
         ],
       },
       {
+        key: "clients",
+        labelKey: "nav.clients",
+        icon: "users",
+        permission: "clients.viewOwn",
+        children: [
+          { key: "clients-all", labelKey: "nav.clientsAll", href: "/clients" },
+          { key: "clients-active", labelKey: "nav.clientsActive", href: "/clients?view=active" },
+          { key: "clients-junk", labelKey: "nav.clientsJunk", href: "/clients?view=junk" },
+        ],
+      },
+      {
         // A toggler: "My Products" is the merchant's own list (the header opens
         // onto children[0]); "Drop Marketplace" is the public catalog on the
         // products subdomain, which used to be a header button on that list.
@@ -692,6 +737,8 @@ export function visibleSections(
       // Direct Agents row only when the user can NOT open the Users toggler (which already lists
       // Agents inside): `users.view` ⇒ inside the toggler only; no `users.view` ⇒ outside only.
       .filter((e) => e.key !== "agents" || !permissions.includes("users.view"))
+      // The agent's Clients group is for people WITHOUT the staff one.
+      .filter((e) => e.key !== "clients-agent" || !permissions.includes("clients.view"))
       .map((e) => (isGroup(e) ? { ...e, children: e.children.filter((c) => has(c.permission)) } : e))
       .filter((e) => !isGroup(e) || e.children.length > 0),
   })).filter((s) => s.entries.length > 0);
@@ -732,6 +779,7 @@ const LEAF_CRUMBS: Array<[RegExp, MessageKey]> = [
   [/^\/orders\/cold\/import$/, "act.importOrders"],
   [/^\/orders\/merchants\/create$/, "act.createOrder"],
   [/^\/orders\/merchants\/import$/, "act.importOrders"],
+  [/^\/clients\/import$/, "act.importClients"],
   [/^\/categories\/[^/]+\/edit$/, "act.edit"],
   [/^\/collections\/[^/]+\/edit$/, "act.edit"],
   [/^\/banners\/[^/]+\/edit$/, "act.edit"],

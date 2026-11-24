@@ -1632,6 +1632,168 @@ type ClientConfig {
   perfLogMode: Boolean!
 }
 
+type ClientGroupAgent {
+  id: ID!
+  name: String!
+}
+
+enum ClientGroupMode {
+  add
+  remove
+}
+
+type ClientGroupPage {
+  pageInfo: AdminPageInfo!
+  rows: [ClientGroupRow!]!
+}
+
+type ClientGroupRef {
+  id: Int!
+  name: String!
+}
+
+type ClientGroupRow {
+  active: Int!
+  agents: [ClientGroupAgent!]!
+  cancelled: Int!
+  clients: Int!
+  cod: String!
+  confirmed: Int!
+  createdAt: DateTime!
+  currencySymbol: String!
+  delivered: Int!
+  id: Int!
+  name: String!
+  returned: Int!
+  sales: String!
+  total: Int!
+}
+
+type ClientLastOrder {
+  createdAt: DateTime!
+  finishedAt: DateTime
+  id: ID!
+  idLabel: String!
+  status: String!
+  type: String!
+}
+
+type ClientOrder {
+  createdAt: DateTime!
+  currencySymbol: String!
+  finishedAt: DateTime
+  id: ID!
+  idLabel: String!
+  lines: [ClientOrderLine!]!
+  payable: String!
+  status: String!
+  type: String!
+}
+
+type ClientOrderCreated {
+  orderId: ID!
+  status: String!
+}
+
+type ClientOrderDefaults {
+  countryId: Int
+  merchantId: ID
+  merchantName: String
+  profileId: Int
+  type: ClientOrderType
+}
+
+type ClientOrderLine {
+  kind: String!
+  qty: Int!
+  title: String!
+  titleAr: String
+}
+
+enum ClientOrderOutcome {
+  cancelled
+  no_answer
+  processing
+}
+
+enum ClientOrderType {
+  call_center
+  drop_shipping
+  full_operation
+}
+
+type ClientPage {
+  indexing: Boolean!
+  pageInfo: AdminPageInfo!
+  rows: [ClientRow!]!
+}
+
+type ClientPartner {
+  active: Int!
+  avatar: String
+  cancelled: Int!
+  codLocal: String!
+  codUsd: String!
+  confirmed: Int!
+  currencySymbol: String!
+  delivered: Int!
+  id: ID!
+  name: String!
+  returned: Int!
+  salesLocal: String!
+  salesUsd: String!
+  total: Int!
+  username: String
+}
+
+type ClientProfile {
+  countryId: Int
+  id: ID!
+  name: String!
+  phoneCode: String!
+  phoneNational: String!
+}
+
+type ClientRow {
+  active: Int!
+  allOrders: Int
+  cancelled: Int!
+  codLocal: String!
+  codUsd: String!
+  confirmed: Int!
+  countryId: Int
+  createdAt: DateTime!
+  currencySymbol: String!
+  delivered: Int!
+  groups: [ClientGroupRef!]!
+  hidden: Boolean!
+  id: ID!
+  lastOrder: ClientLastOrder
+  name: String!
+  phoneCode: String!
+  phoneNational: String!
+  returned: Int!
+  salesLocal: String!
+  salesUsd: String!
+  total: Int!
+}
+
+enum ClientTab {
+  active
+  all
+  fresh
+  hidden
+  junk
+}
+
+type ClientTabCounts {
+  active: Int!
+  all: Int!
+  fresh: Int!
+  hidden: Int!
+  junk: Int!
+}
+
 input CollectionInput {
   active: Boolean! = true
   id: Int
@@ -1715,6 +1877,26 @@ input CreateAgentInput {
   phone: String
   role: String
   username: String
+}
+
+input CreateClientInput {
+  address: String
+  areaId: ID
+  cityId: ID
+  countryId: Int!
+  name: String!
+  note: String
+  phone: String!
+}
+
+input CreateClientOrderInput {
+  agentId: ID
+  cancelReasonId: Int
+  clientId: ID!
+  merchantId: ID!
+  outcome: ClientOrderOutcome!
+  profileId: Int
+  type: ClientOrderType!
 }
 
 input CreateOrderInputGql {
@@ -2133,6 +2315,36 @@ enum IdentityType {
   other
   passport
   personal_id
+}
+
+input ImportClientRowInput {
+  address: String
+  area: String
+  city: String
+  country: String!
+  name: String!
+  note: String
+  phone: String!
+  row: Int!
+}
+
+type ImportClientRowResult {
+  clientId: ID
+  detail: String
+  reason: String
+  row: Int!
+  status: String!
+}
+
+input ImportClientsInput {
+  rows: [ImportClientRowInput!]!
+}
+
+type ImportClientsResult {
+  created: Int!
+  failed: Int!
+  rows: [ImportClientRowResult!]!
+  skipped: Int!
 }
 
 input ImportOrdersInput {
@@ -3328,6 +3540,11 @@ type Mutation {
   checkStoreDomain(merchantId: String): StoreDomainInfo!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
+
+  """
+  Start an xlsx export of the Clients table under the current tab / search / ticked rows, in the caller scope. Poll with clientsExportJob.
+  """
+  clientsStartExport(columns: [String!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, tab: ClientTab! = all): ExportJob!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
   connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
   convertLandingLead(id: ID!): LandingLeadConvert!
@@ -3336,6 +3553,13 @@ type Mutation {
   Admin correction: rejects the wrong transaction (note required) and writes a replacement with the edited numbers, moving the wallet balance. Wallet only - the order and its ledger are untouched. Returns the new transaction id.
   """
   correctWalletTxn(input: WalletTxnCorrectionInput!): ID!
+  createClient(input: CreateClientInput!): ClientProfile!
+  createClientGroup(input: SaveClientGroupInput!): ClientGroupRef!
+
+  """
+  Create one order for a client and log the call: Processing (answered), No Answer (no-answer call) or Cancelled (answered + reason).
+  """
+  createClientOrder(input: CreateClientOrderInput!): ClientOrderCreated!
 
   """
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
@@ -3363,6 +3587,12 @@ type Mutation {
   deleteBlogAdCreative(id: Int!): [BlogAdminSlotModel!]!
   deleteBlogCategory(id: Int!): Boolean!
   deleteBlogPost(id: ID!): Boolean!
+
+  """Soft-delete a client that has no live order (Fresh Leads)."""
+  deleteClient(id: ID!): Boolean!
+
+  """Delete a group = unset it from every client it is linked to."""
+  deleteClientGroup(id: Int!): Boolean!
   deleteIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
   deleteMarginProfile(id: ID!): Boolean!
   deleteMerchantBankAccount(id: ID!): Boolean!
@@ -3409,6 +3639,11 @@ type Mutation {
   Flush a cache group (optionally one item), re-warm the backend caches, then revalidate the storefront — in that order.
   """
   flushCache(input: FlushCacheInput!): FlushResultModel!
+
+  """
+  One chunk (up to 500 rows) of the client importer. Existing phones are skipped as duplicated.
+  """
+  importClients(input: ImportClientsInput!): ImportClientsResult!
 
   """
   Phase 2: import one chunk of grouped rows. Eight statements regardless of chunk size. Each chunk is its own transaction — partial success is intended.
@@ -3534,6 +3769,7 @@ type Mutation {
   registerIdentity(input: IdentityInput!): OkResult!
   removeOrderItem(itemId: ID!): Boolean!
   removeStoreDomain(merchantId: String): StoreDomainInfo!
+  renameClientGroup(id: Int!, input: SaveClientGroupInput!): ClientGroupRef!
   reopenLandingPage(id: ID!): LandingRow!
 
   """
@@ -3597,6 +3833,15 @@ type Mutation {
   saveProfileFee(input: SaveProfileFeeInput!): ID!
   saveStore(input: SaveStoreInput!): StoreSettings!
   setBlogPostStatus(input: BlogPostStatusInput!): BlogAdminPostModel!
+
+  """Replace the agents a group is assigned to."""
+  setClientGroupAgents(agentIds: [ID!]!, groupId: Int!): Boolean!
+
+  """Set (add) or Remove groups on clients. Returns rows changed."""
+  setClientGroups(input: SetClientGroupsInput!): Int!
+
+  """Hide or unhide clients. Returns how many changed."""
+  setClientsHidden(hidden: Boolean!, ids: [ID!]!): Float!
 
   """
   Replace the in-house merchant list from text like "5212,5921,5485". Validated; the cache is invalidated in the same call.
@@ -5443,7 +5688,31 @@ type Query {
   Cities of one country, for the address picker. Reference tier — cached 30 days.
   """
   cities(countryId: Int!): [City!]!
+
+  """Staff only. The agents who handled this client orders."""
+  clientAgents(id: ID!): [ClientPartner!]!
   clientConfig: ClientConfig!
+
+  """Every group, for the Set / Remove Group pop-up."""
+  clientGroupOptions: [ClientGroupRef!]!
+  clientGroups(page: Int! = 1, perPage: Int! = 25, search: String): ClientGroupPage!
+
+  """Staff only. The merchants this client ordered from."""
+  clientMerchants(id: ID!): [ClientPartner!]!
+  clientOrderDefaults(id: ID!): ClientOrderDefaults!
+
+  """The latest orders of the client, with their product lines."""
+  clientOrders(id: ID!): [ClientOrder!]!
+  clientProfile(id: ID!): ClientProfile!
+  clientTabCounts: ClientTabCounts!
+
+  """
+  One page of clients for a tab, with their order numbers and latest order.
+  """
+  clients(dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, tab: ClientTab! = all): ClientPage!
+
+  """Poll a Clients export started with clientsStartExport."""
+  clientsExportJob(id: ID!): ExportJob!
   coldOrderFeeProfile: OrderFeeProfileScope
   coldOrderMerchant: OrderMarketerOption
 
@@ -6160,6 +6429,10 @@ input RoleInput {
   scope: String!
 }
 
+input SaveClientGroupInput {
+  name: String!
+}
+
 input SaveCrossSellInput {
   merchantKey: ID!
   replace: Boolean
@@ -6354,6 +6627,12 @@ type SessionModel {
 input SetAgentPasswordInput {
   id: ID!
   newPassword: String!
+}
+
+input SetClientGroupsInput {
+  clientIds: [ID!]!
+  groupIds: [Int!]!
+  mode: ClientGroupMode!
 }
 
 input SetFinalTotalInput {
@@ -6564,8 +6843,9 @@ enum StockExportTable {
 
 enum StockLevelFilter {
   ALL
+  GT0
   GT100
-  LT20
+  LT15
   LT30
   LT50
   OUT

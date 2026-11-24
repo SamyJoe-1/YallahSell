@@ -74,8 +74,10 @@ export function stockLevelSql(level: StockLevelFilter): Prisma.Sql | null {
       return null;
     case StockLevelFilter.OUT:
       return Prisma.sql`s.stock = 0`;
-    case StockLevelFilter.LT20:
-      return Prisma.sql`s.stock < 20`;
+    case StockLevelFilter.GT0:
+      return Prisma.sql`s.stock > 0`;
+    case StockLevelFilter.LT15:
+      return Prisma.sql`s.stock < 15`;
     case StockLevelFilter.LT30:
       return Prisma.sql`s.stock < 30`;
     case StockLevelFilter.LT50:

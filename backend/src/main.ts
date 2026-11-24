@@ -146,6 +146,12 @@ async function bootstrap() {
     '/orders/import/parse',
     express.raw({ type: '*/*', limit: '25mb' }),
   );
+  // Clients ▸ Import: same raw-body upload, same limit; behind HttpAuthGuard +
+  // `clients.view` and `clients.create`.
+  app.use(
+    '/clients/import/parse',
+    express.raw({ type: '*/*', limit: '25mb' }),
+  );
   // Products ▸ Bulk actions: same raw-body upload, same limit and guards.
   app.use(
     '/products/bulk/parse',

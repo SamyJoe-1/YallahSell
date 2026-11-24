@@ -418,7 +418,7 @@ export const TYPE_LABEL: Record<OrderType, string> = {
   drop_shipping: "Drop-shipping",
   call_center: "Call Center",
   logistic: "Logistics",
-  full_operation: "All",
+  full_operation: "Full Operation",
 };
 
 /**
@@ -436,7 +436,12 @@ export function orderTypeFilterOptions(
   return [
     { value: "drop_shipping", label: TYPE_LABEL.drop_shipping },
     { value: SERVICES_GROUP, label: servicesLabel + " (all)", group: servicesLabel },
-    ...SERVICE_TYPES.map((ty) => ({ value: ty, label: TYPE_LABEL[ty], group: servicesLabel })),
+    ...SERVICE_TYPES.map((ty) => ({
+      value: ty,
+      // Filter only: the Full Operation type reads "All" inside the Services group.
+      label: ty === "full_operation" ? "All" : TYPE_LABEL[ty],
+      group: servicesLabel,
+    })),
   ];
 }
 

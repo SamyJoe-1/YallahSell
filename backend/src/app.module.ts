@@ -44,6 +44,7 @@ import { InvoicesModule } from './invoices/invoices.module';
 import { ReportsModule } from './reports/reports.module';
 import { InsightsModule } from './insights/insights.module';
 import { OperationPerformanceModule } from './operation-performance/operation-performance.module';
+import { ClientsModule } from './clients/clients.module';
 import { AgentsPerformanceModule } from './agents-performance/agents-performance.module';
 import { StockReportModule } from './stock-report/stock-report.module';
 import { GeoModule } from './geo/geo.module';
@@ -121,6 +122,7 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     ReportsModule,
     InsightsModule,
     OperationPerformanceModule,
+    ClientsModule,
     AgentsPerformanceModule,
     StockReportModule,
     GeoModule,

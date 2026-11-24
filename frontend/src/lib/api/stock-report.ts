@@ -23,7 +23,7 @@ export type StockMoveStatus =
   | "ARCHIVED"
   | "MANUAL";
 export type StockBand = "OUT" | "CRITICAL" | "LOW" | "OK";
-export type StockLevelFilter = "ALL" | "OUT" | "LT20" | "LT30" | "LT50" | "GT100";
+export type StockLevelFilter = "ALL" | "OUT" | "GT0" | "LT15" | "LT30" | "LT50" | "GT100";
 export type StockSaleTypeFilter = "DROPSHIPPING" | "SERVICES";
 export type StockSortDir = "ASC" | "DESC";
 export type StockMoveSortField =

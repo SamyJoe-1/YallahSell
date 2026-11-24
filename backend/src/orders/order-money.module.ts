@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { CacheModule } from '../cache/cache.module';
 import { OrderMoneyRollupService } from './order-money-rollup.service';
+import { ClientStatsService } from '../clients/client-stats.service';
 
 /**
  * The money rollup behind the /orders cards (migration 074), on its own so any
@@ -11,7 +12,7 @@ import { OrderMoneyRollupService } from './order-money-rollup.service';
  */
 @Module({
   imports: [PrismaModule, CacheModule],
-  providers: [OrderMoneyRollupService],
-  exports: [OrderMoneyRollupService],
+  providers: [OrderMoneyRollupService, ClientStatsService],
+  exports: [OrderMoneyRollupService, ClientStatsService],
 })
 export class OrderMoneyModule {}

@@ -194,6 +194,21 @@ const TYPE_DOT: Record<OrderType, string> = {
   full_operation: "bg-[var(--text-muted)]",
 };
 
+/** Finished-for-its-type marker; the hover title is the finish moment. */
+function FinishedMark({ at }: { at: string | null }) {
+  if (!at) return null;
+  const when = new Date(at).toLocaleString();
+  return (
+    <span
+      title={when}
+      aria-label={when}
+      className="inline-flex shrink-0 cursor-default text-primary-500"
+    >
+      <BadgeCheck className="h-4 w-4 fill-primary-500/15" strokeWidth={2.2} aria-hidden />
+    </span>
+  );
+}
+
 function PlusIcon() {
   return (
     <svg
@@ -816,15 +831,7 @@ export default function OrdersPage() {
             />
             </button>
             {/* Finished for its type — the hover title is the finish moment. */}
-            {o.finishedAt && (
-              <span
-                title={new Date(o.finishedAt).toLocaleString()}
-                aria-label={new Date(o.finishedAt).toLocaleString()}
-                className="inline-flex shrink-0 cursor-default text-primary-500"
-              >
-                <BadgeCheck className="h-4 w-4 fill-primary-500/15" strokeWidth={2.2} aria-hidden />
-              </span>
-            )}
+            {o.type !== "call_center" && <FinishedMark at={o.finishedAt} />}
             </div>
             <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1">
@@ -832,6 +839,7 @@ export default function OrdersPage() {
                   className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TYPE_DOT[o.type])}
                 />
                 {TYPE_LABEL[o.type]}
+                {o.type === "call_center" && <FinishedMark at={o.finishedAt} />}
               </span>
               {/* COD (080): on the SAME line, directly AFTER the order type —
                   Paid / Unpaid for a delivered Payment-ON order. Nothing for

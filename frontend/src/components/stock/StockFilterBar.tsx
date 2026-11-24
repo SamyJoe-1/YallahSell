@@ -43,8 +43,9 @@ const PRESETS: DatePresetKey[] = [
 
 const LEVEL_OPTIONS: { value: StockLevelFilter; label: string }[] = [
   { value: "ALL", label: "All stock" },
-  { value: "OUT", label: "Out of stock (0)" },
-  { value: "LT20", label: "Lower than 20" },
+  { value: "OUT", label: "Out of stock" },
+  { value: "GT0", label: "Higher than 0" },
+  { value: "LT15", label: "Lower than 15" },
   { value: "LT30", label: "Lower than 30" },
   { value: "LT50", label: "Lower than 50" },
   { value: "GT100", label: "Higher than 100" },

@@ -1,6 +1,7 @@
 import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
 import { deadKey } from '../integrations/webhook.shield';
 import { OrderMoneyRollupService } from '../orders/order-money-rollup.service';
+import { ClientStatsService } from '../clients/client-stats.service';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -199,6 +200,7 @@ export class SoftDeleteService {
     private readonly reads: AdminReadCacheService,
     private readonly storefront: StorefrontPublisherService,
     private readonly orderMoney: OrderMoneyRollupService,
+    private readonly clientStats: ClientStatsService,
   ) {}
 
   // ── SQL binding ────────────────────────────────────────────────────────────
@@ -857,6 +859,17 @@ export class SoftDeleteService {
     const tables = this.purgeTables(plan);
     const counts: StepCount[] = [];
 
+    // Purging an ORDER erases the row, so its client can no longer be found from the
+    // order id afterwards (the Clients rollup would stay stale). Read it first.
+    let purgedClient: bigint | null = null;
+    if (batch.rootType === 'order' && /^d+$/.test(batch.rootId)) {
+      const o = await this.catalog.order.findUnique({
+        where: { id: BigInt(batch.rootId) },
+        select: { clientId: true },
+      });
+      purgedClient = o?.clientId ?? null;
+    }
+
     for (const db of ['catalog', 'auth'] as DbTarget[]) {
       if (tables[db].length === 0) continue;
       const fks = await this.foreignKeys(db);
@@ -880,6 +893,8 @@ export class SoftDeleteService {
         await this.auth.$transaction(run, { timeout: 30_000 });
       }
     }
+
+    if (purgedClient !== null) this.clientStats.touchClients([purgedClient]);
 
     const total = counts.reduce((a, c) => a + c.count, 0);
     await this.auth.deletionBatch.update({

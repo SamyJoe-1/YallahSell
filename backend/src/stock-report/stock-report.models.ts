@@ -79,7 +79,9 @@ registerEnumType(StockBandGql, { name: 'StockBandGql' });
 export enum StockLevelFilter {
   ALL = 'ALL',
   OUT = 'OUT',
-  LT20 = 'LT20',
+  /** In stock: more than 0. */
+  GT0 = 'GT0',
+  LT15 = 'LT15',
   LT30 = 'LT30',
   LT50 = 'LT50',
   GT100 = 'GT100',

@@ -57,7 +57,8 @@ const DEFAULT_LEVEL: StockLevelFilter = "ALL";
 const LEVELS: StockLevelFilter[] = [
   "ALL",
   "OUT",
-  "LT20",
+  "GT0",
+  "LT15",
   "LT30",
   "LT50",
   "GT100",
