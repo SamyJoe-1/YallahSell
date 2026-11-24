@@ -927,7 +927,11 @@ export class OrderApplyService {
     // existed (or whose fee row is otherwise missing) would settle with no fee and
     // keep the marketer's whole lift. accrueUnitFee is idempotent (uq_fees_event),
     // so on every order that already has its fee this is a no-op.
-    if (order.status === 'delivered') {
+    if (
+      order.status === 'delivered' ||
+      (order.status === 'confirmed' &&
+        machineType(order.type, phasesOf(order)) === 'call_center')
+    ) {
       const lift = await tx.orderItem.findMany({
         where: { orderId: order.id, kind: { in: ['up_sell', 'cross_sell'] } },
         select: { kind: true, qty: true },

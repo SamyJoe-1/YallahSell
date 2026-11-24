@@ -501,12 +501,18 @@ export class OrderMutationsService {
             // order types that skip confirmed). uq_fees_event deduplicates.
             if (to === 'delivered')
               await this.apply.accrueFee(tx, ctx, 'order.confirmed');
-            // Up-sell and cross-sell: per UNIT, not per DB row — and ONLY on
-            // delivery. These charge for units the customer actually took; an
-            // order cancelled in processing / after wfd moved no units, so it
-            // owes nothing here. (Contrast order.confirmed / order.handling,
-            // which bill on reaching that status regardless of later cancel.)
-            if (to === 'delivered') {
+            // Up-sell and cross-sell: per UNIT, not per DB row — and ONLY at the
+            // order's billing point: `delivered` for orders that ship, but
+            // `confirmed` for a call-center machine, which never reaches
+            // delivered (its sale IS the confirmation). An order cancelled in
+            // processing / after wfd moved no units, so it owes nothing here.
+            // (Contrast order.confirmed / order.handling, which bill on reaching
+            // that status regardless of later cancel.)
+            if (
+              to === 'delivered' ||
+              (to === 'confirmed' &&
+                machineType(type, phasesOf(order)) === 'call_center')
+            ) {
               const items = await tx.orderItem.findMany({
                 where: { orderId: order.id },
                 select: { kind: true, qty: true },
