@@ -1,0 +1,110 @@
+/* eslint-disable no-console */
+/**
+ * End-to-end: staff enables an agency -> the agency creates a merchant -> the
+ * merchant is listed/readable by that agency only -> the generic role editor
+ * refuses to grant the agency role (the bug that gave "Your agency is not
+ * active") -> disable blocks creation. Self-cleaning.
+ *
+ *   npx ts-node -r tsconfig-paths/register src/cli/agency-create-merchant-e2e.ts
+ */
+import 'dotenv/config';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from '../app.module';
+import { PrismaService } from '../prisma/prisma.service';
+import { AgencyAdminService } from './../agency/agency-admin.service';
+import { AgencyMerchantsService } from '../agency/agency-merchants.service';
+import { AdminMutationsService } from '../admin/admin.mutations.service';
+
+const TAG = `zzagencye2e${Date.now()}`;
+let pass = 0;
+let fail = 0;
+const check = (label: string, ok: boolean, extra = ''): void => {
+  ok ? pass++ : fail++;
+  console.log(`  ${ok ? '✓' : '✗'} ${label} ${ok ? '' : extra}`);
+};
+const rejects = async (fn: () => Promise<unknown>): Promise<string | null> => {
+  try { await fn(); return null; } catch (e) { return (e as Error).message; }
+};
+
+async function main(): Promise<void> {
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  const prisma = app.get(PrismaService);
+  const admin = app.get(AgencyAdminService);
+  const merchants = app.get(AgencyMerchantsService);
+  const mut = app.get(AdminMutationsService);
+  const ids: bigint[] = [];
+  try {
+    const merchantRole = await prisma.role.findUniqueOrThrow({ where: { key: 'merchant' } });
+    const agencyRole = await prisma.role.findUniqueOrThrow({ where: { key: 'agency' } });
+    const staff = await prisma.user.findFirstOrThrow({ where: { roles: { some: { role: { scope: 'admin' } } } }, select: { id: true } });
+
+    const mk = async (email: string) => {
+      const u = await prisma.user.create({
+        data: { firstName: 'Z', lastName: TAG, username: email.split('@')[0], email, password: 'x', status: 'active', roleId: merchantRole.id },
+      });
+      await prisma.userRole.create({ data: { userId: u.id, roleId: merchantRole.id } });
+      ids.push(u.id);
+      return u.id;
+    };
+    const agencyId = await mk(`${TAG}-agency@example.com`);
+
+    console.log('1. Enable agency (staff action)');
+    await prisma.referralCode.create({ data: { code: TAG, ownerUserId: agencyId } });
+    const prof = await admin.enable(agencyId, staff.id);
+    check('profile.isAgency && active', prof.isAgency && prof.active);
+
+    console.log('2. Agency creates a merchant (the first thing)');
+    const newId = await merchants.create(
+      { firstName: 'test', lastName: 'test222', email: `${TAG}-m@example.com`, phone: '+201515656555', countryCode: 'EG', password: 'Test@!#20402' } as never,
+      agencyId,
+    );
+    ids.push(BigInt(newId));
+    check('create returned an id', !!newId);
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: BigInt(newId) }, include: { roles: { include: { role: true } } } });
+    check('merchant is in this agency', row.agencyId === agencyId);
+    check('merchant has merchant role only', row.roles.length === 1 && row.roles[0].role.key === 'merchant');
+    check('merchant is active + verified', row.status === 'active' && row.emailVerifiedAt !== null);
+
+    console.log('3. Agency sees it');
+    const page = await merchants.list({ page: 1, perPage: 20, datePreset: 'all' } as never, agencyId);
+    check('list contains the new merchant', page.rows.some((r) => String(r.id) === newId));
+    const one = await merchants.one(BigInt(newId), agencyId);
+    check('one() returns it', String(one.id) === newId);
+
+    console.log('4. Duplicate email is refused');
+    const dup = await rejects(() => merchants.create({ firstName: 'a', lastName: 'b', email: `${TAG}-m@example.com`, password: 'Test@!#20402' } as never, agencyId));
+    check('duplicate rejected', !!dup, 'it was accepted');
+
+    console.log('5. Dashboard flow: just give a user the agency role, then Add merchant');
+    const viaRole = await mk(`${TAG}-viarole@example.com`);
+    await mut.setUserRoles({ userId: viaRole, roleIds: [agencyRole.id], primaryRoleId: agencyRole.id, actorId: staff.id });
+    const mid = await merchants.create({ firstName: 'a', lastName: 'b', email: `${TAG}-m3@example.com`, password: 'Test@!#20402' } as never, viaRole);
+    ids.push(BigInt(mid));
+    check('role-assigned agency can add a merchant immediately', !!mid);
+
+    console.log('5b. Already-broken account (role, no agencies row) heals itself');
+    const broken = await mk(`${TAG}-broken@example.com`);
+    await prisma.userRole.create({ data: { userId: broken, roleId: agencyRole.id } });
+    const mid2 = await merchants.create({ firstName: 'a', lastName: 'b', email: `${TAG}-m4@example.com`, password: 'Test@!#20402' } as never, broken);
+    ids.push(BigInt(mid2));
+    check('broken agency can add a merchant', !!mid2);
+
+    console.log('6. Disable agency blocks creation');
+    await admin.disable(agencyId, staff.id);
+    const blocked = await rejects(() => merchants.create({ firstName: 'a', lastName: 'b', email: `${TAG}-m2@example.com`, password: 'Test@!#20402' } as never, agencyId));
+    check('create blocked after disable', !!blocked && /not active/.test(blocked), String(blocked));
+  } finally {
+    for (const id of ids.reverse()) {
+      try {
+        await prisma.$executeRawUnsafe('DELETE FROM user_roles WHERE user_id = ?', id);
+        await prisma.$executeRawUnsafe('DELETE FROM referral_codes WHERE owner_user_id = ?', id);
+        await prisma.$executeRawUnsafe('DELETE FROM agencies WHERE user_id = ?', id);
+        await prisma.$executeRawUnsafe('DELETE FROM users WHERE id = ?', id);
+      } catch (e) { console.log('  (cleanup skipped for', String(id), (e as Error).message.slice(0, 80), ')'); }
+    }
+    await app.close();
+  }
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

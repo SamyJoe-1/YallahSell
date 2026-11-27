@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import Link from "next/link";
@@ -56,9 +57,9 @@ import {
 export function StockPage({ productId }: { productId: number }) {
   // The SKU editor is not a merchant surface — no link into it from here.
   const user = useDashboardUser();
-  const isMerchant = user?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(user?.roleKey);
   const canEditSkus =
-    user?.roleKey !== "merchant" && !!user?.permissions.includes("products.skus");
+    !hasMerchantActions(user?.roleKey) && !!user?.permissions.includes("products.skus");
   const perms = user?.permissions ?? [];
   const canEditStock = perms.includes("products.stock");
   const canEditCode = perms.includes("products.skus");

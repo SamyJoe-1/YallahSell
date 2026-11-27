@@ -206,6 +206,26 @@ export class UploadBannerInput {
   @Field() @IsString() data!: string;
 }
 
+/**
+ * Agency logo (127). Staff-only door (`agencies.manage`): the logo is shown on
+ * public branded register/login pages, so it is staff-curated, 2MB, raster only
+ * (no SVG — same XSS rule as every other door).
+ */
+const AGENCY_LOGO_FOLDER = 'agency-logos';
+const AGENCY_LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+@InputType()
+export class UploadAgencyLogoInput {
+  @Field() @IsString() @MaxLength(255) filename!: string;
+
+  @Field()
+  @IsString()
+  @IsIn(AVATAR_TYPES)
+  contentType!: string;
+
+  @Field() @IsString() data!: string;
+}
+
 @InputType()
 export class UploadInvoiceProofInput {
   @Field() @IsString() @MaxLength(255) filename!: string;
@@ -414,6 +434,17 @@ export class MediaResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
     return this.store(input, BANNER_FOLDER, BANNER_MAX_BYTES, me);
+  }
+
+  /** Agency logo (127) — staff only, pinned folder, raster only. */
+  @Mutation(() => UploadedMediaModel)
+  async uploadAgencyLogo(
+    @Args('input') input: UploadAgencyLogoInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    const ok = await this.authz.hasAny(me.id, ['agencies.manage']);
+    if (!ok) throw AppException.forbidden();
+    return this.store(input, AGENCY_LOGO_FOLDER, AGENCY_LOGO_MAX_BYTES, me);
   }
 
   /**

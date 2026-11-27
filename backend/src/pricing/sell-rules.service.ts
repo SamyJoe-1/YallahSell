@@ -144,8 +144,27 @@ export class SellRulesService {
     );
   }
 
+  /**
+   * 128 — the ACTIVE agency a merchant belongs to, or null. Raw SQL: `agencies`
+   * lives beside `users` but is not a catalog model. Cold path (one lookup per
+   * cached merchant document, 24h+), so no extra cache.
+   */
+  private async agencyOf(merchantKey: bigint): Promise<bigint | null> {
+    if (merchantKey === 0n) return null;
+    const rows = await this.db.$queryRaw<{ agency_id: bigint }[]>`
+      SELECT u.agency_id FROM users u
+        JOIN agencies a ON a.user_id = u.agency_id AND a.active = 1
+       WHERE u.id = ${merchantKey} AND u.agency_id IS NOT NULL LIMIT 1`;
+    return rows.length ? BigInt(rows[0].agency_id) : null;
+  }
+
   private async load(merchantKey: bigint): Promise<Record<number, SellRuleRow>> {
     {
+      // 128 — owners considered: the merchant's OWN private rows win; for a
+      // country he has none, his agency's row applies (still no fallback onto
+      // the PUBLIC policy). Public (key 0) reads only agency-less public rows —
+      // agency rows also carry merchant_key 0, so `agencyKey: 0` is mandatory.
+      const agencyId = await this.agencyOf(merchantKey);
       // Two small tables, merged by country_id:
       //   • margin_profiles (037/043) — one row per country (`uq_margin_country`)
       //   • country_fees   (005)     — one row per country, `operation` = the
@@ -154,9 +173,15 @@ export class SellRulesService {
       // every `derive*` treats null as "not configured" — never as zero.
       const [profiles, fees] = await Promise.all([
         this.db.marginProfile.findMany({
-          where: { merchantKey },
+          where: {
+            OR: [
+              { merchantKey, agencyKey: 0n },
+              ...(agencyId !== null ? [{ merchantKey: 0n, agencyKey: agencyId }] : []),
+            ],
+          },
           select: {
             countryId: true,
+            agencyKey: true,
             merchantProfit: true,
             systemFee: true,
             autoUplift: true,
@@ -179,6 +204,8 @@ export class SellRulesService {
           primaryMargin: null,
         });
 
+      // Agency rows first, the merchant's own rows last: own overrides per country.
+      profiles.sort((a, b) => (a.agencyKey !== 0n ? 0 : 1) - (b.agencyKey !== 0n ? 0 : 1));
       for (const p of profiles) {
         const r = row(p.countryId);
         r.merchantProfit = p.merchantProfit?.toFixed(2) ?? null;

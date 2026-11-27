@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import type { StockMovement } from "@/lib/api/product-pages";
@@ -50,7 +51,7 @@ export function StockMovementsTable({
   ownerOf?: (skuId: string) => string | undefined;
 }) {
   // A merchant only ever sees his own SKUs here, so who owns them is noise.
-  const hideOwnership = useDashboardUser()?.roleKey === "merchant";
+  const hideOwnership = hasMerchantActions(useDashboardUser()?.roleKey);
   // Hook first — it must run on every render, before the early return.
   const { boxRef, style } = useRowsViewport(visibleRows ?? Number.MAX_SAFE_INTEGER);
   if (movements.length === 0) {

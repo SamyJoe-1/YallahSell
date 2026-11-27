@@ -24,6 +24,7 @@ enum UserStatus {
 enum RoleScope {
   admin // admin-side dashboard
   user // seller/user-side dashboard
+  agency // agency dashboard (127): sees only its own merchants
 }
 
 enum PermissionEffect {
@@ -143,6 +144,10 @@ model User {
   /// missing code silently leaves this NULL. NOT INDEXED (doctrine §5):
   /// display-only for now, no listing filters/joins on it yet.
   referredBy   BigInt?   @map("referred_by")
+  /// The agency (an `agencies.user_id`) this merchant belongs to (127). Bare
+  /// scalar like `referredBy`. Written only by: register via an active agency's
+  /// code, agencyCreateMerchant, staff attach. Independent of `referredBy`.
+  agencyId     BigInt?   @map("agency_id")
   /// The cascade that archived this user, or NULL when they were archived on
   /// their own. Restore replays exactly one batch — see SoftDeleteService.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -174,7 +179,23 @@ model User {
   @@index([deletedAt], map: "idx_users_deleted")
   @@index([deletedBatch], map: "idx_users_batch")
   @@index([referredBy], map: "users_referred_by_idx")
+  @@index([agencyId, id], map: "idx_users_agency")
   @@map("users")
+}
+
+/// One row per agency account (127). `userId` is the agency's own user.
+model Agency {
+  userId          BigInt   @id @map("user_id")
+  active          Boolean  @default(true)
+  billingOnAgency Boolean  @default(false) @map("billing_on_agency")
+  logoPath        String?  @map("logo_path") @db.VarChar(255)
+  contactDial     String?  @map("contact_dial") @db.VarChar(8)
+  contactPhone    String?  @map("contact_phone") @db.VarChar(20)
+  createdBy       BigInt   @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("agencies")
 }
 
 /// One row per DELETE ACTION, however many rows that action touched.

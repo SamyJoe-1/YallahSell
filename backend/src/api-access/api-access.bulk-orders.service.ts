@@ -288,7 +288,7 @@ export class ApiAccessBulkOrdersService {
 
     if (profileId !== null) {
       const p = await this.db.profileFee.findFirst({
-        where: { id: profileId },
+        where: { id: profileId, agencyId: null }, // 128: agency profiles are never selectable
         select: { id: true, countryId: true, operation: true, public: true },
       });
       if (!p) return fail(422, 'FEE_PROFILE_NOT_FOUND', 'That fee profile does not exist.');

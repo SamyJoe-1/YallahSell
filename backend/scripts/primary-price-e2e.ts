@@ -37,9 +37,18 @@ async function main(): Promise<void> {
   const patched = ['order', 'orderItem', 'productSellPrice', 'orderLedger', '$queryRaw', '$executeRaw'] as const;
   const saved = patched.map((k) => [k, Object.getOwnPropertyDescriptor(db, k)] as const);
 
+  // Orders are looked up, not hard-coded: ids drift as orders are deleted and
+  // re-created (#34963 / #34965 were once the drop-shipping / services pair and
+  // are now logistic). Everything below runs in ONE rolled-back transaction, so
+  // borrowing the newest order of each merchant key is safe in any real state.
+  const pick = async (merchantKey: bigint): Promise<bigint> => {
+    const o = await db.order.findFirst({ where: { merchantKey, deletedAt: null }, orderBy: { id: 'desc' }, select: { id: true } });
+    if (!o) throw new Error(`no order with merchant_key ${merchantKey} to borrow`);
+    return o.id;
+  };
   const scenarios = [
-    { label: 'DROP-SHIPPING (public margin profile)', orderId: 34963n },
-    { label: 'SERVICES merchant 132 (PRIVATE margin profile)', orderId: 34965n },
+    { label: 'DROP-SHIPPING (public margin profile)', orderId: await pick(0n) },
+    { label: 'SERVICES merchant 132 (PRIVATE margin profile)', orderId: await pick(132n) },
   ];
 
   try {
@@ -61,7 +70,7 @@ async function main(): Promise<void> {
           const mk = order.merchantKey;
           // start clean: no lines, no total
           await tx.orderItem.deleteMany({ where: { orderId: order.id } });
-          await tx.order.update({ where: { id: order.id }, data: { primaryTotal: D(0), grandTotal: D(0), finalTotal: null } });
+          await tx.order.update({ where: { id: order.id }, data: { primaryTotal: D(0), grandTotal: D(0), finalTotal: null, status: 'pending', payment: 'unpaid' } });
 
           const skus = await tx.productSku.findMany({
             where: { merchantKey: mk, countryId: order.countryId, deletedAt: null, active: true, traderPrice: { not: null }, saleType: mk === 0n ? 'dropshipping' : undefined },

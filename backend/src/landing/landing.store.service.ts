@@ -997,7 +997,8 @@ export class LandingStoreService {
 
   private async scopeFor(actorId: bigint, requested?: string): Promise<bigint> {
     if (!requested) return actorId;
-    if (!(await this.authz.hasAny(actorId, ['landing-pages.viewAll']))) return actorId;
+    // Staff (any merchant) and an active agency (its merchants only — validated
+    // inside ownerFor) both route through the one owner check.
     return this.landing.ownerFor(actorId, requested);
   }
 

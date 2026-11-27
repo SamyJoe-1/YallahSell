@@ -30,6 +30,9 @@ export class MarginProfileModel {
    */
   @Field(() => ID, { nullable: true }) merchantId?: string;
   @Field({ nullable: true }) merchantLabel?: string;
+  /** 128 — set when this is an AGENCY's policy. */
+  @Field(() => ID, { nullable: true }) agencyId?: string;
+  @Field({ nullable: true }) agencyLabel?: string;
   @Field() countryName!: string;
   @Field() countryCode!: string;
   @Field({ nullable: true }) flagSvg?: string;
@@ -82,6 +85,9 @@ export class SaveMarginProfileInput {
    * is not editable on an existing row.
    */
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() merchantId?: string;
+
+  /** 128: an AGENCY owner (staff only; exclusive with merchantId). Part of the identity. */
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() agencyId?: string;
 
   @Field({ nullable: true })
   @IsOptional()

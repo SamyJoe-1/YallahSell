@@ -295,6 +295,13 @@ export class AdminUsersArgs extends AdminListArgs {
   @Matches(/^\d{1,18}$/)
   referredBy?: string;
 
+  /** Agency (127): only members of this agency (`users.agency_id`). */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,18}$/)
+  agencyId?: string;
+
   /** Only users managed by this account manager (`users.account_manager_id`). */
   @Field({ nullable: true })
   @IsOptional()
@@ -305,6 +312,20 @@ export class AdminUsersArgs extends AdminListArgs {
 
 @ArgsType()
 export class AdminProductsArgs extends AdminListArgs {
+  /**
+   * SERVER-SET ONLY (127 agency): the agency's merchant ids (strings, sorted).
+   * Deliberately NOT a GraphQL field; part of the cache key via `args`.
+   * The validator decorators are still REQUIRED: the global ValidationPipe is
+   * `whitelist + forbidNonWhitelisted`, and an undecorated property on the args
+   * class is rejected on EVERY request ("property agencyMerchantIds should not
+   * exist") — it took down the whole Products list. No `@Field`, so a client
+   * still cannot send it.
+   */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  agencyMerchantIds?: string[];
+
   /**
    * SERVER-SET ONLY (merchant My Products): also include the Dropshipping
    * products this merchant picked. The resolver overwrites it for every caller

@@ -1,3 +1,4 @@
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { FEE_OPTIONS } from '../finance/fee-options';
 import { Prisma } from '../prisma/catalog/generated';
 import { Args, ID, Int, Query, Resolver, Mutation } from '@nestjs/graphql';
@@ -168,7 +169,23 @@ export class AdminResolver {
     private readonly invoices: InvoicesService,
     private readonly rateSync: AdminRateSyncService,
     private readonly feeWaiver: FeeWaiverService,
+    private readonly scope: MerchantScopeService,
   ) {}
+
+  /**
+   * 127 — the caller's agency merchant ids (sorted strings) when it holds
+   * `products.viewAgency` AND its agency is active; otherwise null.
+   */
+  private async agencyProductScope(me: AuthContextUser): Promise<string[] | null> {
+    const held = await this.authz.getEffectivePermissions(me.id);
+    if (!held.has('products.viewAgency')) return null;
+    const sc = await this.scope.resolve(
+      me.id,
+      { all: 'products.viewAll', agency: 'products.viewAgency', self: 'products.view' },
+      held,
+    );
+    return sc.kind === 'agency' ? sc.ids.map(String).sort() : null;
+  }
 
   /** Reject an unknown entity before it reaches a cascade plan lookup. */
   private entityKey(v: string): EntityKey {
@@ -323,7 +340,12 @@ export class AdminResolver {
     // definition the `merchantId` filter already uses — so this just pins that
     // filter to the caller and ignores whatever `merchantId` he sent. Staff
     // callers are unaffected: `merchantId` stays whatever the filter panel set.
-    if (await this.isMerchantCaller(me.id)) {
+    // 127 — an agency sees its merchants' products (own-SKU owners + their
+    // dropshipping picks). Never trusted from the client: always overwritten.
+    args.agencyMerchantIds = (await this.agencyProductScope(me)) ?? undefined;
+    if (args.agencyMerchantIds) {
+      args.savedByMerchantId = undefined;
+    } else if (await this.isMerchantCaller(me.id)) {
       args.merchantId = me.id.toString();
       // My Products also lists the Dropshipping products he picked.
       args.savedByMerchantId = me.id.toString();
@@ -1639,9 +1661,11 @@ export class AdminResolver {
         };
       case 'products':
         return async (page, perPage) => {
-          const r = await this.catalog.products(
-            withPage(base as AdminProductsArgs, page, perPage),
-          );
+          const agencyIds = await this.agencyProductScope(me);
+          const r = await this.catalog.products({
+            ...withPage(base as AdminProductsArgs, page, perPage),
+            agencyMerchantIds: agencyIds ?? undefined,
+          } as AdminProductsArgs);
           // A merchant exports only his own products/SKUs — the same pin the
           // list applies; never trusted from the client.
           const merchantId = (await this.isMerchantCaller(me.id))

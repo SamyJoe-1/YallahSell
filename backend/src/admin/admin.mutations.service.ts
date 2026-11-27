@@ -551,6 +551,12 @@ export class AdminMutationsService {
         throw AppException.validation('One or more roles no longer exist.');
       }
 
+      // The agency role only works with an `agencies` row — keep them in step.
+      const haveNow = (await tx.userRole.findMany({ where: { userId }, select: { roleId: true } })).map((r) => r.roleId);
+      const agencyIds = (await tx.role.findMany({ where: { scope: 'agency' }, select: { id: true } })).map((r) => r.id);
+      const had = haveNow.some((r) => agencyIds.includes(r));
+      const wants = unique.some((r) => agencyIds.includes(r));
+
       await tx.userRole.deleteMany({ where: { userId } });
       if (unique.length > 0) {
         await tx.userRole.createMany({
@@ -561,6 +567,15 @@ export class AdminMutationsService {
         where: { id: userId },
         data: { roleId: primary ?? null },
       });
+      if (wants) {
+        await tx.agency.upsert({
+          where: { userId },
+          create: { userId, active: true, createdBy: actorId },
+          update: { active: true },
+        });
+      } else if (had) {
+        await tx.agency.updateMany({ where: { userId }, data: { active: false } });
+      }
     });
 
     await this.authz.invalidateUserPerms(userId);

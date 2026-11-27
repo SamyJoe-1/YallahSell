@@ -39,6 +39,7 @@ export class FinanceResolver {
     operations?: ProfileOperation[],
     @Args('public', { nullable: true }) isPublic?: boolean,
     @Args('search', { nullable: true }) search?: string,
+    @Args('includeAgency', { nullable: true }) includeAgency?: boolean,
   ): Promise<ProfileFeeModel[]> {
     return this.finance.list({
       countryId,
@@ -46,7 +47,15 @@ export class FinanceResolver {
       operations,
       public: isPublic,
       search,
+      includeAgency,
     });
+  }
+
+  /** 128 — an agency sees ONLY its own profiles (flags + non-zero fee lines). */
+  @Query(() => [ProfileFeeModel])
+  @Permissions('profile-fees.viewAgency')
+  agencyProfileFees(@CurrentUser() me: AuthContextUser): Promise<ProfileFeeModel[]> {
+    return this.finance.listForAgency(me.id);
   }
 
   @Query(() => ProfileFeeModel)

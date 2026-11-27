@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import Link from "next/link";
@@ -114,7 +115,7 @@ export function ProductNav({ productId }: { productId: number }) {
   // A merchant never sees the approval workflow — not the tab, not the page
   // (the route guards itself too). They read their product's standing from the
   // status badge on the products list and the product header, nowhere else.
-  const isMerchant = user?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(user?.roleKey);
 
   const visible = PARTS.filter(
     (p) =>

@@ -88,12 +88,15 @@ export class WalletStatementService {
     // Scope: a merchant only ever gets his own wallet; staff with
     // `wallet.viewAll` may name one. Same rule as the grid.
     let userId = viewer.id;
-    if (viewer.canViewAll && args.userId) {
+    if (args.userId) {
+      let want: bigint;
       try {
-        userId = BigInt(args.userId);
+        want = BigInt(args.userId);
       } catch {
         throw AppException.validation('Bad user id.');
       }
+      if (viewer.canViewAll) userId = want;
+      else if (viewer.agencyIds?.some((i) => i === want)) userId = want; // 127 — agency member
     }
     const window = resolveDateWindow(
       args.datePreset ?? DatePreset.all,
@@ -616,6 +619,7 @@ export function statementFilter(args: WalletTxnListArgs): StatementFilter {
       [WalletTxnKindGql.payout]: ['withdrawal', 'invoice_payment'],
       [WalletTxnKindGql.adjustment]: ['reset', 'adjustment'],
       [WalletTxnKindGql.store_fee]: ['store_fee'],
+      [WalletTxnKindGql.agency_fee]: ['order_settled', 'order_reversed'],
     };
     and.push({ event: { in: events[args.kind] ?? [] } });
     labels.push(`Kind: ${args.kind}`);

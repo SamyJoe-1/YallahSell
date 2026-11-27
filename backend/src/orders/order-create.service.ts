@@ -79,6 +79,8 @@ export interface IntakeContext {
   merchantId: bigint;
   merchantLabel: string;
   feeProfileId: number | null;
+  /** 130 — the agency that pays this order's fees (frozen), or null = the merchant. */
+  feePayerId?: bigint | null;
   /**
    * 098. The PRIVATE drop-shipping profile this order is priced by, with its
    * phase switches. Null for every order that did not pick one — which is every
@@ -195,11 +197,12 @@ export class OrderCreateService {
       }),
       feeProfileId
         ? this.db.profileFee.findFirst({
-            where: { id: feeProfileId },
+            where: { id: feeProfileId, agencyId: null }, // 128: agency profiles are never selectable
             select: {
               id: true,
               countryId: true,
               operation: true,
+              public: true,
               inventory: true,
               payment: true,
               deductCost: true,
@@ -230,13 +233,41 @@ export class OrderCreateService {
       }
     }
 
-    const dropProfile = dropProfileId
+    let dropProfile = dropProfileId
       ? await this.vetDropProfile(dropProfileId, countryId)
       : null;
 
+    // 128 — AGENCY SUBSTITUTION, the one choke point (every create / import /
+    // intake / landing checkout comes through here). For a merchant of an ACTIVE
+    // agency that owns a profile for this (country, operation), the agency's
+    // profile REPLACES the public one:
+    //   • non-drop order whose resolved profile is PUBLIC → the agency profile
+    //     becomes `orders.fee_profile_id`;
+    //   • drop-shipping order with NO explicit private profile → the agency's
+    //     dropshipping profile becomes the order's drop profile (reusing the whole
+    //     098 path);
+    // A PRIVATE profile chosen explicitly (by staff) is never substituted. The
+    // switch "Billing on agency" does NOT matter here — it only picks the payer.
+    // The agency row is read inside the same flow; merchants of no agency pay
+    // exactly one extra indexed lookup (users PK) and nothing else.
+    let effectiveProfile = profile;
+    const agency = await this.activeAgencyOf(merchantId);
+    const agencyId = agency?.id ?? null;
+    if (agencyId !== null && merchantId !== agencyId) {
+      if (type !== 'drop_shipping') {
+        if (profile && profile.public) {
+          const ap = await this.agencyProfileFor(agencyId, countryId, type);
+          if (ap) effectiveProfile = ap;
+        }
+      } else if (!dropProfile) {
+        const ap = await this.agencyProfileFor(agencyId, countryId, 'dropshipping');
+        if (ap) dropProfile = await this.vetDropProfile(ap.id, countryId, true);
+      }
+    }
+
     let shape: OrderShape;
     try {
-      shape = orderShape(type, merchantId, profile);
+      shape = orderShape(type, merchantId, effectiveProfile);
     } catch (e) {
       if (e instanceof IntakeError) throw AppException.validation(e.message);
       throw e;
@@ -253,10 +284,48 @@ export class OrderCreateService {
       // shown to a human always goes through `merchantRef` at a resolver that
       // knows the viewer's `users.viewPii`.
       merchantLabel: `#${merchant.id}`,
-      feeProfileId: profile?.id ?? null,
+      feeProfileId: effectiveProfile?.id ?? null,
+      // 130 — the payer is decided HERE, once, and frozen on the order: the
+      // agency is ACTIVE, its "Billing on agency" switch is ON, and the merchant
+      // is not the agency itself. Flipping the switch later never touches an
+      // existing order.
+      feePayerId: agency && agency.billing && merchantId !== agency.id ? agency.id : null,
       dropProfile,
       shape,
     };
+  }
+
+  /** 128 — the merchant's ACTIVE agency id, or null (one PK lookup + join). */
+  private async activeAgencyOf(
+    merchantId: bigint,
+  ): Promise<{ id: bigint; billing: boolean } | null> {
+    const rows = await this.db.$queryRaw<{ agency_id: bigint; billing: number }[]>`
+      SELECT u.agency_id, a.billing_on_agency AS billing FROM users u
+        JOIN agencies a ON a.user_id = u.agency_id AND a.active = 1
+       WHERE u.id = ${merchantId} AND u.agency_id IS NOT NULL LIMIT 1`;
+    return rows.length
+      ? { id: BigInt(rows[0].agency_id), billing: Number(rows[0].billing) === 1 }
+      : null;
+  }
+
+  /** 128 — the agency's own profile for (country, operation), rides uq_pfees_agency. */
+  private async agencyProfileFor(
+    agencyId: bigint,
+    countryId: number,
+    operation: 'call_center' | 'logistic' | 'full_operation' | 'dropshipping',
+  ) {
+    return this.db.profileFee.findFirst({
+      where: { agencyId, countryId, operation },
+      select: {
+        id: true,
+        countryId: true,
+        operation: true,
+        public: true,
+        inventory: true,
+        payment: true,
+        deductCost: true,
+      },
+    });
   }
 
   /**
@@ -271,9 +340,11 @@ export class OrderCreateService {
   private async vetDropProfile(
     id: number,
     countryId: number,
+    /** 128 — ONLY the substitution step passes true; a client-supplied id never does. */
+    allowAgency = false,
   ): Promise<DropProfileRef> {
     const p = await this.db.profileFee.findFirst({
-      where: { id },
+      where: allowAgency ? { id } : { id, agencyId: null }, // 128: agency profiles are never selectable
       select: {
         id: true,
         countryId: true,
@@ -331,7 +402,7 @@ export class OrderCreateService {
       // country with none returns [] (as it always did), so the picker stays
       // hidden and nothing changes for the default product.
       const rows = await this.db.profileFee.findMany({
-        where: { countryId, operation: 'dropshipping', public: false },
+        where: { countryId, operation: 'dropshipping', public: false, agencyId: null },
         select: { id: true, name: true, public: true, inventory: true, payment: true },
         orderBy: { name: 'asc' },
       });
@@ -348,7 +419,7 @@ export class OrderCreateService {
     // never invalidated the old `ord:fprof:*` key. Public and private both
     // returned; public first.
     const rows = await this.db.profileFee.findMany({
-      where: { countryId, operation: type as ProfileOperation },
+      where: { countryId, operation: type as ProfileOperation, agencyId: null },
       select: {
         id: true,
         name: true,
@@ -623,6 +694,7 @@ export class OrderCreateService {
           merchantKey: ctx.shape.merchantKey,
           ...cold,
           feeProfileId: ctx.feeProfileId,
+          feePayerId: ctx.feePayerId ?? null,
           ...dropColumns(ctx.dropProfile),
           stockManaged: ctx.shape.stockManaged,
           financeManaged: ctx.shape.financeManaged,

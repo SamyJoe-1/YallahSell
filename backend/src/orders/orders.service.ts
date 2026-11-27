@@ -322,6 +322,12 @@ export interface ColdScope {
 export interface Viewer {
   id: bigint;
   canViewAll: boolean;
+  /**
+   * Agency scope (127): when set the viewer sees exactly orders whose merchant
+   * is in `ids` (its merchants + itself). `token` is the cache-key fragment
+   * (`cacheToken(scope)`) — it MUST be in every key that keys staff as 'all'.
+   */
+  agency?: { ids: bigint[]; token: string } | null;
   /** Absent/null = no in-house partition (by-id reads, non-staff viewers). */
   cold?: ColdScope | null;
 }
@@ -341,6 +347,7 @@ export class OrdersService {
    */
   private scopeFor(viewer: Viewer): Prisma.OrderWhereInput {
     if (viewer.canViewAll) return {};
+    if (viewer.agency) return { merchantId: { in: viewer.agency.ids } };
     // Without `orders.viewAll` a caller sees only orders CONNECTED TO THEM:
     // their own as a merchant, and those handed to them as the operator
     // (`agent_id`). A merchant has no `agent_id` rows and an agent has no
@@ -439,9 +446,13 @@ export class OrdersService {
           ? [{ payment: f.payment as 'paid' | 'refunded' }]
           : []),
     ];
+    // Agency scope rides the AND list: the Marketer filter below also writes
+    // `merchantId`, and a spread would let a picked merchant override the
+    // scope — the two must INTERSECT, never replace.
+    if (viewer.agency) and.unshift({ merchantId: { in: viewer.agency.ids } });
     return {
       deletedAt: null,
-      ...this.scopeFor(viewer),
+      ...(viewer.agency ? {} : this.scopeFor(viewer)),
       ...(and.length ? { AND: and } : {}),
       ...(picked ? { id: { in: picked.map((n) => BigInt(n)) } } : {}),
       // `statuses` is the coarse view (Processing = processing + no_answer,
@@ -845,7 +856,9 @@ export class OrdersService {
     // different result set on /orders and on /orders/cold. The ids ride in the
     // key so editing the list needs no namespace bump — a new set is new keys.
     const c = viewer.cold ?? null;
-    const scope = viewer.canViewAll
+    const scope = viewer.agency
+      ? viewer.agency.token
+      : viewer.canViewAll
       ? c && (c.mode === 'only' || c.ids.length)
         ? `all:${c.mode === 'only' ? 'c' : 'x'}${c.ids.join('.')}`
         : 'all'
@@ -1546,11 +1559,12 @@ export class OrdersService {
       return null;
     }
     return {
-      viewerId: viewer.canViewAll ? null : viewer.id,
+      viewerId: viewer.canViewAll || viewer.agency ? null : viewer.id,
       // The in-house partition, same predicate as `coldClause` — the rollup is
       // keyed on merchant, so it stays on the fast path.
-      merchantIn:
-        viewer.cold?.mode === 'only'
+      merchantIn: viewer.agency
+        ? viewer.agency.ids
+        : viewer.cold?.mode === 'only'
           ? viewer.cold.ids
           : null,
       merchantNotIn:
@@ -1697,7 +1711,11 @@ export class OrdersService {
    * once per 30 days per scope — never per request.
    */
   async countriesWithOrders(viewer: Viewer): Promise<number[]> {
-    const scope = viewer.canViewAll ? 'all' : `u:${viewer.id}`;
+    const scope = viewer.agency
+      ? viewer.agency.token
+      : viewer.canViewAll
+        ? 'all'
+        : `u:${viewer.id}`;
     return this.cache.getOrLoad(
       orderCountriesKey(scope),
       ORDER_COUNTRIES_TTL,
@@ -1840,6 +1858,8 @@ export class OrdersService {
     search?: string | null,
     limit?: number | null,
     canViewPii = false,
+    /** 127 — restrict to this agency's merchants (+ the agency itself). */
+    agency: { id: bigint; token: string } | null = null,
   ): Promise<Array<{ id: string; label: string }>> {
     const q = (search ?? '').trim();
     const take = OrdersService.optLimit(limit);
@@ -1849,7 +1869,7 @@ export class OrdersService {
       // is part of the key — the two viewers never share a cached list.
       orderFilterOptKey(
         'mkt',
-        `${canViewPii ? 'pii' : 'nopii'}:${q.toLowerCase()}:${take}`,
+        `${agency ? agency.token : 'all'}:${canViewPii ? 'pii' : 'nopii'}:${q.toLowerCase()}:${take}`,
       ),
       ORDER_FILTER_OPT_TTL,
       nsStamp(this.cache, ['admincount']),
@@ -1873,8 +1893,16 @@ export class OrdersService {
         const rows = await this.db.users.findMany({
           where: {
             deleted_at: null,
-            user_roles: { some: { roles: { key: 'merchant' } } },
-            ...(found ?? {}),
+            ...(agency
+              ? {
+                  // Members + the agency itself (I4); the agency's role is
+                  // `agency`, not `merchant`, so no role filter here.
+                  AND: [{ OR: [{ agency_id: agency.id }, { id: agency.id }] }, ...(found ? [found] : [])],
+                }
+              : {
+                  user_roles: { some: { roles: { key: 'merchant' } } },
+                  ...(found ?? {}),
+                }),
           },
           select: { id: true, username: true },
           orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
@@ -2056,7 +2084,11 @@ export class OrdersService {
     const term = (termRaw ?? '').trim();
     if (term.length < 2) return { orders: [], products: [] };
 
-    const scope = viewer.canViewAll ? 'all' : `u${viewer.id}`;
+    const scope = viewer.agency
+      ? viewer.agency.token
+      : viewer.canViewAll
+        ? 'all'
+        : `u${viewer.id}`;
     // The `admincount` namespace version is folded into the key so a freshly
     // created/edited product or SKU (which already bumps `admincount` — see
     // `AdminReadCacheService`'s docblock) goes stale HERE too, instead of
@@ -2367,9 +2399,16 @@ export class OrdersService {
         countryId: s.countryId,
       }));
 
+    // Up-sell is asked of EVERY primary SKU, including a seller-owned wholesale one
+    // with no trader price: its STORED up-sell price still counts (`priceable`
+    // below is only for the primary floor, which genuinely needs a cost basis).
     const upsellPrices = await this.sellPrices.upSellMap(
       merchantKey,
-      priceable,
+      skuRows.map((s) => ({
+        id: s.id,
+        traderPrice: s.traderPrice,
+        countryId: s.countryId,
+      })),
     );
 
     // PRIMARY per-piece floor (043) — `cost + operation`. Drop-shipping only
@@ -2539,6 +2578,7 @@ export class OrdersService {
         deductCost: true,
 
         feeFree: true,
+        feePayerId: true,
         payment: true,
         epoch: true,
         primaryTotal: true,
@@ -2611,7 +2651,7 @@ export class OrdersService {
     );
     // Same projection the view pop-up uses (fee-projection.ts).
     const projectDeliveredFees = (o: (typeof orders)[number]): Prisma.Decimal => {
-      if (o.feeFree) return new Prisma.Decimal(0); // 122
+      if (o.feeFree || o.feePayerId != null) return new Prisma.Decimal(0); // 122 / 130 (an agency pays)
       const qty = (kind: string) =>
         o.items.filter((i) => i.kind === kind).reduce((n, i) => n + i.qty, 0);
       return sumFeeLines(
@@ -2700,6 +2740,7 @@ export class OrdersService {
         })
       : [];
     const projectedLiftFee = (o: (typeof orders)[number]): Prisma.Decimal => {
+      if (o.feePayerId != null) return ZERO; // 130 — the payer's, not the merchant's
       const pid = pickDropProfileId(
         dropProfiles,
         o.countryId,
@@ -2719,8 +2760,10 @@ export class OrdersService {
 
     const entries: Array<[string, string]> = [];
     for (const o of orders) {
-      const accrued = accruedBy.get(o.id.toString()) ?? ZERO;
-      const feesNow = o.feesTotal ?? accrued;
+      // 130 — an agency pays this order's fees: the merchant-facing badge carries none.
+      const payerPays = o.feePayerId != null;
+      const accrued = payerPays ? ZERO : (accruedBy.get(o.id.toString()) ?? ZERO);
+      const feesNow = payerPays ? ZERO : (o.feesTotal ?? accrued);
       let badge: Badge = null;
 
       if (o.status === 'returned') {
@@ -2728,10 +2771,12 @@ export class OrdersService {
         // A REFUNDED order (094) keeps the delivery + call-center legs it was
         // charged; drop-shipping holds them on the order, not in order_fees.
         const kept =
-          o.payment === 'refunded' && feesNow.isZero()
+          o.payment === 'refunded' && feesNow.isZero() && !payerPays
             ? o.deliveryFee.add(o.callcenterFee ?? ZERO)
             : feesNow;
-        badge = { kind: 'fees', amount: o.rtoFee.add(kept).toFixed(2) };
+        badge = payerPays
+          ? null
+          : { kind: 'fees', amount: o.rtoFee.add(kept).toFixed(2) };
       } else if (o.status === 'cancelled') {
         if (accrued.gt(0)) badge = { kind: 'fees', amount: accrued.toFixed(2) };
       } else if (o.feeProfileId !== null) {
@@ -2762,9 +2807,9 @@ export class OrdersService {
         }
       } else {
         const totals = rollUp(o.items as LineInput[], o.primaryTotal, o.deductCost);
-        let deliveryFee = o.deliveryFee;
-        let callcenterFee = o.callcenterFee ?? ZERO;
-        if (needsRate.includes(o)) {
+        let deliveryFee = payerPays ? ZERO : o.deliveryFee;
+        let callcenterFee = payerPays ? ZERO : (o.callcenterFee ?? ZERO);
+        if (needsRate.includes(o) && !payerPays) {
           const cf = cfBy.get(o.countryId);
           deliveryFee = cf?.deliveryFee ?? ZERO;
           callcenterFee = cf?.callcenterFee ?? ZERO;
@@ -2788,7 +2833,7 @@ export class OrdersService {
           primaryTotal: o.primaryTotal,
           primaryCostTotal: totals.primaryCostTotal,
           deliveryFee,
-          rtoFee: o.rtoFee ?? ZERO,
+          rtoFee: payerPays ? ZERO : (o.rtoFee ?? ZERO),
           callcenterFee,
           liftTotal: totals.liftTotal,
           liftCostTotal: totals.liftCostTotal,
@@ -3139,7 +3184,12 @@ export class OrdersService {
     // as the merchant OR one assigned to them as the operator (`agentId`).
     // Without the second clause an agent could see a row in their own queue
     // and get a 403 trying to open it.
-    if (
+    if (viewer.agency) {
+      // Not-found, never forbidden: do not reveal that the id exists.
+      if (!viewer.agency.ids.some((i) => i === doc.merchantId)) {
+        throw AppException.notFound('Order not found');
+      }
+    } else if (
       !viewer.canViewAll &&
       doc.merchantId !== viewer.id &&
       doc.agentId !== viewer.id
@@ -3194,18 +3244,26 @@ export class OrdersService {
             callcenter: new Prisma.Decimal(doc.estimatedCallcenterFee ?? 0),
           }
         : null;
+    // 130 — an agency PAYS this order's fees: the merchant-facing projection (and
+    // every figure derived from it) carries none of the three operation legs.
+    // The TRUE legs stay on the document (`deliveryFee` …) for staff / agency.
+    const payerPays =
+      (doc as { feePayerId?: unknown }).feePayerId != null;
     const projected = settle({
       primaryTotal: doc.primaryTotal,
       primaryCostTotal: totals.primaryCostTotal,
-      // All three pass straight through: settlement guarantees `deliveryFee` /
+      // All three pass straight through (zeroed when a payer exists): settlement guarantees `deliveryFee` /
       // `rtoFee` are mutually exclusive (a delivered order snapshots
       // `deliveryFee` + `callcenterFee` and leaves `rtoFee` at 0; a returned
       // drop-shipping order does the reverse and leaves `callcenterFee` at 0),
       // and all are still 0 before the billing point.
-      deliveryFee: liveFees?.delivery ?? doc.deliveryFee,
-      rtoFee: doc.rtoFee ?? new Prisma.Decimal(0),
-      callcenterFee:
-        liveFees?.callcenter ?? doc.callcenterFee ?? new Prisma.Decimal(0),
+      deliveryFee: payerPays
+        ? new Prisma.Decimal(0)
+        : (liveFees?.delivery ?? doc.deliveryFee),
+      rtoFee: payerPays ? new Prisma.Decimal(0) : (doc.rtoFee ?? new Prisma.Decimal(0)),
+      callcenterFee: payerPays
+        ? new Prisma.Decimal(0)
+        : (liveFees?.callcenter ?? doc.callcenterFee ?? new Prisma.Decimal(0)),
       liftTotal: totals.liftTotal,
       liftCostTotal: totals.liftCostTotal,
       freeGiftCost: totals.freeGiftCost,

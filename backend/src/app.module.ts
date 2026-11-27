@@ -18,6 +18,7 @@ import { MailModule } from './mail/mail.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { SignalsModule } from './signals/signals.module';
 import { AuthzModule } from './authz/authz.module';
+import { ScopeModule } from './scope/scope.module';
 import { OtpModule } from './otp/otp.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
@@ -40,6 +41,8 @@ import { PricingModule } from './pricing/pricing.module';
 import { BulkActionsModule } from './bulk-actions/bulk-actions.module';
 import { WalletModule } from './wallet/wallet.module';
 import { AffiliateModule } from './affiliate/affiliate.module';
+import { AgencyModule } from './agency/agency.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { ReportsModule } from './reports/reports.module';
 import { InsightsModule } from './insights/insights.module';
@@ -95,6 +98,7 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     NotificationsModule,
     SignalsModule,
     AuthzModule,
+    ScopeModule,
     OtpModule,
     AuthModule,
     SettingsModule,
@@ -118,6 +122,8 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     BulkActionsModule,
     WalletModule,
     AffiliateModule,
+    AgencyModule,
+    SubscriptionsModule,
     InvoicesModule,
     ReportsModule,
     InsightsModule,

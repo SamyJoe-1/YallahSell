@@ -48,7 +48,8 @@ async function main(): Promise<void> {
     console.log(`${apply ? 'APPLY' : 'AUDIT'} — wallet of user ${userId}`);
 
     const orders = await db.order.findMany({
-      where: { merchantId: userId, deletedAt: null, financeSettledAt: { not: null } },
+      // 130: an order whose fees an AGENCY pays has no merchant fees row by design.
+      where: { merchantId: userId, deletedAt: null, financeSettledAt: { not: null }, feePayerId: null },
       select: {
         id: true,
         type: true,
@@ -101,7 +102,8 @@ async function main(): Promise<void> {
              o.company_lift_net, o.marketer_lift_net, o.lift_total, o.finance_settled_at
         FROM wallet_txn t JOIN orders o ON o.id = t.order_id
        WHERE t.user_id = ${userId} AND t.kind = 'order' AND t.status = 'approved'
-         AND o.status = 'delivered' AND o.payment = 'paid' AND o.type = 'drop_shipping'`;
+         AND o.status = 'delivered' AND o.payment = 'paid' AND o.type = 'drop_shipping'
+         AND o.fee_payer_id IS NULL`;
     const off: string[] = [];
     for (const r of recon) {
       const n = (k: string): Prisma.Decimal => new D(String(r[k] ?? 0));

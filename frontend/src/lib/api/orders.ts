@@ -256,6 +256,8 @@ export interface OrderMoney {
   payout: string;
   giftOverflow: string;
   feesTotal: string | null;
+  /** 130 — the AGENCY charged this order's fees (Billing on agency), or null = the merchant. */
+  feePayerId?: string | null;
   isSettled: boolean;
   /** Drop-shipping Merchant block — Σ(unitCost × qty) over every line kind. */
   productCost: string;
@@ -777,7 +779,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          money {
            primaryTotal liftTotal grandTotal primaryCostTotal liftCostTotal
            freeGiftCost deliveryFee rtoFee callcenterFee operationFee estimatedOperationFee liftFee liftFeeLines { feeKey label amount } liftSplitBp marketerPrimaryNet
-           marketerLiftNet companyLiftNet payout giftOverflow feesTotal isSettled
+           marketerLiftNet companyLiftNet payout giftOverflow feesTotal feePayerId isSettled
            finalTotal payableTotal liftPercent
            productCost primaryProfit totalProfit platformShare merchantNet
          }

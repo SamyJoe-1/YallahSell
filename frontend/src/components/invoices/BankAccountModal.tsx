@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { SearchSelectField } from "@/components/form/Field";
@@ -26,7 +27,7 @@ export function BankAccountModal({
   onDone,
 }: {
   open: boolean;
-  scope: "admin" | "self";
+  scope: "admin" | "self" | "agency";
   row: BankAccountRow | null;
   onClose: () => void;
   onDone: () => void;
@@ -46,6 +47,13 @@ export function BankAccountModal({
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
+    if (scope === "agency") {
+      // 127 — the agency's own scoped picker (its merchants + itself).
+      fetchOrderMarketers("", 200)
+        .then((r) => setMerchants(r.map((m) => ({ id: m.id, label: m.label }))))
+        .catch(() => setMerchants([]));
+      return;
+    }
     if (scope !== "admin") return;
     // 200 is the server's `perPage` ceiling (AdminListArgs) — asking for more
     // is a validation error, which the catch below turned into a silently
@@ -94,7 +102,7 @@ export function BankAccountModal({
   }, [open, row]);
 
   const error =
-    scope === "admin" && !isEdit && !userId
+    scope !== "self" && !isEdit && !userId
       ? "Pick the merchant this account belongs to."
       : bankName.trim() === ""
         ? "Bank name is required."
@@ -108,7 +116,7 @@ export function BankAccountModal({
     try {
       await saveBankAccount({
         ...(row ? { id: row.id } : {}),
-        ...(scope === "admin" && !isEdit ? { userId } : {}),
+        ...(scope !== "self" && !isEdit ? { userId } : {}),
         bankName: bankName.trim(),
         accountNumber: accountNumber.trim(),
         holderName: holderName.trim() || null,
@@ -148,7 +156,7 @@ export function BankAccountModal({
       }
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        {scope === "admin" && (
+        {scope !== "self" && (
           <div className="sm:col-span-2">
             <SearchSelectField
               label="Merchant *"
@@ -181,6 +189,7 @@ export function BankAccountModal({
           placeholder="—"
         />
 
+        {scope !== "agency" && (
         <label className="flex items-center gap-2 sm:col-span-2 text-sm">
           <input
             type="checkbox"
@@ -190,6 +199,7 @@ export function BankAccountModal({
           />
           Set as the primary account (payments are recorded against it)
         </label>
+        )}
       </div>
 
       {error && (

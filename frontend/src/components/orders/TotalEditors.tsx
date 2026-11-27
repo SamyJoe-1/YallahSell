@@ -4,6 +4,7 @@ import * as React from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
+import { symbolLabel } from "@/lib/currency";
 import { notify } from "@/lib/notify";
 import { CardButton } from "./ui";
 import {
@@ -133,7 +134,7 @@ function TotalDialog({
     >
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-          {order.currencySymbol}
+          {symbolLabel(order.currencySymbol)}
         </span>
         <input
           data-autofocus

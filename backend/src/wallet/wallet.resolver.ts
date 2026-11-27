@@ -1,3 +1,5 @@
+import { AppException } from '../common/errors/app.exception';
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
@@ -51,6 +53,7 @@ export class WalletResolver {
     private readonly authz: AuthzService,
     private readonly statements: WalletStatementService,
     private readonly corrections: WalletCorrectionService,
+    private readonly scope: MerchantScopeService,
   ) {}
 
   /**
@@ -73,10 +76,18 @@ export class WalletResolver {
   }
 
   private async viewer(me: AuthContextUser): Promise<WalletViewer> {
-    return {
-      id: me.id,
-      canViewAll: await this.authz.hasAll(me.id, ['wallet.viewAll']),
-    };
+    const canViewAll = await this.authz.hasAll(me.id, ['wallet.viewAll']);
+    if (canViewAll) return { id: me.id, canViewAll };
+    const held = await this.authz.getEffectivePermissions(me.id);
+    if (held.has('wallet.viewAgency')) {
+      const sc = await this.scope.resolve(
+        me.id,
+        { all: 'wallet.viewAll', agency: 'wallet.viewAgency', self: 'wallet.view' },
+        held,
+      );
+      if (sc.kind === 'agency') return { id: me.id, canViewAll, agencyIds: sc.ids };
+    }
+    return { id: me.id, canViewAll };
   }
 
   // ── Reads ──────────────────────────────────────────────────────────────────
@@ -143,6 +154,25 @@ export class WalletResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<WalletTxnPageModel> {
     return this.wallet.adminList(args, me.id);
+  }
+
+  /**
+   * 127 — an agency's merchants' transactions (read-only feed). Same page model
+   * as `adminWalletTransactions`, but the scope is the agency's own set, never
+   * the whole platform. Cache signature carries the agency token.
+   */
+  @Query(() => WalletTxnPageModel, { name: 'agencyWalletTransactions' })
+  @Permissions('wallet.viewAgency')
+  async agencyWalletTransactions(
+    @Args() args: WalletTxnListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<WalletTxnPageModel> {
+    const v = await this.viewer(me);
+    if (!v.agencyIds) throw AppException.forbidden();
+    return this.wallet.adminList(args, me.id, {
+      ids: v.agencyIds,
+      token: `ag${me.id}v${await this.scope.version()}`,
+    });
   }
 
   @Query(() => WalletTxnDetailModel, {

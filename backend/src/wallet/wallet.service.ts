@@ -83,6 +83,8 @@ const costOf = (o: CostParts): Prisma.Decimal => productCostOf(o).add(companySha
 export interface WalletViewer {
   id: bigint;
   canViewAll: boolean;
+  /** 127 — an ACTIVE agency's merchant set (members + itself); may target a member's wallet read-only. */
+  agencyIds?: bigint[] | null;
 }
 
 /**
@@ -471,9 +473,17 @@ export class WalletService {
    * delete or a status change is visible within the TTL; the feed is a staff
    * console, not a balance.
    */
-  async adminList(args: WalletTxnListArgs, viewerId?: bigint | null) {
+  async adminList(
+    args: WalletTxnListArgs,
+    viewerId?: bigint | null,
+    /** 127 — restrict to an agency's merchant set (ANDed with any `userId` filter). */
+    agency?: { ids: bigint[]; token: string } | null,
+  ) {
     const filterUserId = args.userId ? BigInt(args.userId) : null;
-    const where = this.buildWhere(filterUserId, args);
+    const built = this.buildWhere(filterUserId, args);
+    const where: Prisma.WalletTxnWhereInput = agency
+      ? { AND: [built, { userId: { in: agency.ids } }] }
+      : built;
 
     const dir: 'asc' | 'desc' = args.dir === SortDir.asc ? 'asc' : 'desc';
     const orderBy = (SORT_MAP[args.sort ?? ''] ?? SORT_MAP.date)(dir);
@@ -488,6 +498,7 @@ export class WalletService {
 
     const sig = [
       'admin',
+      agency ? agency.token : 'all',
       canViewPii ? 'pii' : 'nopii',
       filterUserId ?? 'all',
       args.page,
@@ -569,7 +580,11 @@ export class WalletService {
       where: { id },
     });
     if (!row) throw AppException.notFound('That transaction no longer exists.');
-    if (!viewer.canViewAll && row.userId !== viewer.id) {
+    if (
+      !viewer.canViewAll &&
+      row.userId !== viewer.id &&
+      !(viewer.agencyIds?.some((i) => i === row.userId) ?? false)
+    ) {
       // Same answer as "not found" — an id-guessing caller learns nothing.
       throw AppException.notFound('That transaction no longer exists.');
     }
@@ -1162,6 +1177,8 @@ export class WalletService {
         JOIN orders o ON o.id = l.order_id
        WHERE l.user_id = ${userId} AND l.account = 'fees'
        GROUP BY o.currency_code`;
+    // 130 — when an agency PAYS an order's fees (fee_payer_id), the delivery + call-center
+    // legs are NOT this merchant's fees: they sit in the PAYER's own ledger row (counted above).
     // A DELIVERED drop-shipping order carries its delivery + call-center fees and
     // its product cost (and, on old 50/50-split orders, our lift share) INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
     // a row), so the ledger sum above misses them. Add them from the order's
@@ -1170,8 +1187,8 @@ export class WalletService {
     const ops = await this.db.$queryRaw<
       Array<{ currency_code: string; amount: Prisma.Decimal | null; base_amount: Prisma.Decimal | null }>
     >`SELECT currency_code,
-             SUM(delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) AS amount,
-             SUM(ROUND((delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) AS base_amount
+             SUM(IF(fee_payer_id IS NULL, delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) AS amount,
+             SUM(ROUND((IF(fee_payer_id IS NULL, delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) AS base_amount
         FROM orders
        WHERE merchant_id = ${userId} AND deleted_at IS NULL
          AND type = 'drop_shipping' AND fee_profile_id IS NULL
@@ -1216,7 +1233,7 @@ export class WalletService {
     forUserId?: string | null,
   ): Promise<{ id: number; code: string; nameEn: string; nameAr: string }[]> {
     const scoped = !viewer.canViewAll
-      ? viewer.id
+      ? this.resolveTarget(viewer, forUserId)
       : forUserId
         ? this.resolveTarget(viewer, forUserId)
         : null;
@@ -1508,7 +1525,9 @@ export class WalletService {
       codAmount: m?.cod ?? null,
       primaryTotal: m?.primary ?? null,
       feesTotal:
-        r.kind === 'store_fee' ? r.grossBase.negated().toFixed(2) : (m?.fees ?? null),
+        r.kind === 'store_fee' || r.kind === 'agency_fee'
+          ? r.grossBase.negated().toFixed(2)
+          : (m?.fees ?? null),
       // Export-only: the integration's own order number (NULL for in-house
       // orders). Not a GraphQL field — the sheet reads it straight off the row.
       orderReference: m?.reference ?? null,
@@ -1557,6 +1576,9 @@ export class WalletService {
     sourceUserId: string | null = null,
   ): string {
     if (kind === 'store_fee') return 'Store fee';
+    if (kind === 'agency_fee') {
+      return `Fees of order #${orderId ?? '—'} (merchant #${sourceUserId ?? '—'})`;
+    }
     if (kind === 'commission') {
       return `Affiliate commission — order #${orderId ?? '—'} (merchant #${sourceUserId ?? '—'})`;
     }
@@ -1638,12 +1660,21 @@ export class WalletService {
     viewer: WalletViewer,
     forUserId?: string | null,
   ): bigint {
-    if (!viewer.canViewAll || !forUserId) return viewer.id;
+    if (!forUserId) return viewer.id;
+    let want: bigint;
     try {
-      return BigInt(forUserId);
+      want = BigInt(forUserId);
     } catch {
       throw AppException.validation('Bad user id.');
     }
+    if (viewer.canViewAll) return want;
+    if (want === viewer.id) return want;
+    // 127 — an agency may open one of ITS merchants' wallets; anyone else is "mine".
+    if (viewer.agencyIds) {
+      if (viewer.agencyIds.some((i) => i === want)) return want;
+      throw AppException.notFound('That wallet no longer exists.');
+    }
+    return viewer.id;
   }
 
   private buildWhere(

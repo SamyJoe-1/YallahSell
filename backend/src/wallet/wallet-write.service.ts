@@ -134,6 +134,73 @@ export class WalletWriteService {
   }
 
   /**
+   * 130 — BILLING ON AGENCY. The PAYER's side of one settlement: roll the payer's
+   * share of this order+epoch's ledger (its `fees` rows, negative) into ONE
+   * `agency_fee` wallet transaction and add it to the payer's Withdrawn Balance
+   * (so it goes negative = an invoice the agency settles through the normal
+   * invoice flow).
+   *
+   * Called by `settleFinance` AFTER `onSettled` — i.e. the MERCHANT's rollup is
+   * always written before the PAYER's. Every settlement takes its two locks in
+   * that same fixed order, so two concurrent settlements of orders sharing a
+   * merchant + agency cannot deadlock (and `withDeadlockRetry` wraps callers).
+   * Idempotent: `uq_wtxn_event` (user, kind, order, epoch, revision) swallows a
+   * replay, exactly like `onSettled`.
+   */
+  async onAgencyFee(tx: Tx, order: WalletApplyCtx, payerId: bigint): Promise<void> {
+    const g = await tx.orderLedger.groupBy({
+      by: ['userId'],
+      where: { orderId: order.id, epoch: order.epoch, userId: payerId },
+      _sum: { amount: true, baseAmount: true },
+    });
+    const grossBase = g[0]?._sum.baseAmount ?? new D(0);
+    const grossSrc = g[0]?._sum.amount ?? new D(0);
+    if (grossBase.isZero()) return;
+
+    let txnId: bigint;
+    try {
+      const created = await tx.walletTxn.create({
+        data: {
+          userId: payerId,
+          kind: 'agency_fee',
+          orderId: order.id,
+          epoch: order.epoch,
+          grossBase,
+          grossSrc,
+          currencyCode: order.currencyCode,
+          sourceUserId: order.merchantId,
+          status: 'approved',
+        },
+        select: { id: true },
+      });
+      txnId = created.id;
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === DUPLICATE_KEY
+      ) {
+        return;
+      }
+      throw e;
+    }
+
+    await this.applyRollupDelta(
+      tx,
+      payerId,
+      { withdrawn: grossBase },
+      {
+        event: 'order_settled',
+        walletTxnId: txnId,
+        orderId: order.id,
+        epoch: order.epoch,
+        deltaSrc: grossSrc,
+        currencyCode: order.currencyCode,
+        note: `Fees of order #${order.id} (merchant #${order.merchantId})`,
+      },
+    );
+  }
+
+  /**
    * A Reset unwound this order's money. Flip its current-epoch `wallet_txn` to
    * 'rejected' and back the amount out of whichever card it was in. The
    * `order_ledger` reversal rows are what actually moved the money; this keeps
@@ -151,9 +218,17 @@ export class WalletWriteService {
         // the refund kept (the fees) and nothing is double-counted.
         // 099: the affiliate's commission for this order+epoch is rejected with
         // it. (Refund and Return never reach here — they leave it standing.)
-        kind: { in: ['order', 'refund', 'commission'] },
+        // 130: the agency's fee row for this order+epoch goes with it.
+        kind: { in: ['order', 'refund', 'commission', 'agency_fee'] },
         status: { not: 'rejected' },
       },
+    });
+    // Fixed lock order: the MERCHANT's rollup first, then everyone else's
+    // (payer / affiliate) by id — the same order `settleFinance` writes them in.
+    rows.sort((a, b) => {
+      const am = a.userId === order.merchantId ? 0 : 1;
+      const bm = b.userId === order.merchantId ? 0 : 1;
+      return am - bm || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0);
     });
 
     for (const r of rows) {

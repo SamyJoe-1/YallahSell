@@ -6,6 +6,8 @@ import { Permissions } from '../authz/permissions.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthContextUser } from '../auth/auth.types';
 import { AuthzService } from '../authz/authz.service';
+import { MerchantScopeService } from '../scope/merchant-scope.service';
+import { cacheToken } from '../scope/merchant-scope';
 import { AppException } from '../common/errors/app.exception';
 import { OrdersService, type Viewer } from './orders.service';
 import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
@@ -115,6 +117,7 @@ export class OrdersResolver {
     private readonly labels: ActorLabelService,
     private readonly exports: AdminExportService,
     private readonly inHouse: InHouseMerchantsService,
+    private readonly scope: MerchantScopeService,
   ) {}
 
   /**
@@ -124,10 +127,22 @@ export class OrdersResolver {
    * change, and a scope decision derived from one goes stale silently.
    */
   private async viewer(me: AuthContextUser): Promise<Viewer> {
-    return {
-      id: me.id,
-      canViewAll: await this.authz.hasAll(me.id, ['orders.viewAll']),
-    };
+    const canViewAll = await this.authz.hasAll(me.id, ['orders.viewAll']);
+    if (canViewAll) return { id: me.id, canViewAll };
+    // 127 — an active agency sees its merchants' orders (read-only: it holds
+    // no order action key). An INACTIVE agency falls through to "mine".
+    const held = await this.authz.getEffectivePermissions(me.id);
+    if (held.has('orders.viewAgency')) {
+      const sc = await this.scope.resolve(me.id, {
+        all: 'orders.viewAll',
+        agency: 'orders.viewAgency',
+        self: 'orders.view',
+      }, held);
+      if (sc.kind === 'agency') {
+        return { id: me.id, canViewAll: false, agency: { ids: sc.ids, token: cacheToken(sc) } };
+      }
+    }
+    return { id: me.id, canViewAll };
   }
 
   /**
@@ -148,6 +163,8 @@ export class OrdersResolver {
     cold?: boolean | null,
   ): Promise<Viewer> {
     const base = await this.viewer(me);
+    // An agency has no in-house partition (spec 4): its set is explicit.
+    if (base.agency) return base;
     // An agent (no `viewAll`) keeps the plain "mine" scope on the normal queue,
     // but on Cold Orders it is narrowed to the in-house accounts' orders that
     // are assigned to them, never anyone else's.
@@ -216,7 +233,7 @@ export class OrdersResolver {
       // Same grant `scopeFor` keys the whole-queue view off. A merchant only
       // ever reaches their own orders, so "which merchant" is only ever a
       // question a staff viewer asks.
-      viewMerchant: has('orders.viewAll'),
+      viewMerchant: has('orders.viewAll') || has('orders.viewAgency'),
     };
   }
 
@@ -595,15 +612,23 @@ export class OrdersResolver {
     description:
       'Marketer / merchant accounts for the queue’s Marketer filter. Server-searched (debounced typeahead); cached 5m.',
   })
-  @Permissions('orders.viewAll')
+  // 127 — staff (`viewAll`) see every merchant; an active agency only its own.
+  // The key is resolved INSIDE, so this one query feeds every merchant picker.
+  @Permissions('orders.view')
   async orderMarketers(
     @Args() args: OrderFilterOptionArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderMarketerOptionModel[]> {
+    const sc = await this.scope.resolve(me.id, {
+      all: 'orders.viewAll',
+      agency: 'orders.viewAgency',
+    });
+    if (sc.kind === 'self') throw AppException.forbidden();
     return this.orders.marketerOptions(
       args.search ?? null,
       args.limit ?? null,
       await this.authz.hasAll(me.id, ['users.viewPii']),
+      sc.kind === 'agency' ? { id: sc.agencyId, token: cacheToken(sc) } : null,
     );
   }
 

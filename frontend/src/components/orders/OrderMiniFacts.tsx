@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Pill } from "@/components/table/cells";
 import { useI18n } from "@/lib/i18n";
+import { symbolLabel } from "@/lib/currency";
 import { cn } from "@/lib/cn";
 import { TotalEditActions } from "./TotalEditors";
 import { formatMoney, type OrderDetail } from "@/lib/api/orders";
@@ -109,7 +110,7 @@ export function MiniTotals({
 }) {
   const { t } = useI18n();
   const m = order.money;
-  const cur = order.currencySymbol;
+  const cur = symbolLabel(order.currencySymbol);
   /** Bare grouped number — the currency chip is drawn separately per tile. */
   const num = (v: string): string => formatMoney(v, "");
 

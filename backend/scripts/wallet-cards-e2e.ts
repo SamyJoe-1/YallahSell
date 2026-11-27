@@ -39,6 +39,7 @@ async function main(): Promise<void> {
   // Never let an uncommitted number reach Redis.
   (wallet as unknown as { cache: unknown }).cache = {
     version: async () => 0,
+    mgetStrings: async (keys: string[]) => keys.map(() => null),
     getOrLoad: async (_k: string, _t: number, load: () => Promise<unknown>) => load(),
   };
   const viewer = { id: 1n, canViewAll: true };
@@ -54,17 +55,29 @@ async function main(): Promise<void> {
   const targets = [...new Set([first, ...merchants.map((m) => m.id)])];
   for (const u of targets) {
     const o = await overview(u);
-    const est = await sum(Prisma.sql`SELECT SUM(projected_payout_base) v FROM orders
-      WHERE merchant_id=${u} AND deleted_at IS NULL AND finance_managed=1 AND status IN ('confirmed','wfd','dip')`);
-    const unp = await sum(Prisma.sql`SELECT SUM(projected_payout_base) v FROM orders
-      WHERE merchant_id=${u} AND deleted_at IS NULL AND finance_managed=1 AND status='delivered' AND payment='unpaid'`);
-    const fees = await sum(Prisma.sql`SELECT -SUM(base_amount) v FROM order_ledger WHERE user_id=${u} AND account='fees'`);
-    const wd = await sum(Prisma.sql`SELECT -SUM(gross_base) v FROM wallet_txn WHERE user_id=${u} AND kind='payout' AND gross_base<0`);
+    // Current card definitions (wallet.service.ts): Total Orders = Σ COD of
+    // delivered PAID orders, Unpaid = the same for UNPAID ones (base = COD / rate).
+    // The old oracle summed projected_payout_base of open orders, which stopped
+    // being what the cards show — it was the stale side, not the wallet.
+    const est = await sum(Prisma.sql`SELECT SUM(grand_total / exchange_rate) v FROM orders
+      WHERE merchant_id=${u} AND deleted_at IS NULL AND finance_managed=1 AND status='delivered' AND payment='paid' AND exchange_rate>0`);
+    const unp = await sum(Prisma.sql`SELECT SUM(grand_total / exchange_rate) v FROM orders
+      WHERE merchant_id=${u} AND deleted_at IS NULL AND finance_managed=1 AND status='delivered' AND payment='unpaid' AND exchange_rate>0`);
+    // Total Fees = ledger fees (net of resets) + drop-shipping operation costs carried
+    // inside the commission (delivered + settled, no fee profile) + store fees.
+    const feeLedger = await sum(Prisma.sql`SELECT -SUM(base_amount) v FROM order_ledger WHERE user_id=${u} AND account='fees'`);
+    const feeOps = await sum(Prisma.sql`SELECT SUM(ROUND((IF(fee_payer_id IS NULL, delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) v
+      FROM orders WHERE merchant_id=${u} AND deleted_at IS NULL AND type='drop_shipping' AND fee_profile_id IS NULL
+        AND status='delivered' AND finance_settled_at IS NOT NULL AND exchange_rate>0`);
+    const feeStore = await sum(Prisma.sql`SELECT -SUM(gross_base) v FROM wallet_txn WHERE user_id=${u} AND kind='store_fee' AND status='approved'`);
+    const fees = feeLedger.add(feeOps).add(feeStore);
+    const wd = await sum(Prisma.sql`SELECT -SUM(gross_base) v FROM wallet_txn WHERE user_id=${u} AND kind='payout' AND status='approved' AND gross_base<0`);
+    const near = (x: Prisma.Decimal, y: Prisma.Decimal): boolean => x.sub(y).abs().lte(0.01);
     const okAll =
-      D(o.estimatedBase).equals(est) &&
-      D(o.unpaidBase).equals(unp) &&
-      D(o.feesBase).equals(fees) &&
-      D(o.totalWithdrawnBase).equals(wd);
+      near(D(o.estimatedBase), est) &&
+      near(D(o.unpaidBase), unp) &&
+      near(D(o.feesBase), fees) &&
+      near(D(o.totalWithdrawnBase), wd);
     check(
       `merchant ${u}: est ${o.estimatedBase} unpaid ${o.unpaidBase} fees ${o.feesBase} withdrawn ${o.totalWithdrawnBase}`,
       okAll,
@@ -90,7 +103,7 @@ async function main(): Promise<void> {
   ] as const;
   const reason = await db.reason.findFirst({ select: { id: true } });
   const realTx = db.$transaction.bind(db);
-  const patched = ['order', 'walletTxn', 'walletRollup', 'orderLedger', '$queryRaw'] as const;
+  const patched = ['order', 'walletTxn', 'walletRollup', 'orderLedger', '$queryRaw', '$executeRaw'] as const;
   const saved = patched.map((k) => [k, Object.getOwnPropertyDescriptor(db, k)] as const);
 
   try {
@@ -104,7 +117,7 @@ async function main(): Promise<void> {
             configurable: true,
           });
         }
-        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined };
+        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined, recordCritical: async () => undefined };
         (mutations as unknown as { invalidate: unknown }).invalidate = async () => undefined;
 
         for (const [label, o] of templates) {
@@ -141,15 +154,22 @@ async function main(): Promise<void> {
             await go(st as never);
           }
           const sOpen = await snap();
-          const proj = (await tx.order.findUniqueOrThrow({ where: { id: o.id } })).projectedPayoutBase ?? D(0);
-          check('open: Estimated holds the order', sOpen.est.sub(s0.est).equals(proj) && !proj.isZero(), `${sOpen.est.sub(s0.est)} vs ${proj}`);
-          check('open: Unpaid/Available/Fees untouched', sOpen.unp.equals(s0.unp) && sOpen.avail.equals(s0.avail) && sOpen.fees.equals(s0.fees));
+          // Current card rules (wallet.service.ts): Estimated = Total Orders = Σ COD of
+          // delivered PAID orders; Unpaid = Σ COD of delivered UNPAID orders. An open
+          // order is in NO card. COD base is read straight off the order row.
+          const near = (x: Prisma.Decimal, y: Prisma.Decimal): boolean => x.sub(y).abs().lte(0.01);
+          const ordRow = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
+          const cod = ordRow.exchangeRate.isZero() ? D(0) : ordRow.grandTotal.div(ordRow.exchangeRate);
+          check('open: order is in NO card (Estimated/Unpaid/Available/Fees untouched)',
+            sOpen.est.equals(s0.est) && sOpen.unp.equals(s0.unp) && sOpen.avail.equals(s0.avail) && sOpen.fees.equals(s0.fees));
+          check('sanity: the order has a COD to move', !cod.isZero(), `${cod}`);
 
           await go('delivered' as never);
           const sDel = await snap();
-          const projDel = (await tx.order.findUniqueOrThrow({ where: { id: o.id } })).projectedPayoutBase ?? D(0);
-          check('delivered: Estimated LOSES it', sDel.est.equals(s0.est), `${sDel.est} vs ${s0.est}`);
-          check('delivered: Unpaid GAINS it', sDel.unp.sub(s0.unp).equals(projDel) && !projDel.isZero(), `${sDel.unp.sub(s0.unp)} vs ${projDel}`);
+          const delRow = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
+          const codDel = delRow.exchangeRate.isZero() ? D(0) : delRow.grandTotal.div(delRow.exchangeRate);
+          check('delivered: Estimated (Total Orders) unchanged — not paid yet', sDel.est.equals(s0.est), `${sDel.est} vs ${s0.est}`);
+          check('delivered: Unpaid GAINS the COD', near(sDel.unp.sub(s0.unp), codDel) && !codDel.isZero(), `${sDel.unp.sub(s0.unp)} vs ${codDel}`);
           check('delivered: Available + Fees + Withdrawn untouched', sDel.avail.equals(s0.avail) && sDel.fees.equals(s0.fees) && sDel.wd.equals(s0.wd));
 
           const mp = await mutations.bulkMarkPaid([o.id], 1n);
@@ -163,8 +183,16 @@ async function main(): Promise<void> {
           );
           check('paid: Unpaid back to the start', sPaid.unp.equals(s0.unp), `${sPaid.unp} vs ${s0.unp}`);
           check('paid: Available gains profit - fees', sPaid.avail.sub(s0.avail).equals(net) && !net.isZero(), `${sPaid.avail.sub(s0.avail)} vs ${net}`);
-          check('paid: Fees card gains exactly the fees charged', sPaid.fees.sub(s0.fees).equals(feeRows.negated()), `${sPaid.fees.sub(s0.fees)} vs ${feeRows.negated()}`);
-          check('paid: Estimated unchanged', sPaid.est.equals(s0.est));
+          // Fees = ledger fees + (drop-shipping, no profile) operation costs carried in the commission.
+          const paidRow = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
+          const opsFees = paidRow.type === 'drop_shipping' && paidRow.feeProfileId === null && !paidRow.exchangeRate.isZero()
+            ? (paidRow.feePayerId === null ? paidRow.deliveryFee.add(paidRow.callcenterFee ?? D(0)) : D(0))
+                .add(paidRow.primaryCostTotal).add(paidRow.liftCostTotal).add(paidRow.freeGiftCost).add(paidRow.companyLiftNet ?? D(0))
+                .div(paidRow.exchangeRate)
+            : D(0);
+          const expFees = feeRows.negated().add(opsFees);
+          check('paid: Fees card gains the ledger fees + drop-shipping operation costs', near(sPaid.fees.sub(s0.fees), expFees), `${sPaid.fees.sub(s0.fees)} vs ${expFees}`);
+          check('paid: Estimated (Total Orders) gains the COD', near(sPaid.est.sub(s0.est), codDel), `${sPaid.est.sub(s0.est)} vs ${codDel}`);
           check('paid: Total Withdrawn untouched (nothing was cashed out)', sPaid.wd.equals(s0.wd));
 
           await mutations.bulkReset([o.id], 1n);

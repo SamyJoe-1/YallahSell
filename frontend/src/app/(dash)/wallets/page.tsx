@@ -5,6 +5,7 @@ import { DataTable } from "@/components/table/DataTable";
 import { Pill, DateCell, EyeIcon } from "@/components/table/cells";
 import { Icon } from "@/components/shell/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
@@ -15,6 +16,7 @@ import type {
 } from "@/components/table/types";
 import { PayInvoiceModal } from "@/components/invoices/PayInvoiceModal";
 import {
+  fetchAgencyMerchantInvoices,
   fetchMerchantInvoices,
   formatAmount,
   resetWallet,
@@ -47,6 +49,7 @@ import {
 export default function WalletsPage() {
   const { t } = useI18n();
   const router = useAppRouter();
+  const isAgency = useDashboardUser()?.roleKey === "agency"; // 127 — read-only scoped view
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = () => setRefreshKey((k) => k + 1);
   const [target, setTarget] = React.useState<{
@@ -169,7 +172,7 @@ export default function WalletsPage() {
         columns={columns}
         filters={filters}
         rowKey={(r) => r.userId}
-        load={fetchMerchantInvoices}
+        load={isAgency ? fetchAgencyMerchantInvoices : fetchMerchantInvoices}
         refreshKey={refreshKey}
         showDate={false}
         exportKind="invoices"
@@ -182,7 +185,7 @@ export default function WalletsPage() {
             label: "View",
             icon: <EyeIcon />,
             tone: "primary",
-            permission: "wallet.viewAll",
+            // Staff (viewAll) and an agency (viewAgency, read-only) both open it.
             onSelect: (r) => router.push(`/wallet?userId=${r.userId}`),
           },
           {
@@ -190,7 +193,7 @@ export default function WalletsPage() {
             label: "Review",
             icon: <Icon name="check" size={15} />,
             tone: "warning",
-            hidden: (r) => !r.openRequest,
+            hidden: (r) => isAgency || !r.openRequest,
             onSelect: (r) => setTarget({ mode: "decide", row: r }),
           },
           {
@@ -198,7 +201,7 @@ export default function WalletsPage() {
             label: "Paid",
             icon: <Icon name="check" size={15} />,
             tone: "success",
-            hidden: (r) => Boolean(r.openRequest) || r.direction === "withdrawal",
+            hidden: (r) => isAgency || Boolean(r.openRequest) || r.direction === "withdrawal",
             onSelect: (r) => setTarget({ mode: "record", row: r }),
           },
           {
@@ -206,7 +209,7 @@ export default function WalletsPage() {
             label: "Pay out",
             icon: <Icon name="check" size={15} />,
             tone: "success",
-            hidden: (r) => Boolean(r.openRequest) || r.direction !== "withdrawal",
+            hidden: (r) => isAgency || Boolean(r.openRequest) || r.direction !== "withdrawal",
             onSelect: (r) => setTarget({ mode: "record", row: r }),
           },
           {

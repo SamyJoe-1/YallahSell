@@ -408,6 +408,7 @@ export class OrdersMapper {
         payout: d.projected.payout.toFixed(2),
         giftOverflow: d.projected.giftOverflow.toFixed(2),
         feesTotal: o.feesTotal ? o.feesTotal.toFixed(2) : null,
+        feePayerId: o.feePayerId != null ? String(o.feePayerId) : null,
         isSettled: d.settled,
 
         finalTotal,
@@ -428,13 +429,22 @@ export class OrdersMapper {
         primaryProfit: d.projected.marketerPrimaryNet.toFixed(2),
         // Drop-shipping: what lands in the wallet = primary + lift profit minus
         // the per-unit up/cross-sell fee, the same figure the wallet shows.
-        totalProfit: d.projected.payout.minus(liftFee).toFixed(2),
+        // 130: with a payer the per-unit up/cross-sell fee is the payer's, not his.
+        totalProfit: d.projected.payout
+          .minus(o.feePayerId != null ? new Prisma.Decimal(0) : liftFee)
+          .toFixed(2),
         platformShare: d.projected.companyLiftNet.toFixed(2),
         // Non-drop Merchant block: payout minus fees.
         // Settled orders → use feesTotal (epoch-correct, stored at billing).
         // Projected orders → sum accrued fees from epoch-filtered o.fees.
         // Cancelled orders → no revenue, net = −(accrued fees).
         merchantNet: (() => {
+          // 130: nothing is charged to the merchant when an agency pays the fees.
+          if (o.feePayerId != null) {
+            return o.status === 'cancelled' || o.status === 'returned'
+              ? '0.00'
+              : d.projected.payout.toFixed(2);
+          }
           const accrued = (o.fees ?? [])
             .filter((f: any) => f.epoch === o.epoch)
             .reduce(

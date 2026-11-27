@@ -119,6 +119,7 @@ export interface ImportScope {
   countryId: number;
   merchantId: bigint;
   feeProfileId: number | null;
+  feePayerId?: bigint | null;
   /** 098. Optional private drop-shipping profile. */
   dropProfileId?: number | null;
 }
@@ -864,6 +865,7 @@ export class OrderImportService {
             merchantId: ctx.merchantId,
             merchantKey: ctx.shape.merchantKey,
             feeProfileId: ctx.feeProfileId,
+            feePayerId: ctx.feePayerId ?? null,
             ...dropColumns(ctx.dropProfile),
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,

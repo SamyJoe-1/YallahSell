@@ -60,6 +60,10 @@ async function main(): Promise<void> {
         type,
         financeManaged: true,
         deletedAt: null,
+        // Never borrow an order that has really been paid: its real payout
+        // wallet_txn would be counted next to the test's own ("one approved
+        // payout txn") and the held/rejected checks would act on the wrong row.
+        financeSettledAt: null,
         items: { some: { kind: 'primary' } },
         ...(type === 'logistic' ? { feeProfileId: { not: null } } : {}),
       },

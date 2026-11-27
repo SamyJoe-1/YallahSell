@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import { useParams } from "next/navigation";
@@ -18,7 +19,7 @@ export default function ProductSkusRoute() {
   // Admin-only surface: the nav hides the tab (`products.skus`), and a merchant
   // reaching this URL directly gets the same 404 as any page he holds no grant
   // for — never the editor.
-  if (user?.roleKey === "merchant" || !user?.permissions.includes("products.skus")) {
+  if (hasMerchantActions(user?.roleKey) || !user?.permissions.includes("products.skus")) {
     return <ErrorState code={404} />;
   }
   return <SkusPage productId={id} />;

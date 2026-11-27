@@ -29,6 +29,7 @@ import {
   type ProfileOperation,
 } from "@/lib/api/finance";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { fetchAgencyOptions, type AgencyOption } from "@/lib/api/agency";
 
 /**
  * Create and edit a fee profile — ONE component, TWO routes, and a PAGE
@@ -73,6 +74,8 @@ interface FeeValues extends Record<string, unknown> {
   idSuffix: string;
   inventory: boolean;
   isPublic: boolean;
+  /** 128 — owner agency ("" = none). Create only; forces the profile private. */
+  agencyId: string;
   /** 098 — phase switches, honoured only on a PRIVATE dropshipping profile. */
   callCenterOn: boolean;
   logisticOn: boolean;
@@ -90,6 +93,7 @@ const EMPTY_FEE: FeeValues = {
   idSuffix: "",
   inventory: true,
   isPublic: true,
+  agencyId: "",
   callCenterOn: true,
   logisticOn: true,
   amounts: {},
@@ -160,6 +164,7 @@ function buildFeeSchema(
     },
     inventory: { label: t("cell.inventory"), rules: [] },
     isPublic: { label: t("cell.publicProfile"), rules: [] },
+    agencyId: { label: "Agency", rules: [] },
     callCenterOn: { label: t("op.callCenter"), rules: [] },
     logisticOn: { label: t("op.logistic"), rules: [] },
     amounts: { label: "Fees", rules: [] },
@@ -204,6 +209,12 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
   const [options, setOptions] = React.useState<FeeOption[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [agencyOptions, setAgencyOptions] = React.useState<AgencyOption[]>([]);
+  React.useEffect(() => {
+    fetchAgencyOptions()
+      .then(setAgencyOptions)
+      .catch(() => setAgencyOptions([]));
+  }, []);
 
   const schema = React.useMemo(() => buildFeeSchema(options, t), [options, t]);
 
@@ -243,7 +254,8 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
         idPrefix: v.idPrefix.trim() === "" ? null : v.idPrefix.trim(),
         idSuffix: v.idSuffix.trim() === "" ? null : v.idSuffix.trim(),
         inventory: v.operation === "call_center" ? false : v.inventory,
-        public: v.isPublic,
+        public: v.agencyId ? false : v.isPublic,
+        ...(!profileId && v.agencyId ? { agencyId: v.agencyId } : {}),
         // Server forces both on unless this is a PRIVATE dropshipping profile.
         callCenterOn: v.callCenterOn,
         logisticOn: v.logisticOn,
@@ -280,6 +292,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             idSuffix: row.idSuffix ?? "",
             inventory: row.inventory,
             isPublic: row.public,
+            agencyId: row.agencyId ?? "",
             callCenterOn: row.callCenterOn,
             logisticOn: row.logisticOn,
             amounts,
@@ -446,11 +459,27 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
               disabled={callCenterOnly}
               hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.inventoryHint")}
             />
+            {/* 128 — an agency profile is never public. */}
             <SwitchField
               label={t("cell.publicProfile")}
-              value={form.values.isPublic}
+              value={form.values.agencyId ? false : form.values.isPublic}
               onChange={(v) => form.setValue("isPublic", v)}
-              hint={t("form.visibilityHint")}
+              disabled={!!form.values.agencyId}
+              hint={form.values.agencyId ? "An agency profile is always private." : t("form.visibilityHint")}
+            />
+          </div>
+
+          {/* 128 — optional owner agency (staff). For that agency's merchants this
+              profile REPLACES the public one of the same country + operation. */}
+          <div className="sm:col-span-2">
+            <SelectField
+              {...form.field("agencyId")}
+              label="Agency (optional)"
+              value={form.values.agencyId}
+              onChange={(v) => form.setValue("agencyId", v)}
+              options={[{ value: "", label: "— None (a normal profile) —" }, ...agencyOptions.map((a) => ({ value: a.id, label: a.label }))]}
+              disabled={!!profileId}
+              hint="Replaces the public profile for this agency's merchants. Cannot be changed later."
             />
           </div>
 

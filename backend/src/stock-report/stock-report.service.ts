@@ -208,13 +208,15 @@ export class StockReportService {
     // merchant's ledger: an order-driven row is his iff HIS order made it
     // (`order_merchant_id`); a manual correction (no order) stays gated by
     // direct SKU ownership, exactly as before this fix.
-    const merchantGuard =
-      scope.merchantId != null
-        ? Prisma.sql`AND (
-             (u.src = 0 AND u.order_merchant_id = ${scope.merchantId})
-             OR (u.src = 1 AND (s.merchant_id = ${scope.merchantId} OR s.owner_seller_id = ${scope.merchantId}))
-           )`
-        : Prisma.empty;
+    const guardFor = (ids: bigint[]): Prisma.Sql => {
+      if (ids.length === 0) return Prisma.sql`AND 1 = 0`;
+      const l = Prisma.join(ids);
+      return Prisma.sql`AND (
+             (u.src = 0 AND u.order_merchant_id IN (${l}))
+             OR (u.src = 1 AND (s.merchant_id IN (${l}) OR s.owner_seller_id IN (${l})))
+           )`;
+    };
+    const merchantGuard = Prisma.sql`${scope.merchantId != null ? guardFor([scope.merchantId]) : Prisma.empty} ${scope.agencyScope ? guardFor(scope.agencyScope.ids) : Prisma.empty}`;
 
     // One derived table: the balance walk over the full move history, then the
     // window + order-id filter. `total`, tiles and the page all read from it.
@@ -456,14 +458,15 @@ export class StockReportService {
   async searchSkus(
     q: string,
     merchantId?: string,
+    agencyIds?: bigint[],
   ): Promise<
     { id: string; code: string; productTitle: string; variety?: string }[]
   > {
     const term = `%${q.trim().replace(/[%_]/g, (m) => `\\${m}`)}%`;
-    const scopeSql =
-      merchantId != null
-        ? Prisma.sql`AND (s.merchant_id = ${BigInt(merchantId)} OR s.owner_seller_id = ${BigInt(merchantId)})`
-        : Prisma.empty;
+    const ownIds = agencyIds ?? (merchantId != null ? [BigInt(merchantId)] : null);
+    const scopeSql = ownIds
+      ? Prisma.sql`AND (s.merchant_id IN (${Prisma.join(ownIds)}) OR s.owner_seller_id IN (${Prisma.join(ownIds)}))`
+      : Prisma.empty;
     const rows = await this.db.$queryRaw<
       {
         id: bigint;
@@ -520,20 +523,21 @@ export class StockReportService {
   async searchProducts(
     q: string,
     merchantId?: string,
+    agencyIds?: bigint[],
   ): Promise<{ id: string; title: string }[]> {
     const term = `%${q.trim().replace(/[%_]/g, (m) => `\\${m}`)}%`;
-    const scopeSql =
-      merchantId != null
-        ? Prisma.sql`AND EXISTS (
+    const ownIds = agencyIds ?? (merchantId != null ? [BigInt(merchantId)] : null);
+    const scopeSql = ownIds
+      ? Prisma.sql`AND EXISTS (
              SELECT 1 FROM product_skus s
               WHERE s.product_id = p.id
                 AND s.deleted_at IS NULL
                 AND (
-                  s.merchant_id = ${BigInt(merchantId)}
-                  OR s.owner_seller_id = ${BigInt(merchantId)}
+                  s.merchant_id IN (${Prisma.join(ownIds)})
+                  OR s.owner_seller_id IN (${Prisma.join(ownIds)})
                   OR (s.owner_key = 0 AND s.sale_type = 'dropshipping')
                 ))`
-        : Prisma.empty;
+      : Prisma.empty;
     const rows = await this.db.$queryRaw<
       { id: number | bigint; title: string }[]
     >(Prisma.sql`
@@ -571,6 +575,7 @@ export class StockReportService {
           t: scope.to.getTime(),
           cc: scope.countryIds ?? null,
           m: scope.merchantId?.toString() ?? null,
+          ag: scope.agencyScope?.token ?? null,
           p: scope.productId?.toString() ?? null,
           sk: scope.skuIds?.map((s) => s.toString()) ?? null,
           oid: scope.orderIds ?? null,

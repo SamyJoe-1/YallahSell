@@ -132,10 +132,13 @@ export class InvoicesService {
   async merchantInvoices(
     args: InvoiceListArgs,
     viewerId: bigint,
+    /** 127 — restrict to an agency's merchant set (read-only Wallets page). */
+    agency?: { ids: bigint[]; token: string } | null,
   ): Promise<MerchantInvoicePageModel> {
     const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
     const search = args.search?.trim() ?? '';
     const sig = [
+      agency ? agency.token : 'all',
       canViewPii ? 'pii' : 'nopii',
       args.page,
       args.perPage,
@@ -155,12 +158,16 @@ export class InvoicesService {
         // full table read, and the vast majority of rows sit at exactly zero.
         const where: Prisma.WalletRollupWhereInput = {
           withdrawnBase: { not: 0 },
+          ...(agency ? { userId: { in: agency.ids } } : {}),
         };
 
         // Search is on the merchant label. Ids are the only thing we can match
         // without joining the auth surface — a numeric term hits `user_id`.
         if (search && /^\d+$/.test(search)) {
-          where.userId = BigInt(search);
+          const want = BigInt(search);
+          // Under an agency scope the id must ALSO be in the set (intersect).
+          where.userId =
+            agency && !agency.ids.some((i) => i === want) ? { in: [] } : want;
         }
 
         const total = await this.db.walletRollup.count({ where });
@@ -370,18 +377,26 @@ export class InvoicesService {
 
   async bankAccounts(
     args: BankAccountListArgs,
-    viewer: { id: bigint; canManageAll: boolean },
+    viewer: { id: bigint; canManageAll: boolean; agencyIds?: bigint[] | null },
   ): Promise<BankAccountPageModel> {
     const where: Prisma.MerchantBankAccountWhereInput = { deletedAt: null };
-    if (!viewer.canManageAll) {
+    const inSet = (id: bigint): boolean => viewer.agencyIds?.some((i) => i === id) ?? false;
+    if (viewer.canManageAll) {
+      if (args.userId && /^\d+$/.test(args.userId)) where.userId = BigInt(args.userId);
+    } else if (viewer.agencyIds) {
+      // 127 — an agency lists its members' accounts (+ its own).
+      const want = args.userId && /^\d+$/.test(args.userId) ? BigInt(args.userId) : null;
+      where.userId = want !== null ? (inSet(want) ? want : { in: [] }) : { in: viewer.agencyIds };
+    } else {
       where.userId = viewer.id;
-    } else if (args.userId && /^\d+$/.test(args.userId)) {
-      where.userId = BigInt(args.userId);
     }
     const search = args.search?.trim();
     if (search) {
-      if (/^\d+$/.test(search)) where.userId = BigInt(search);
-      else where.bankName = { contains: search };
+      if (/^\d+$/.test(search)) {
+        const want = BigInt(search);
+        if (viewer.canManageAll) where.userId = want;
+        else if (viewer.agencyIds) where.userId = inSet(want) ? want : { in: [] };
+      } else where.bankName = { contains: search };
     }
 
     const total = await this.db.merchantBankAccount.count({ where });
@@ -397,6 +412,7 @@ export class InvoicesService {
     const canViewPii =
       viewer.canManageAll &&
       (await this.authz.hasAll(viewer.id, ['users.viewPii']));
+    const showOwner = viewer.canManageAll || !!viewer.agencyIds;
     const labels = await this.labelsFor(
       rows.map((r) => r.userId),
       canViewPii,
@@ -406,9 +422,7 @@ export class InvoicesService {
       rows: rows.map((r) =>
         this.toBankRow(
           r,
-          viewer.canManageAll
-            ? (labels.get(r.userId.toString()) ?? null)
-            : null,
+          showOwner ? (labels.get(r.userId.toString()) ?? null) : null,
         ),
       ),
       pageInfo: info,

@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import { useParams } from "next/navigation";
@@ -19,7 +20,7 @@ export default function ProductStatusRoute() {
   // and a merchant reaching this URL directly gets the same 404 as any other
   // page they hold no grant for. They see their product's standing on the
   // products list and product header instead.
-  if (user?.roleKey === "merchant") {
+  if (hasMerchantActions(user?.roleKey)) {
     return <ErrorState code={404} />;
   }
   return <StatusPage productId={id} />;

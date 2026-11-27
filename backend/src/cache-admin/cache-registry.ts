@@ -194,6 +194,23 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
 
+  {
+    id: 'agency',
+    label: 'Agencies · members, branding, contact',
+    description:
+      'Agency member lists, the public branded-page lookup and the sidebar contact phone. A membership change already bumps the namespace. Flush after editing users.agency_id or agencies directly in SQL, otherwise an agency keeps seeing the old merchant set until the 24h TTL.',
+    strategy: { kind: 'version', ns: 'agency', orphanPrefixes: ['agency:members', 'agency:brand', 'agency:contact'] },
+    impact: 'medium',
+  },
+  {
+    id: 'subs',
+    label: 'Agency subscriptions',
+    description:
+      'The staff list and each agency subscription card. Every write bumps the namespace; days-left, expired and can-pay are computed per request and never cached.',
+    strategy: { kind: 'version', ns: 'subs', orphanPrefixes: ['subs'] },
+    impact: 'low',
+  },
+
   // ── Entity-scoped catalog groups (item flush + cascade) ───────────────────
   {
     id: 'catalog.products',
@@ -319,9 +336,9 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
       // that takes a literal. NOT versioned: one key does not need a namespace
       // version to orphan, and a version would make the fee engine's hot lookup
       // pay a `ver:` GET before every read of a value that changes monthly.
-      patterns: async () => ['finance:pfees:all:v2'],
+      patterns: async () => ['finance:pfees:all:v5'],
     },
-    inspect: async () => ['finance:pfees:all:v2'],
+    inspect: async () => ['finance:pfees:all:v5'],
     impact: 'low',
   },
 

@@ -14,8 +14,11 @@ import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { fetchOrderMarketers } from "@/lib/api/orders";
+import { fetchAgencyOptions, type AgencyOption } from "@/lib/api/agency";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
   deleteMarginProfile,
+  loadAgencyMarginProfiles,
   loadMarginProfiles,
   saveMarginProfile,
   type MarginProfileRow,
@@ -170,6 +173,7 @@ function primaryMarginLabel(json?: string | null): string {
 }
 
 export default function MarginProfilesPage() {
+  const isAgency = useDashboardUser()?.roleKey === "agency"; // 128 — read-only own rows
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
   const [editing, setEditing] = React.useState<MarginProfileRow | "new" | null>(null);
   const [removing, setRemoving] = React.useState<MarginProfileRow | null>(null);
@@ -203,7 +207,9 @@ export default function MarginProfilesPage() {
         label: "Type",
         // 116: PUBLIC = the drop-shipping policy; PRIVATE = one Services merchant's own.
         render: (r) =>
-          r.merchantId ? (
+          r.agencyId ? (
+            <Pill tone="warning">Agency · {r.agencyLabel ?? `#${r.agencyId}`}</Pill>
+          ) : r.merchantId ? (
             <Pill tone="info">Private · {r.merchantLabel ?? `#${r.merchantId}`}</Pill>
           ) : (
             <Pill tone="success">Public · Drop-shipping</Pill>
@@ -284,7 +290,7 @@ export default function MarginProfilesPage() {
         columns={columns}
         filters={filters}
         rowKey={(r) => r.id}
-        load={loadMarginProfiles}
+        load={isAgency ? loadAgencyMarginProfiles : loadMarginProfiles}
         showDate={false}
         refreshKey={refreshKey}
         headerActions={[
@@ -343,9 +349,10 @@ export default function MarginProfilesPage() {
 
 interface Values extends Record<string, unknown> {
   countryId: string;
-  /** 116: "public" (drop-shipping) | "private" (one Services merchant). */
+  /** 116: "public" (drop-shipping) | "private" (one Services merchant) | "agency" (128). */
   profileType: string;
   merchantId: string;
+  agencyId: string;
   merchantProfit: string;
   systemFee: string;
   autoUplift: string;
@@ -355,6 +362,7 @@ const SCHEMA: FormSchema<Values> = {
   countryId: { label: "Country", rules: [required()] },
   profileType: { label: "Profile type", rules: [required()] },
   merchantId: { label: "Merchant", rules: [] },
+  agencyId: { label: "Agency", rules: [] },
   // `decimal` is whenPresent — an empty amount PASSES, which is right: a
   // half-filled profile is a legitimate draft, refused only where the order
   // path needs it.
@@ -367,6 +375,7 @@ const EMPTY: Values = {
   countryId: "",
   profileType: "public",
   merchantId: "",
+  agencyId: "",
   // NOT "0.00" — blank means NOT SET, and a zero floor silently sells an
   // up-sell at cost.
   merchantProfit: "",
@@ -378,8 +387,9 @@ function seed(row: MarginProfileRow | null): Values {
   if (!row) return EMPTY;
   return {
     countryId: String(row.countryId),
-    profileType: row.merchantId ? "private" : "public",
+    profileType: row.agencyId ? "agency" : row.merchantId ? "private" : "public",
     merchantId: row.merchantId ?? "",
+    agencyId: row.agencyId ?? "",
     merchantProfit: row.merchantProfit ?? "",
     systemFee: row.systemFee ?? "",
     autoUplift: row.autoUplift ?? "",
@@ -400,6 +410,11 @@ function MarginProfileDialog({
   onSaved: () => void;
 }) {
   const isEdit = row !== null;
+  const [agencyOptions, setAgencyOptions] = React.useState<AgencyOption[]>([]);
+  React.useEffect(() => {
+    if (!open) return;
+    fetchAgencyOptions().then(setAgencyOptions).catch(() => setAgencyOptions([]));
+  }, [open]);
 
   // PRIMARY policy (043) lives OUTSIDE the schema — its bands are a dynamic list
   // `useEntityForm` does not model. Kept in a ref so the form's `onSubmit`
@@ -422,6 +437,7 @@ function MarginProfileDialog({
         ...(row ? { id: row.id } : {}),
         countryId: Number(v.countryId),
         ...(v.profileType === "private" && v.merchantId ? { merchantId: v.merchantId } : {}),
+        ...(v.profileType === "agency" && v.agencyId ? { agencyId: v.agencyId } : {}),
         merchantProfit: v.merchantProfit.trim(),
         systemFee: v.systemFee.trim(),
         autoUplift: v.autoUplift.trim(),
@@ -462,6 +478,10 @@ function MarginProfileDialog({
       notify.error("Pick the merchant this private profile belongs to.");
       return;
     }
+    if (form.values.profileType === "agency" && !form.values.agencyId) {
+      notify.error("Pick the agency this profile belongs to.");
+      return;
+    }
     if (await form.submit()) onSaved();
   };
 
@@ -498,11 +518,13 @@ function MarginProfileDialog({
           value={form.values.profileType}
           onChange={(v) => {
             form.setValue("profileType", v);
-            if (v === "public") form.setValue("merchantId", "");
+            if (v !== "private") form.setValue("merchantId", "");
+            if (v !== "agency") form.setValue("agencyId", "");
           }}
           options={[
             { value: "public", label: "Public — Drop-shipping" },
             { value: "private", label: "Private — one Services merchant" },
+            { value: "agency", label: "Agency — all of one agency's merchants" },
           ]}
           disabled={isEdit}
         />
@@ -519,6 +541,16 @@ function MarginProfileDialog({
             onSearch={searchMerchants}
             selectedLabel={merchantLabel}
             placeholder="Search a merchant"
+            disabled={isEdit}
+          />
+        ) : null}
+        {form.values.profileType === "agency" ? (
+          <SelectField
+            {...form.field("agencyId")}
+            label="Agency"
+            value={form.values.agencyId}
+            onChange={(v) => form.setValue("agencyId", v)}
+            options={[{ value: "", label: "Choose an agency" }, ...agencyOptions.map((a) => ({ value: a.id, label: a.label }))]}
             disabled={isEdit}
           />
         ) : null}

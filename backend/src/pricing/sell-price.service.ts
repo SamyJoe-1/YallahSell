@@ -196,7 +196,11 @@ export class SellPriceService {
    */
   async upSellMap(
     merchantKey: bigint,
-    skus: readonly { id: bigint; traderPrice: PrismaNS.Decimal; countryId: number }[],
+    // `traderPrice` is NULL on a seller-owned wholesale SKU (no cost basis). Such a
+    // SKU has no auto-uplift to derive, but a STORED up-sell price is still a price:
+    // dropping it here hid the Up-sell button on a Services order whose merchant had
+    // priced the up-sell (order #35568: stored 20.00, button missing).
+    skus: readonly { id: bigint; traderPrice: PrismaNS.Decimal | null; countryId: number }[],
   ): Promise<Map<bigint, string>> {
     const out = new Map<bigint, string>();
     if (skus.length === 0) return out;
@@ -227,6 +231,8 @@ export class SellPriceService {
         out.set(sku.id, stored);
         continue;
       }
+      // No stored price and no cost basis → nothing to derive from: not offered.
+      if (sku.traderPrice === null) continue;
       if (merchantKey !== 0n) {
         // Up-sell on Services = cost + the merchant's Auto uplift (NOT the primary policy).
         const { autoFill } = SellRulesService.derive(rules[sku.countryId], sku.traderPrice);

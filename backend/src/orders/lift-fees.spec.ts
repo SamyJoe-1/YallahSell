@@ -22,16 +22,16 @@ describe('lift-fees — the per-unit up/cross-sell fee of a drop-shipping order'
     const lines = projectLiftFeeLines(rates, { upsell: 3, crosssell: 0 });
     expect(lines).toHaveLength(1);
     expect(lines[0].amount).toBe('24.00');
-    expect(lines[0].label).toBe('Up-sell (8.00 × 3 pcs)');
+    expect(lines[0].label).toBe('Up-sell');
     expect(sumLiftFeeLines(lines).toFixed(2)).toBe('24.00');
   });
 
-  it('labels an accrued row with its per-item rate', () => {
+  it('labels an accrued row with the short fee name', () => {
     const lines = accruedLiftFeeLines([{ feeKey: 'order.upsell', amount: D('8.00') }], {
       upsell: 1,
       crosssell: 0,
     });
-    expect(lines[0].label).toBe('Up-sell (8.00 × 1 pcs)');
+    expect(lines[0].label).toBe('Up-sell');
   });
 
   it('picks the integration-pinned profile first, else the country’s public one, lowest id', () => {

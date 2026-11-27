@@ -55,6 +55,8 @@ export default function InsightsPage() {
   // call-center leaderboard and swaps card 1 for his own product count.
   const user = useDashboardUser();
   const isMerchant = user?.roleKey === "merchant";
+  // An agency sees no call-center agents (no Agent Performance for it).
+  const me_isStaffKind = user?.roleKey !== "agency";
 
   // The country filter travels as ISO codes (shared with the sibling pages);
   // the API wants ids. Wait for the map before firing so a filtered load never
@@ -465,7 +467,7 @@ export default function InsightsPage() {
 
         <div className="mt-3 grid grid-cols-1 gap-3">
           {/* Staff only — a merchant has no agents to rank. */}
-          {!isMerchant && (
+          {!isMerchant && me_isStaffKind && (
           <ChartCard
             title="Call-center leaderboard"
           >

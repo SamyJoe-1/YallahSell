@@ -1,5 +1,6 @@
 "use client";
 
+import { symbolLabel } from "@/lib/currency";
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { Modal } from "@/components/ui/Modal";
@@ -338,7 +339,7 @@ export function CrossSellDialog({
                         </span>
                         <span className="flex h-8 w-32 shrink-0 items-stretch overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)]">
                           <span className="flex select-none items-center border-e border-[var(--border)] bg-[var(--surface-muted)] px-1.5 text-[10px] text-[var(--text-muted)]">
-                            {s.currencySymbol}
+                            {symbolLabel(s.currencySymbol)}
                           </span>
                           <input
                             inputMode="decimal"

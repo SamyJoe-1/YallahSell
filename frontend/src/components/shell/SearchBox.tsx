@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
@@ -71,7 +72,7 @@ export function SearchBox({
   const { t, locale } = useI18n();
   const router = useAppRouter();
   const me = useDashboardUser();
-  const isMerchant = me?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(me?.roleKey);
   const [q, setQ] = React.useState("");
   const [hits, setHits] = React.useState<Hit[] | null>(null);
   const [open, setOpen] = React.useState(false);

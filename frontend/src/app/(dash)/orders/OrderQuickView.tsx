@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import { Modal } from "@/components/ui/Modal";
@@ -67,7 +68,7 @@ export function OrderQuickView({ open, orderId, onClose, onChanged }: Props) {
   // merchant's world ends at this pop-up — hide the button for them, keep it
   // for every other role (admin included).
   const me = useDashboardUser();
-  const isMerchant = me?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(me?.roleKey);
   // Correcting the AWB: staff with the grant, and only while the order is in
   // DIP — once delivered/returned the parcel is history (server enforces both).
   const canEditAwb = !isMerchant && (me?.permissions.includes("orders.awbEdit") ?? false);

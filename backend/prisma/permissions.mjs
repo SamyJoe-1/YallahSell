@@ -486,6 +486,66 @@ export const PERMISSIONS = [
   ['blog.categories.manage', 'blog'],
   ['blog.ads.manage', 'blog'],
   ['blog.analytics.view', 'blog'],
+  // ── Agencies (127; spec docs/agency/) ──────────────────────────────────────
+  // An agency is a merchant that also sees ITS merchants. The *Agency keys
+  // below are held by the `agency` role ONLY — never by staff (staff use the
+  // *.viewAll family) and never by a plain merchant. A separate key family
+  // (instead of granting *.viewAll and filtering afterwards) makes "forgot to
+  // scope" fail closed: the agency simply lacks viewAll.
+  ['orders.viewAgency', 'agency'],
+  ['reports.viewAgency', 'agency'],
+  ['products.viewAgency', 'agency'],
+  ['wallet.viewAgency', 'agency'],
+  ['wallet.bankAccounts.manageAgency', 'agency'],
+  ['profile-fees.viewAgency', 'agency'],
+  ['margin-profiles.viewAgency', 'agency'],
+  ['integrations.viewAgency', 'agency'],
+  ['landing-pages.viewAgency', 'agency'],
+  ['agency.merchants.view', 'agency'],
+  ['agency.merchants.create', 'agency'],
+  ['agency.merchants.edit', 'agency'],
+  ['agency.merchants.setStatus', 'agency'],
+  ['subscriptions.viewOwn', 'agency'],
+  ['subscriptions.pay', 'agency'],
+  // Staff only: create/configure agencies; manage their subscriptions.
+  ['agencies.manage', 'agency'],
+  ['subscriptions.manage', 'agency'],
+];
+
+/** The agency-only keys (held by the `agency` role, never by staff roles). */
+export const AGENCY_ONLY_KEYS = [
+  'orders.viewAgency', 'reports.viewAgency', 'products.viewAgency',
+  'wallet.viewAgency', 'wallet.bankAccounts.manageAgency',
+  'profile-fees.viewAgency', 'margin-profiles.viewAgency',
+  'integrations.viewAgency', 'landing-pages.viewAgency',
+  'agency.merchants.view', 'agency.merchants.create',
+  'agency.merchants.edit', 'agency.merchants.setStatus',
+  'subscriptions.viewOwn', 'subscriptions.pay',
+];
+
+/**
+ * The `agency` role's explicit allow-list (no subtraction). Merchant action
+ * rights, widened to its merchant set by the *Agency keys. Deliberately holds
+ * NONE of: any *.viewAll, reports.view, users.*, orders.status.*,
+ * orders.create/import/reset/markPaid/refund/delete/items.edit, wallet.review/
+ * reset, wallet.invoices.settle, profile-fees.manage, margin-profiles.manage,
+ * products.manage|stock|skus|publish|delete, roles/permissions/settings/archive.
+ * Mirrored in src/authz/agency-scope-permissions.ts (spec asserts the subset).
+ */
+export const AGENCY_PERMS = [
+  'dashboard.view',
+  'orders.view', 'orders.export', 'orders.viewAgency', 'nav.merchantsOrders',
+  'orders.finance.viewMarketer',
+  'reports.viewOwn', 'reports.viewAgency',
+  'products.view', 'products.request', 'products.viewAgency',
+  'wallet.view', 'wallet.export', 'wallet.viewAgency',
+  'wallet.bankAccounts.manageAgency', 'profile.manage',
+  'profile-fees.viewAgency', 'margin-profiles.viewAgency',
+  'integrations.view', 'integrations.manage', 'integrations.viewAgency',
+  'landing-pages.view', 'landing-pages.manage', 'landing-pages.viewAgency',
+  'agency.merchants.view', 'agency.merchants.create',
+  'agency.merchants.edit', 'agency.merchants.setStatus',
+  'subscriptions.viewOwn', 'subscriptions.pay',
 ];
 
 export const SELLER_PERMS = [

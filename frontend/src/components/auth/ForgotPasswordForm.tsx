@@ -19,7 +19,7 @@ import { GraphQLError } from "@/lib/graphql";
 type Step = "email" | "otp" | "password" | "done";
 const RESEND_COOLDOWN_S = 30;
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ codeSuffix = "" }: { codeSuffix?: string }) {
   const router = useAppRouter();
   const [step, setStep] = React.useState<Step>("email");
   const [email, setEmail] = React.useState("");
@@ -113,7 +113,7 @@ export function ForgotPasswordForm() {
               out. Sign in with your new password.
             </CardDescription>
           </div>
-          <Button fullWidth onClick={() => router.push("/login")}>
+          <Button fullWidth onClick={() => router.push(`/login${codeSuffix}`)}>
             Go to sign in
           </Button>
         </CardBody>
@@ -259,7 +259,7 @@ export function ForgotPasswordForm() {
         <p className="text-center text-sm text-[var(--text-muted)]">
           Remembered it?{" "}
           <Link
-            href="/login"
+            href={`/login${codeSuffix}`}
             className="font-medium text-primary-600 hover:underline dark:text-primary-300"
           >
             Back to sign in

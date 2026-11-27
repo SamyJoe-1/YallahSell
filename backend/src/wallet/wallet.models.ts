@@ -47,11 +47,12 @@ export enum WalletTxnKindGql {
   refund = 'refund',
   commission = 'commission',
   store_fee = 'store_fee',
+  agency_fee = 'agency_fee',
 }
 registerEnumType(WalletTxnKindGql, {
   name: 'WalletTxnKind',
   description:
-    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee.',
+    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee; agency_fee = the fees an agency owes for one order of its merchants (Billing on agency).',
 });
 
 /**

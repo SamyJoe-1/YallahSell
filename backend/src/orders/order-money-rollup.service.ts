@@ -89,6 +89,8 @@ interface OrderRow {
   callcenter_fee: Dec;
   rto_fee: Dec;
   fees_total: Dec | null;
+  /** 130 — the agency that pays the fees (frozen); the merchant-facing figures carry none of them. */
+  fee_payer_id?: bigint | null;
   finance_managed: number | boolean;
   payment: string;
   deleted_at: Date | null;
@@ -160,7 +162,13 @@ export function isLocalMidnight(d: Date): boolean {
 export function snapOf(o: OrderRow): Snap | null {
   if (o.deleted_at) return null;
   const n = (v: Dec | null): Dec => v ?? ZERO;
-  const fees = n(o.fees_total);
+  // 130 — when an agency pays the fees, the merchant-facing margin carries none
+  // of them (orders.fees_total / delivery_fee keep the TRUE fees for platform reports).
+  const payerPays = o.fee_payer_id != null;
+  const fees = payerPays ? ZERO : n(o.fees_total);
+  const deliveryFee = payerPays ? ZERO : o.delivery_fee;
+  const callcenterFee = payerPays ? ZERO : o.callcenter_fee;
+  const rtoFee = payerPays ? ZERO : o.rto_fee;
   // 080: a delivered Payment-ON order earns nothing until "Set as paid", so it
   // contributes no margin to Total Earnings yet (its count still feeds the rate).
   const awaitingPayment =
@@ -181,11 +189,11 @@ export function snapOf(o: OrderRow): Snap | null {
           .minus(o.primary_cost_total)
           .minus(o.lift_cost_total)
           .minus(o.free_gift_cost)
-          .minus(o.delivery_fee)
-          .minus(o.callcenter_fee)
-          .minus(o.rto_fee)
+          .minus(deliveryFee)
+          .minus(callcenterFee)
+          .minus(rtoFee)
           .minus(fees),
-    retFees: o.rto_fee.plus(fees),
+    retFees: rtoFee.plus(fees),
   };
 }
 
@@ -410,7 +418,7 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
           SELECT id, created_at, merchant_id, agent_id, country_id, type, status,
                  currency_code, exchange_rate, grand_total, primary_cost_total,
                  lift_cost_total, free_gift_cost, delivery_fee, callcenter_fee,
-                 rto_fee, fees_total, finance_managed, payment, deleted_at
+                 rto_fee, fees_total, fee_payer_id, finance_managed, payment, deleted_at
             FROM orders
            WHERE id IN (${Prisma.join(sorted)})
            ORDER BY id

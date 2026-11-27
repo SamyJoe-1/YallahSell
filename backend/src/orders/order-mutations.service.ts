@@ -20,7 +20,7 @@
  */
 
 import { OrderMoneyRollupService } from './order-money-rollup.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
@@ -94,6 +94,7 @@ const CONTEXT_SELECT = {
   deductCost: true,
 
   feeFree: true,
+  feePayerId: true,
   payment: true,
   feeProfileId: true,
   /// 098. Private drop-shipping profile + its frozen phase switches.
@@ -135,6 +136,8 @@ export interface ContactInput {
 
 @Injectable()
 export class OrderMutationsService {
+  private readonly perOrderLogger = new Logger('OrderBulk');
+
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly apply: OrderApplyService,
@@ -1063,6 +1066,15 @@ export class OrderMutationsService {
             ? { orderId: key, kind: 'skipped', message: skip }
             : { orderId: key, kind: 'moved', message: null };
         } catch (e) {
+          // The client only ever sees the generic line below, so the REAL cause
+          // must reach the application log or it is lost for good.
+          if (!(e instanceof AppException)) {
+            this.perOrderLogger.error(
+              `bulk action failed for order #${key}: ${
+                e instanceof Error ? (e.stack ?? e.message) : String(e)
+              }`,
+            );
+          }
           outcomes[i] = {
             orderId: key,
             kind: 'failed',

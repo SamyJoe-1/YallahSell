@@ -20,6 +20,9 @@ export interface MarginProfileRow {
   /** 116: absent = PUBLIC (drop-shipping). Set = PRIVATE to this Services merchant. */
   merchantId?: string | null;
   merchantLabel?: string | null;
+  /** 128: set = an AGENCY's policy. */
+  agencyId?: string | null;
+  agencyLabel?: string | null;
   countryName: string;
   countryCode: string;
   flagSvg?: string | null;
@@ -47,7 +50,7 @@ export interface MarginProfileRow {
 }
 
 const FIELDS = `
-  id countryId merchantId merchantLabel countryName countryCode flagSvg currencyCode currencySymbol
+  id countryId merchantId merchantLabel agencyId agencyLabel countryName countryCode flagSvg currencyCode currencySymbol
   merchantProfit systemFee autoUplift floor primaryMargin operationFee updatedAt
 `;
 
@@ -89,11 +92,42 @@ export async function loadMarginProfiles(
   };
 }
 
+/** 128 — an agency's own rows, read-only. */
+export async function loadAgencyMarginProfiles(
+  q: URLSearchParams,
+): Promise<TablePage<MarginProfileRow>> {
+  const res = await gql<{ agencyMarginProfiles: MarginProfileRow[] }>(
+    `query AgencyMarginProfiles { agencyMarginProfiles { ${FIELDS} } }`,
+    {},
+    { auth: true },
+  );
+  const rows = res.agencyMarginProfiles;
+  const perPage = Number(q.get("perPage") ?? 25) || 25;
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const page = Math.min(Math.max(1, Number(q.get("page") ?? 1) || 1), totalPages);
+  const slice = rows.slice((page - 1) * perPage, page * perPage);
+  return {
+    rows: slice,
+    pageInfo: {
+      page,
+      perPage,
+      total,
+      totalPages,
+      from: total === 0 ? 0 : (page - 1) * perPage + 1,
+      to: total === 0 ? 0 : (page - 1) * perPage + slice.length,
+      clamped: false,
+    },
+  };
+}
+
 export interface SaveMarginProfileInput {
   id?: string;
   countryId: number;
   /** 116: omit = PUBLIC (drop-shipping). A merchant id = that merchant's PRIVATE profile. */
   merchantId?: string;
+  /** 128: an AGENCY owner (staff; exclusive with merchantId). */
+  agencyId?: string;
   /** "" clears the amount to NULL. */
   merchantProfit?: string;
   systemFee?: string;

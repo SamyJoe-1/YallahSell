@@ -27,6 +27,8 @@ export interface StockScope {
   to: Date;
   countryIds?: number[];
   merchantId?: bigint;
+  /** 127 — an agency's merchant set; ANDed with `merchantId`. */
+  agencyScope?: { ids: bigint[]; token: string };
   productId?: bigint;
   skuIds?: bigint[];
   orderIds?: number[];
@@ -43,6 +45,7 @@ export function toScope(input: StockReportFilterInput): StockScope {
         ? [...input.countryIds].sort((a, b) => a - b)
         : undefined,
     merchantId: input.merchantId ? BigInt(input.merchantId) : undefined,
+    agencyScope: input.agencyScope,
     productId: input.productId ? BigInt(input.productId) : undefined,
     skuIds:
       input.skuIds && input.skuIds.length
@@ -122,21 +125,32 @@ export function skuScopeWhere(
   if (scope.countryIds && scope.countryIds.length) {
     parts.push(Prisma.sql`s.country_id IN (${Prisma.join(scope.countryIds)})`);
   }
-  if (scope.merchantId != null) {
-    const direct = Prisma.sql`s.merchant_id = ${scope.merchantId} OR s.owner_seller_id = ${scope.merchantId}`;
+  // Each owner set (the single picked merchant; the agency's whole set) is
+  // ANDed — a picked merchant outside the agency yields nothing.
+  const ownerSets: bigint[][] = [
+    ...(scope.merchantId != null ? [[scope.merchantId]] : []),
+    ...(scope.agencyScope ? [scope.agencyScope.ids] : []),
+  ];
+  for (const ids of ownerSets) {
+    if (ids.length === 0) {
+      parts.push(Prisma.sql`1 = 0`);
+      continue;
+    }
+    const list = Prisma.join(ids);
+    const direct = Prisma.sql`s.merchant_id IN (${list}) OR s.owner_seller_id IN (${list})`;
     if (opts.merchantBroaden === 'viaOrders') {
       parts.push(
         Prisma.sql`(${direct} OR EXISTS (
            SELECT 1 FROM order_stock_moves osm
              JOIN orders oo ON oo.id = osm.order_id
-            WHERE osm.sku_id = s.id AND oo.merchant_id = ${scope.merchantId}
+            WHERE osm.sku_id = s.id AND oo.merchant_id IN (${list})
         ))`,
       );
     } else if (opts.merchantBroaden === 'viaMyProducts') {
       parts.push(
         Prisma.sql`(${direct} OR EXISTS (
            SELECT 1 FROM my_products_skus mps
-            WHERE mps.merchant_id = ${scope.merchantId}
+            WHERE mps.merchant_id IN (${list})
               AND mps.sku = ${SKU_CODE_EXPR} AND mps.product_id = s.product_id
         ))`,
       );

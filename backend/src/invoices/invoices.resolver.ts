@@ -1,3 +1,4 @@
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
@@ -49,7 +50,20 @@ export class InvoicesResolver {
     private readonly invoices: InvoicesService,
     private readonly write: InvoicesWriteService,
     private readonly authz: AuthzService,
+    private readonly scope: MerchantScopeService,
   ) {}
+
+  /** 127 — the caller's merchant set when it is an ACTIVE agency, else null. */
+  private async agencyIds(me: AuthContextUser): Promise<bigint[] | null> {
+    const held = await this.authz.getEffectivePermissions(me.id);
+    if (held.has('wallet.invoices.view') || !held.has('wallet.viewAgency')) return null;
+    const sc = await this.scope.resolve(
+      me.id,
+      { all: 'wallet.viewAll', agency: 'wallet.viewAgency', self: 'wallet.view' },
+      held,
+    );
+    return sc.kind === 'agency' ? sc.ids : null;
+  }
 
   private async canViewAll(me: AuthContextUser): Promise<boolean> {
     return this.authz.hasAll(me.id, ['wallet.invoices.view']);
@@ -70,6 +84,21 @@ export class InvoicesResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<MerchantInvoicePageModel> {
     return this.invoices.merchantInvoices(args, me.id);
+  }
+
+  /** 127 — the agency's read-only Wallets page: only its own merchants' balances. */
+  @Query(() => MerchantInvoicePageModel, { name: 'agencyMerchantInvoices' })
+  @Permissions('wallet.viewAgency')
+  async agencyMerchantInvoices(
+    @Args() args: InvoiceListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<MerchantInvoicePageModel> {
+    const ids = await this.agencyIds(me);
+    if (!ids) throw AppException.forbidden();
+    return this.invoices.merchantInvoices(args, me.id, {
+      ids,
+      token: `ag${me.id}v${await this.scope.version()}`,
+    });
   }
 
   @Query(() => MyInvoiceModel, {
@@ -122,6 +151,7 @@ export class InvoicesResolver {
   ): Promise<BankAccountPageModel> {
     return this.invoices.bankAccounts(args, {
       id: me.id,
+      agencyIds: await this.agencyIds(me),
       canManageAll: await this.canManageBanks(me),
     });
   }
@@ -239,6 +269,24 @@ export class InvoicesResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
     const manageAll = await this.canManageBanks(me);
+    // 127 — an agency (wallet.bankAccounts.manageAgency) may ADD / EDIT an account
+    // for one of its members. It can never make it primary (a payout-redirect
+    // primitive, R1): the first account becomes primary automatically, after
+    // that staff or the merchant decide. Delete / set-primary stay refused.
+    const held = manageAll ? null : await this.authz.getEffectivePermissions(me.id);
+    if (
+      held?.has('wallet.bankAccounts.manageAgency') &&
+      input.userId &&
+      BigInt(input.userId) !== me.id
+    ) {
+      const ids = await this.agencyIds(me);
+      const target = BigInt(input.userId);
+      if (!ids?.some((i) => i === target)) {
+        throw AppException.notFound('That merchant no longer exists.');
+      }
+      const aid = await this.write.saveBankAccount({ ...input, isPrimary: false }, target, me.id);
+      return aid.toString();
+    }
     const effectiveUserId = this.resolveOwner(input.userId, me.id, manageAll);
     const id = await this.write.saveBankAccount(input, effectiveUserId, me.id);
     return id.toString();

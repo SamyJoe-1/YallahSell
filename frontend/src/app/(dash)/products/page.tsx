@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import { currencyLabel, symbolLabel } from "@/lib/currency";
 import * as React from "react";
@@ -202,7 +203,7 @@ export default function ProductsPage() {
   // three inline actions, and an Add that routes into the review pipeline.
   // Every branch below is `isMerchant ? merchantThing : <exactly what shipped>`
   // — no staff role's screen changes by a pixel.
-  const isMerchant = me?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(me?.roleKey);
   // The dialog opens for anyone who may VIEW a product and is read-only without
   // the money grant — the same split the Markets & SKUs page already makes.
   // Gating the whole action on `products.pricing` would hide from a supervisor
@@ -526,7 +527,21 @@ export default function ProductsPage() {
     // Merchant: Search + Country + Category + Stock + Date (the date range is
     // the table's own control, enabled via `showDate` below). Nothing about sale
     // type, "which merchant", or listed/unlisted — those are staff questions.
-    if (isMerchant) return [search, country, category, stock];
+    if (isMerchant) {
+      // 127 — an agency sees its merchants' products: add the (scoped) merchant filter.
+      if (me?.roleKey === "agency") {
+        const merchant: FilterDef = {
+          key: "merchantId",
+          label: t("col.merchant"),
+          kind: "asyncselect",
+          loadOptions: loadMerchants,
+          resolveLabel: (v) => merchantLabels.current.get(v),
+          placeholder: t("col.merchant"),
+        };
+        return [search, merchant, country, category, stock];
+      }
+      return [search, country, category, stock];
+    }
 
     return [
       search,
@@ -583,7 +598,7 @@ export default function ProductsPage() {
       },
       stock,
     ];
-  }, [t, merchants, loadMerchants, traders, countries, categories, isMerchant]);
+  }, [t, merchants, loadMerchants, traders, countries, categories, isMerchant, me?.roleKey]);
 
   // ── Header actions ───────────────────────────────────────────────────────
   // Merchant: "Add product" only (into the same form staff use, gated on

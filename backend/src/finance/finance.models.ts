@@ -96,6 +96,9 @@ export class ProfileFeeModel {
   @Field(() => String, { nullable: true }) idSuffix!: string | null;
   @Field() inventory!: boolean;
   @Field() public!: boolean;
+  /** 128. Set = an AGENCY profile (replaces the public one for that agency's merchants). */
+  @Field(() => ID, { nullable: true }) agencyId?: string;
+  @Field({ nullable: true }) agencyLabel?: string;
   /** 098. Phase switches (true/true on everything but private drop-shipping). */
   @Field() callCenterOn!: boolean;
   @Field() logisticOn!: boolean;
@@ -169,6 +172,12 @@ export class SaveProfileFeeInput {
   idSuffix?: string | null;
 
   @Field({ nullable: true }) @IsOptional() @IsBoolean() public?: boolean;
+
+  /**
+   * 128. Owner agency (staff only). When set the profile is forced private and is
+   * unique per (country, operation, agency). Part of the identity: not editable.
+   */
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() agencyId?: string;
 
   /**
    * 098. Phase switches — meaningful ONLY on a PRIVATE `dropshipping` profile;

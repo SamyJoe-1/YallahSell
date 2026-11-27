@@ -656,6 +656,90 @@ input AffiliateSetRatesInput {
   userId: ID!
 }
 
+type AgencyAttachResult {
+  changed: Int!
+  skipped: [String!]!
+}
+
+type AgencyBrandingModel {
+  logoUrl: String
+  name: String!
+}
+
+type AgencyContactModel {
+  dial: String
+  name: String!
+  phone: String
+}
+
+type AgencyMemberModel {
+  email: String!
+  id: ID!
+  name: String!
+  phone: String
+}
+
+type AgencyMemberPage {
+  items: [AgencyMemberModel!]!
+  total: Int!
+}
+
+input AgencyMembersInput {
+  agencyId: ID!
+  userIds: [ID!]!
+}
+
+type AgencyOptionModel {
+  id: ID!
+  label: String!
+}
+
+type AgencyProfileModel {
+  active: Boolean!
+  billingOnAgency: Boolean!
+  code: String
+  contactDial: String
+  contactPhone: String
+  isAgency: Boolean!
+  logoPath: String
+  maxMembers: Int!
+  memberCount: Int!
+  userId: ID!
+}
+
+input AgencySettingsInput {
+  billingOnAgency: Boolean!
+  contactDial: String
+  contactPhone: String
+  logoPath: String
+  userId: ID!
+}
+
+type AgencySubscriptionModel {
+  agencyId: ID!
+  agencyLabel: String
+  amountBase: String!
+  amountSrc: String!
+  canPay: Boolean!
+  closeNote: String
+  countryId: Int!
+  currencyCode: String!
+  daysLeft: Int!
+  expired: Boolean!
+  expiresAt: String!
+  id: ID!
+  label: String!
+  openCharge: SubscriptionChargeModel
+  period: String!
+  startsAt: String!
+  status: String!
+}
+
+type AgencySubscriptionPage {
+  pageInfo: AdminPageInfo!
+  rows: [AgencySubscriptionModel!]!
+}
+
 type AgentPerfAgentModel {
   agentId: ID!
   answerRate: Float!
@@ -1868,6 +1952,16 @@ type CountryTile {
   productsCountRounded: Int!
 }
 
+input CreateAgencyMerchantInput {
+  countryCode: String
+  email: String!
+  firstName: String!
+  lastName: String!
+  password: String!
+  phone: String
+  username: String
+}
+
 input CreateAgentInput {
   countryCode: String
   email: String!
@@ -2136,6 +2230,13 @@ input DecideInvoicePaymentInput {
   id: ID!
   note: String
   proofPath: String
+}
+
+input DecideSubscriptionChargeInput {
+  approve: Boolean!
+  chargeId: ID!
+  newExpiresAt: String
+  note: String
 }
 
 type DeletePreviewModel {
@@ -3341,6 +3442,8 @@ input MappingLineInput {
 }
 
 type MarginProfile {
+  agencyId: ID
+  agencyLabel: String
   autoUplift: String
   countryCode: String!
   countryId: Int!
@@ -3466,6 +3569,9 @@ type Mutation {
   advanceOrderDispatch(input: AdvanceOrderDispatchInput!): Boolean!
   affiliateGenerateCode(code: String!, userId: ID!): String!
   affiliateSetRates(input: AffiliateSetRatesInput!): Int!
+  agencyCreateMerchant(input: CreateAgencyMerchantInput!): ID!
+  agencySetMerchantActive(active: Boolean!, id: ID!): Boolean!
+  agencyUpdateMerchant(input: UpdateAgencyMerchantInput!): ID!
 
   """
   Generate a structured PDF of the current agent performance view. xlsx is produced client-side.
@@ -3508,6 +3614,7 @@ type Mutation {
   Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
   """
   assignOrders(input: AssignOrdersInput!): Int!
+  attachAgencyMerchants(input: AgencyMembersInput!): AgencyAttachResult!
 
   """
   Call-center correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.
@@ -3545,6 +3652,7 @@ type Mutation {
   Start an xlsx export of the Clients table under the current tab / search / ticked rows, in the caller scope. Poll with clientsExportJob.
   """
   clientsStartExport(columns: [String!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, tab: ClientTab! = all): ExportJob!
+  closeAgencySubscription(id: ID!, note: String): Boolean!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
   connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
   convertLandingLead(id: ID!): LandingLeadConvert!
@@ -3584,6 +3692,7 @@ type Mutation {
   Approve (applies the price through the same path as a direct edit) or reject a pending final-price request.
   """
   decideOrderFinalTotalRequest(input: DecideFinalTotalRequestInput!): Boolean!
+  decideSubscriptionCharge(input: DecideSubscriptionChargeInput!): SubscriptionChargeModel!
   deleteBlogAdCreative(id: Int!): [BlogAdminSlotModel!]!
   deleteBlogCategory(id: Int!): Boolean!
   deleteBlogPost(id: ID!): Boolean!
@@ -3603,6 +3712,8 @@ type Mutation {
   Hard-delete one transaction off the admin Transactions feed. Prunes the row; does NOT move any balance (wallet_rollup is the durable ledger). Same semantics as the 30-day sweep. Gated by `wallet.viewAll` — it moves no money, so seeing every wallet is enough.
   """
   deleteWalletTxn(id: ID!): Boolean!
+  detachAgencyMerchants(input: AgencyMembersInput!): AgencyAttachResult!
+  disableAgency(userId: ID!): AgencyProfileModel!
   disableIntegration(id: ID!): Boolean!
   disconnectGoogleAccount(id: ID!): Boolean!
 
@@ -3632,6 +3743,7 @@ type Mutation {
   Edit an approved withdrawal / payment within 7 days: the old one is rejected and its balance move undone, then the new figures are applied as a fresh payment. One transaction.
   """
   editInvoicePayment(input: EditInvoicePaymentInput!): InvoicePaymentModel!
+  enableAgency(userId: ID!): AgencyProfileModel!
   enableIntegration(id: ID!): Boolean!
   fetchIntegrationSheet(id: ID!): SheetFetchResult!
 
@@ -3759,6 +3871,7 @@ type Mutation {
   """
   recordInvoicePayment(input: RecordInvoicePaymentInput!): InvoicePaymentModel!
   recordPageView(input: RecordPageViewInput!): Boolean!
+  recordSubscriptionPayment(newExpiresAt: String, note: String, subscriptionId: ID!): Boolean!
   redeemAccessLink(input: RedeemAccessLinkInput!): AuthPayload!
 
   """Pull the latest flow from QS. One call per AWB per minute."""
@@ -3815,6 +3928,8 @@ type Mutation {
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
   rotateIntegrationSigningSecret(id: ID!): IntegrationSigningSecret!
+  saveAgencySettings(input: AgencySettingsInput!): AgencyProfileModel!
+  saveAgencySubscription(input: SaveAgencySubscriptionInput!): ID!
   saveBlogAdCreative(input: BlogAdCreativeInput!): [BlogAdminSlotModel!]!
   saveBlogAdSlot(input: BlogAdSlotInput!): [BlogAdminSlotModel!]!
   saveBlogCategory(input: BlogCategoryInput!): BlogAdminCategoryModel!
@@ -3894,6 +4009,7 @@ type Mutation {
   submitLandingOrder(input: LandingOrderInput!): LandingOrderResult!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   submitStoreOrder(input: StoreOrderInput!): StoreOrderResult!
+  submitSubscriptionPayment(input: SubmitSubscriptionPaymentInput!): SubscriptionChargeModel!
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
   trackLandingView(landingPageId: String!): Boolean!
@@ -3912,6 +4028,7 @@ type Mutation {
   """
   updateOrderClient(input: UpdateOrderClientInput!): Boolean!
   updateOrderItem(input: UpdateOrderItemInput!): Boolean!
+  uploadAgencyLogo(input: UploadAgencyLogoInput!): UploadedMediaModel!
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
   uploadBanner(input: UploadBannerInput!): UploadedMediaModel!
   uploadInvoiceProof(input: UploadInvoiceProofInput!): UploadedMediaModel!
@@ -4604,6 +4721,11 @@ type OrderMoney {
   Drop-shipping only. The live country/product delivery + call-center rate — READ-ONLY, never settled or written anywhere — shown as the Operation estimate before the order reaches its billing point (delivered/returned). Same figure `operationFee` will snapshot once delivered. Null for non-drop orders.
   """
   estimatedOperationFee: String
+
+  """
+  130: the AGENCY that is charged the fees of this order (Billing on agency), or null = the merchant. When set, the merchant-facing figures (payout, profit, net) carry NO operation fees; feesTotal / deliveryFee / callcenterFee / rtoFee stay the TRUE fees for staff and the agency.
+  """
+  feePayerId: ID
   feesTotal: String
 
   """
@@ -5269,6 +5391,8 @@ type ProductTransitionModel {
 }
 
 type ProfileFee {
+  agencyId: ID
+  agencyLabel: String
   callCenterOn: Boolean!
   countryCode: String!
   countryId: Int!
@@ -5601,13 +5725,26 @@ type Query {
   adminUser(id: ID!): AdminUserRow!
   adminUserFeeWaiver(userId: ID!): FeeWaiverModel!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
-  adminUsers(accountManagerId: String, active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
+  adminUsers(accountManagerId: String, active: Boolean, agencyId: String, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
 
   """
   Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.
   """
   adminWalletTransactions(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
   affiliateProfile(userId: ID!): AffiliateProfileModel!
+  agencyAttachableMerchants(search: String): AgencyMemberPage!
+  agencyBranding(code: String!): AgencyBrandingModel
+  agencyMarginProfiles: [MarginProfile!]!
+  agencyMembers(agencyId: ID!, page: Int! = 1, pageSize: Int! = 20, search: String): AgencyMemberPage!
+  agencyMerchant(id: ID!): AdminAgentRow!
+  agencyMerchantInvoices(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): MerchantInvoicePageModel!
+  agencyMerchants(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminAgentPage!
+  agencyOptions: [AgencyOptionModel!]!
+  agencyProfile(userId: ID!): AgencyProfileModel!
+  agencyProfileFees: [ProfileFee!]!
+  agencySubscriptionHistory(page: Int! = 1, perPage: Int! = 25, subscriptionId: ID!): SubscriptionChargePage!
+  agencySubscriptions(agencyId: ID, awaitingDecision: Boolean, expiring: Boolean, page: Int! = 1, perPage: Int! = 25, status: String): AgencySubscriptionPage!
+  agencyWalletTransactions(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 
   """
   Agent performance for a window and set of filters: the desk summary, the per-agent scorecard, the daily desk board and the agent-by-day detail. Same filter input and same grants as `report` / `insights`.
@@ -5790,11 +5927,14 @@ type Query {
   merchantInvoices(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): MerchantInvoicePageModel!
   merchantMarketplaceProducts(input: MarketplacePickArgs!): MarketplacePickPageModel!
   merchantPickerFilters(locale: Locale! = en): MarketplacePickFiltersModel!
+  myAgencyContact: AgencyContactModel
 
   """The caller's own outstanding invoice, or null when nothing is owed."""
   myInvoice: MyInvoiceModel
   myProfile: UserProfile!
   mySessions: [SessionModel!]!
+  mySubscription: AgencySubscriptionModel
+  mySubscriptionHistory(page: Int! = 1, perPage: Int! = 25): SubscriptionChargePage!
 
   """
   052 — the caller's own positive balance available to withdraw, or null when he is at zero or in debt.
@@ -6071,7 +6211,7 @@ type Query {
   productPricing(productId: Int!): ProductPricingModel!
   profileFee(id: ID!): ProfileFee!
   profileFeeOptions: [FeeOption!]!
-  profileFees(countryId: Int, operation: ProfileOperation, operations: [ProfileOperation!], public: Boolean, search: String): [ProfileFee!]!
+  profileFees(countryId: Int, includeAgency: Boolean, operation: ProfileOperation, operations: [ProfileOperation!], public: Boolean, search: String): [ProfileFee!]!
   qsAccounts: [QsAccount!]!
   qsAttempts(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsAttemptPage!
   qsCallLog(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsCallLogPage!
@@ -6429,6 +6569,17 @@ input RoleInput {
   scope: String!
 }
 
+input SaveAgencySubscriptionInput {
+  agencyId: ID!
+  amountSrc: String!
+  countryId: Int!
+  expiresAt: String
+  id: ID
+  label: String!
+  period: String!
+  startsAt: String!
+}
+
 input SaveClientGroupInput {
   name: String!
 }
@@ -6495,6 +6646,7 @@ input SaveLandingPageInput {
 }
 
 input SaveMarginProfileInput {
+  agencyId: ID
   autoUplift: String
   countryId: Int!
   id: ID
@@ -6514,6 +6666,7 @@ input SaveProductPricingInput {
 }
 
 input SaveProfileFeeInput {
+  agencyId: ID
   callCenterOn: Boolean
   countryId: Int!
   deductCost: Boolean
@@ -7378,6 +7531,32 @@ type StorefrontAccess {
   countries: [String!]!
 }
 
+input SubmitSubscriptionPaymentInput {
+  note: String
+  proofPath: String
+}
+
+type SubscriptionChargeModel {
+  amountBase: String!
+  amountSrc: String!
+  currencyCode: String!
+  decidedAt: String
+  decisionNote: String
+  id: ID!
+  payNote: String
+  periodFrom: String!
+  periodTo: String!
+  proofPath: String
+  status: String!
+  submittedAt: String
+  subscriptionId: ID!
+}
+
+type SubscriptionChargePage {
+  rows: [SubscriptionChargeModel!]!
+  total: Int!
+}
+
 input TraderInput {
   active: Boolean! = true
   code: String!
@@ -7395,6 +7574,15 @@ input TransitionOrderInput {
   delayedTo: DateTime
   orderId: ID!
   to: OrderStatus!
+}
+
+input UpdateAgencyMerchantInput {
+  countryCode: String
+  firstName: String!
+  id: ID!
+  lastName: String!
+  phone: String
+  username: String
 }
 
 input UpdateAgentInput {
@@ -7457,6 +7645,12 @@ input UpdateOrderItemInput {
 
 input UpdateUserTimezoneInput {
   timezone: String!
+}
+
+input UploadAgencyLogoInput {
+  contentType: String!
+  data: String!
+  filename: String!
 }
 
 input UploadAvatarInput {
@@ -7773,10 +7967,11 @@ type WalletTxnFeeLine {
 }
 
 """
-order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee.
+order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee; agency_fee = the fees an agency owes for one order of its merchants (Billing on agency).
 """
 enum WalletTxnKind {
   adjustment
+  agency_fee
   commission
   order
   payout

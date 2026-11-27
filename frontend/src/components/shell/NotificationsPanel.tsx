@@ -100,6 +100,11 @@ const ICONS: Record<string, IconName> = {
   "invoice.withdrawal_approved": "check",
   "invoice.withdrawal_rejected": "x",
   "invoice.wallet_reset": "refresh",
+  "invoice.subscription_submitted": "wallet",
+  "invoice.subscription_approved": "check",
+  "invoice.subscription_rejected": "x",
+  "invoice.subscription_due": "bell",
+  "invoice.subscription_expired": "bell",
   "system.announcement": "bell",
 };
 

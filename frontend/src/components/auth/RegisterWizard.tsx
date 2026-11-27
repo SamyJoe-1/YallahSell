@@ -93,7 +93,9 @@ const variants = {
 export function RegisterWizard({
   mode = 1,
   refCode,
+  codeSuffix = "",
 }: {
+  codeSuffix?: string;
   mode?: 1 | 2;
   /** From `?ref=CODE` on the register page — forwarded as-is to `register()`. */
   refCode?: string;
@@ -484,7 +486,7 @@ export function RegisterWizard({
         {step === 0 && (
           <p className="text-center text-sm text-[var(--text-muted)]">
             Already have an account?{" "}
-            <Link href="/login" className="font-semibold text-primary-600 hover:underline dark:text-primary-300">Sign in</Link>
+            <Link href={`/login${codeSuffix}`} className="font-semibold text-primary-600 hover:underline dark:text-primary-300">Sign in</Link>
           </p>
         )}
       </CardBody>

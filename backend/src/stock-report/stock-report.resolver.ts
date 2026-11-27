@@ -1,3 +1,4 @@
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
@@ -37,6 +38,7 @@ export class StockReportResolver {
     private readonly stock: StockReportService,
     private readonly exports: StockReportExportService,
     private readonly authz: AuthzService,
+    private readonly scope: MerchantScopeService,
   ) {}
 
   private async scopeFilter(
@@ -45,6 +47,8 @@ export class StockReportResolver {
   ): Promise<StockReportFilterInput> {
     const perms = await this.authz.getEffectivePermissions(me.id);
     if (perms.has('reports.view')) return filter;
+    // 127 — an active agency is AND-scoped to its merchant set.
+    if (perms.has('reports.viewAgency')) return this.scope.scopeReportFilter(me, filter);
     if (perms.has('reports.viewOwn')) {
       return { ...filter, merchantId: String(me.id) };
     }
@@ -99,11 +103,14 @@ export class StockReportResolver {
   ): Promise<StockSkuOptionModel[]> {
     if (!q || q.trim().length < 2) return [];
     const perms = await this.authz.getEffectivePermissions(me.id);
-    if (!perms.has('reports.view') && !perms.has('reports.viewOwn')) {
+    if (!perms.has('reports.view') && !perms.has('reports.viewOwn') && !perms.has('reports.viewAgency')) {
       throw AppException.forbidden();
     }
-    const merchantId = perms.has('reports.view') ? undefined : String(me.id);
-    return this.stock.searchSkus(q, merchantId);
+    const f = perms.has('reports.view')
+      ? null
+      : await this.scope.scopeReportFilter(me, {} as StockReportFilterInput);
+    const merchantId = perms.has('reports.view') || f?.agencyScope ? undefined : String(me.id);
+    return this.stock.searchSkus(q, merchantId, f?.agencyScope?.ids);
   }
 
   @Query(() => [StockProductOptionModel], {
@@ -116,11 +123,14 @@ export class StockReportResolver {
   ): Promise<StockProductOptionModel[]> {
     if (!q || q.trim().length < 2) return [];
     const perms = await this.authz.getEffectivePermissions(me.id);
-    if (!perms.has('reports.view') && !perms.has('reports.viewOwn')) {
+    if (!perms.has('reports.view') && !perms.has('reports.viewOwn') && !perms.has('reports.viewAgency')) {
       throw AppException.forbidden();
     }
-    const merchantId = perms.has('reports.view') ? undefined : String(me.id);
-    return this.stock.searchProducts(q, merchantId);
+    const f = perms.has('reports.view')
+      ? null
+      : await this.scope.scopeReportFilter(me, {} as StockReportFilterInput);
+    const merchantId = perms.has('reports.view') || f?.agencyScope ? undefined : String(me.id);
+    return this.stock.searchProducts(q, merchantId, f?.agencyScope?.ids);
   }
 
   @Mutation(() => ExportJobModel, {

@@ -1,5 +1,6 @@
 "use client";
 
+import { SubscriptionBanner } from "@/components/shell/SubscriptionBanner";
 import { restoreParkedQuery } from "./QueryParkScript";
 import * as React from "react";
 import { cn } from "@/lib/cn";
@@ -310,6 +311,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             onLogout={() => void onLogout()}
           />
           <main className="cs-shell-main cs-scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-7 sm:py-6">
+            <SubscriptionBanner roleKey={user?.roleKey} />
             {children}
           </main>
         </div>

@@ -11,6 +11,8 @@ import { CatalogPrismaService } from '../src/prisma/catalog-prisma.service';
 import { Prisma } from '../src/prisma/catalog/generated';
 import { OrderMutationsService } from '../src/orders/order-mutations.service';
 import { rollUp, type LineInput } from '../src/orders/order-money';
+import { nextStatuses, type OrderStatus, type OrderType } from '../src/orders/order-status';
+import { machineType, phasesOf } from '../src/orders/drop-phases';
 
 type Tx = Prisma.TransactionClient;
 const D = (v: string | number | Prisma.Decimal): Prisma.Decimal => new Prisma.Decimal(v);
@@ -107,7 +109,22 @@ async function main(): Promise<void> {
                 )._sum.amount ?? 0,
               );
 
-            for (const st of ['wfd', 'dip']) await go(st);
+            // Shortest LEGAL path pending → dip for THIS order's machine (a
+            // full-operation order must be confirmed by the call centre first;
+            // a logistic one goes straight to wfd). Hard-coding the path broke
+            // the moment the status machine gained that step.
+            const machine = machineType(tpl.type as OrderType, phasesOf(tpl));
+            const prev = new Map<string, string>([['pending', '']]);
+            for (const q = ['pending']; q.length; ) {
+              const cur = q.shift()!;
+              for (const nx of nextStatuses(machine, cur as OrderStatus)) {
+                if (!prev.has(nx)) { prev.set(nx, cur); q.push(nx); }
+              }
+            }
+            const path: string[] = [];
+            for (let s = 'dip'; s && s !== 'pending'; s = prev.get(s) ?? '') path.unshift(s);
+            if (path[0] === undefined || !prev.has('dip')) throw new Error(`no legal path pending → dip for ${machine}`);
+            for (const st of path) await go(st);
             const open = await tx.order.findUniqueOrThrow({ where: { id: tpl.id } });
             console.log(`      open projectedPayoutBase=${open.projectedPayoutBase} (rate ${open.exchangeRate})`);
 

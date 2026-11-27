@@ -57,7 +57,8 @@ export class FinanceService {
   // it, and a non-null GraphQL field returning undefined fails the whole list.
   // v3 (119): rows gained `idPrefix`.
   // v4 (120): rows gained `idSuffix`.
-  private static readonly KEY = 'finance:pfees:all:v4';
+  // v5 (128): rows gained `agencyId` / `agencyLabel`.
+  private static readonly KEY = 'finance:pfees:all:v5';
   /**
    * 30d. Reference tier: fee price lists change monthly at most, every write
    * in this file deletes the key explicitly, and it is a SINGLE key holding
@@ -97,8 +98,11 @@ export class FinanceService {
     operations?: ProfileOperation[] | null;
     public?: boolean | null;
     search?: string | null;
+    /** 128 — agency profiles are HIDDEN unless the caller (the staff list page) asks. */
+    includeAgency?: boolean | null;
   }): Promise<ProfileFeeModel[]> {
-    const rows = await this.all();
+    const all = await this.all();
+    const rows = filter?.includeAgency ? all : all.filter((r) => !r.agencyId);
     if (!filter) return rows;
     const needle = filter.search?.trim().toLowerCase();
     return rows.filter(
@@ -112,6 +116,21 @@ export class FinanceService {
           r.name.toLowerCase().includes(needle) ||
           r.countryName.toLowerCase().includes(needle)),
     );
+  }
+
+  /**
+   * 128 — an agency's OWN profiles, for its read-only "View" modal: the four
+   * flags as booleans and only fee lines whose amount is > 0. Served from the
+   * whole-table document, filtered in memory (a few rows per agency).
+   */
+  async listForAgency(agencyId: bigint): Promise<ProfileFeeModel[]> {
+    const want = agencyId.toString();
+    return (await this.all())
+      .filter((r) => r.agencyId === want)
+      .map((r) => {
+        const lines = r.lines.filter((l) => Number(l.amount) > 0);
+        return { ...r, lines, lineCount: lines.length };
+      });
   }
 
   async byId(id: number): Promise<ProfileFeeModel> {
@@ -135,8 +154,21 @@ export class FinanceService {
       },
     });
 
+    const agencyIds = [...new Set(rows.flatMap((r) => (r.agencyId ? [r.agencyId] : [])))];
+    const agencyUsers = agencyIds.length
+      ? await this.db.users.findMany({
+          where: { id: { in: agencyIds } },
+          select: { id: true, username: true },
+        })
+      : [];
+    const agencyLabel = new Map(
+      agencyUsers.map((u) => [u.id.toString(), u.username ? `#${u.id} ${u.username}` : `#${u.id}`]),
+    );
+
     return rows.map((r) => ({
       id: String(r.id),
+      agencyId: r.agencyId ? String(r.agencyId) : undefined,
+      agencyLabel: r.agencyId ? agencyLabel.get(r.agencyId.toString()) : undefined,
       name: r.name,
       countryId: r.countryId,
       countryName: r.country.nameEn,
@@ -256,7 +288,14 @@ export class FinanceService {
     // 098 — the phase switches exist ONLY on a PRIVATE drop-shipping profile.
     // Everywhere else they are forced on (ck_pfees_phases is the same rule for
     // anything that bypasses this service).
-    const isPublic = input.public ?? true;
+    // 128 — an AGENCY profile: forced private, owned by that agency, and the
+    // owner can never change after creation (same rule as a margin profile).
+    const agencyId = input.agencyId ? BigInt(input.agencyId) : null;
+    if (agencyId !== null) {
+      const ag = await this.db.$queryRaw<{ user_id: bigint }[]>`SELECT user_id FROM agencies WHERE user_id = ${agencyId} LIMIT 1`;
+      if (ag.length === 0) throw AppException.validation('Pick an agency that still exists.');
+    }
+    const isPublic = agencyId !== null ? false : (input.public ?? true);
     const switchable = operation === ProfileOperation.dropshipping && !isPublic;
     const callCenterOn = switchable ? (input.callCenterOn ?? true) : true;
     const logisticOn = switchable ? (input.logisticOn ?? true) : true;
@@ -280,6 +319,7 @@ export class FinanceService {
       public: isPublic,
       details: details as Prisma.InputJsonValue,
     };
+    const ownerData = agencyId !== null ? { agencyId } : {};
 
     const id = input.id ? Number(input.id) : null;
     const before = id
@@ -288,12 +328,16 @@ export class FinanceService {
     if (id && !before) {
       throw AppException.notFound('That fee profile no longer exists.');
     }
+    // The owner is identity: it cannot be added, changed or removed on an edit.
+    if (before && (before.agencyId ?? null) !== agencyId) {
+      throw AppException.validation('The agency of a profile cannot be changed.');
+    }
 
     let row: { id: number };
     try {
       row = id
         ? await this.db.profileFee.update({ where: { id }, data })
-        : await this.db.profileFee.create({ data });
+        : await this.db.profileFee.create({ data: { ...data, ...ownerData } });
     } catch (e) {
       // uq_pfees_public — the unique key is on the GENERATED column, so Prisma
       // reports a field name the operator has never seen. Translated here into
@@ -304,8 +348,10 @@ export class FinanceService {
         e.code === 'P2002'
       ) {
         throw AppException.conflict(
-          `${country.nameEn} already has a public ${this.operationLabel(operation)} profile. ` +
-            'Edit that one, or make this profile private.',
+          agencyId !== null
+            ? `This agency already has a ${this.operationLabel(operation)} profile for ${country.nameEn}. Edit that one.`
+            : `${country.nameEn} already has a public ${this.operationLabel(operation)} profile. ` +
+                'Edit that one, or make this profile private.',
         );
       }
       throw e;

@@ -1,4 +1,5 @@
 "use client";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 
 import * as React from "react";
 import { Pill } from "@/components/table/cells";
@@ -71,8 +72,28 @@ type Line = {
   tone?: Tone;
 };
 
-export function FinanceCard({ order }: { order: OrderDetail }) {
+export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
   const { t } = useI18n();
+  const viewer = useDashboardUser();
+  // 130 — Billing on agency. The merchant "notices nothing": for HIM the operation
+  // fees simply do not exist (the server already zeroed his payout / profit / net).
+  // Staff and the agency see the TRUE fees, labelled as billed to the agency.
+  const billedToAgency = orderIn.money.feePayerId != null;
+  const hideFees = billedToAgency && viewer?.roleKey === "merchant";
+  const order: OrderDetail = hideFees
+    ? {
+        ...orderIn,
+        fees: [],
+        money: {
+          ...orderIn.money,
+          operationFee: "0.00",
+          estimatedOperationFee: "0.00",
+          liftFee: "0.00",
+          liftFeeLines: [],
+          feesTotal: null,
+        },
+      }
+    : orderIn;
   const m = order.money;
   const can = order.can;
   const money = (v: string): string => formatMoney(v, order.currencySymbol);
@@ -112,6 +133,7 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
 
   // ── Operation ─────────────────────────────────────────────────────────────
   const operationLines: Line[] = React.useMemo(() => {
+    if (hideFees) return [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }];
     if (isVoid) {
       return [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }];
     }
@@ -145,7 +167,7 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
       tone: "danger" as const,
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVoid, isDrop, isReturned, isDelivered, order.fees, m.operationFee, m.estimatedOperationFee, m.liftFeeLines]);
+  }, [hideFees, isVoid, isDrop, isReturned, isDelivered, order.fees, m.operationFee, m.estimatedOperationFee, m.liftFeeLines]);
 
   // ── Merchant ──────────────────────────────────────────────────────────────
   // When up/cross-sells added nothing, Primary Profit and Total Profit are the
@@ -262,7 +284,14 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
         <table className="w-full text-sm">
           <tbody>
             {can.viewFees && (
-              <Section title={t("orders.financeOperation")} lines={operationLines} />
+              <Section
+                title={
+                  billedToAgency && !hideFees
+                    ? `${t("orders.financeOperation")} · Billed to agency`
+                    : t("orders.financeOperation")
+                }
+                lines={operationLines}
+              />
             )}
             {can.viewMarketerFinance && (
               <Section title={t("orders.financeMerchant")} lines={merchantLines} />

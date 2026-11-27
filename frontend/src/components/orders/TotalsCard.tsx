@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useI18n } from "@/lib/i18n";
+import { symbolLabel } from "@/lib/currency";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/cn";
 import { Card } from "./ui";
@@ -66,7 +67,7 @@ export function TotalsCard({
 }) {
   const { t } = useI18n();
   const m = order.money;
-  const cur = order.currencySymbol;
+  const cur = symbolLabel(order.currencySymbol);
 
   // Bumped after any save so the review bar refetches its request.
   const [version, setVersion] = React.useState(0);

@@ -31,6 +31,7 @@ import {
   LegacyLinkService,
 } from '../legacy-link/legacy-link.service';
 import { AppException } from '../common/errors/app.exception';
+import { AGENCY_MAX_MEMBERS } from '../scope/merchant-scope.service';
 import { DEFAULT_TIMEZONE, timezoneForCountry } from '../common/datetime/country-timezone';
 import { ErrorCode } from '../common/errors/error-codes';
 import { normalizePhone } from '../common/phone/phone-normalizer';
@@ -136,6 +137,25 @@ export class AuthService {
    * people, no admin UI/generator), so a miss is a normal outcome: the code
    * was never issued, not an error. Returns the code owner's id, or null.
    */
+  /**
+   * 127 — membership via the agency link. Only an ACTIVE agency, and only below
+   * AGENCY_MAX_MEMBERS (an at-cap agency simply stops auto-enrolling; the
+   * signup itself still succeeds). Racy by one at the very cap — acceptable:
+   * the hard cap is enforced under a row lock on the staff/agency write paths,
+   * and the scope loader truncates defensively.
+   */
+  private async resolveAgency(ownerId: bigint): Promise<bigint | null> {
+    const agency = await this.prisma.agency.findUnique({
+      where: { userId: ownerId },
+      select: { active: true },
+    });
+    if (!agency?.active) return null;
+    const count = await this.prisma.user.count({
+      where: { agencyId: ownerId, deletedAt: null },
+    });
+    return count < AGENCY_MAX_MEMBERS ? ownerId : null;
+  }
+
   private async resolveReferrer(code: string): Promise<bigint | null> {
     const referral = await this.prisma.referralCode.findUnique({
       where: { code },
@@ -408,6 +428,10 @@ export class AuthService {
       !this.legacyLink.enabled && input.ref?.trim()
         ? await this.resolveReferrer(input.ref.trim())
         : null;
+    // 127 — the code's owner is an ACTIVE agency (with room) → the new merchant
+    // joins it. Same legacy-bridge gate as referredBy (no ref resolved → null).
+    const agencyId =
+      referredBy !== null ? await this.resolveAgency(referredBy) : null;
 
     const user = await this.prisma.user.create({
       data: {
@@ -423,6 +447,7 @@ export class AuthService {
         twoFactorEmail: !instant,
         roleId,
         referredBy,
+        agencyId,
         ...(roleId ? { roles: { create: { roleId } } } : {}),
       },
       include: { role: true },
@@ -434,6 +459,8 @@ export class AuthService {
     // signals-driven "N new" badge (a separate, uncached path) updated
     // instantly. See AdminReadCacheService's invalidation note.
     await this.cache.bumpVersion('admincount');
+    if (agencyId !== null) await this.cache.bumpVersion('agency'); // member list + branding
+    await this.cache.bumpVersion('sellrules-private'); // 128 — rules follow the agency
     // 099 — a newly referred merchant must reach the affiliate index before his
     // first delivered order settles.
     if (referredBy !== null) await this.cache.del(REFERRAL_INDEX_KEY);

@@ -94,7 +94,9 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
   // Agent" are both controls with one possible answer. Staff (`reports.view`)
   // keep them; for a merchant the fields and their pills are hidden.
   const user = useDashboardUser();
-  const staffScope = !!user?.permissions?.includes("reports.view");
+  const staffScope =
+    !!user?.permissions?.includes("reports.view") ||
+    !!user?.permissions?.includes("reports.viewAgency");
 
   // Preload the market list once so its pills resolve to names on first paint.
   React.useEffect(() => {

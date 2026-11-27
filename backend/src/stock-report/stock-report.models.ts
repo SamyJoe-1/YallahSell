@@ -1,3 +1,4 @@
+import type { AgencyScopeArg } from '../scope/merchant-scope';
 import {
   Field,
   ID,
@@ -10,6 +11,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -140,6 +142,11 @@ registerEnumType(StockExportFormat, { name: 'StockExportFormat' });
 
 @InputType()
 export class StockReportFilterInput {
+  /** Server-set by the resolver (127). NOT a GraphQL field — clients cannot send it. */
+  @IsOptional()
+  @IsObject()
+  agencyScope?: AgencyScopeArg;
+
   /** Inclusive lower bound on the MOVEMENT date. Bare `YYYY-MM-DD` or full ISO. */
   @Field()
   @Matches(/^\d{4}-\d{2}-\d{2}([T ].*)?$/, { message: 'from must be a date' })

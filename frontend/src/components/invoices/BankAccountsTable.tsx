@@ -22,7 +22,8 @@ import {
  * with the Merchant column + picker) and the merchant page (`scope="self"`).
  * The server scopes every read and write; `scope` only drives what shows.
  */
-export function BankAccountsTable({ scope }: { scope: "admin" | "self" }) {
+export function BankAccountsTable({ scope }: { scope: "admin" | "self" | "agency" }) {
+  const owned = scope !== "self"; // admin and agency see the Merchant column
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = () => setRefreshKey((k) => k + 1);
   const [editing, setEditing] = React.useState<BankAccountRow | "new" | null>(
@@ -43,7 +44,7 @@ export function BankAccountsTable({ scope }: { scope: "admin" | "self" }) {
 
   const columns: Array<Column<BankAccountRow>> = React.useMemo(() => {
     const cols: Array<Column<BankAccountRow>> = [];
-    if (scope === "admin") {
+    if (owned) {
       cols.push({
         key: "merchant",
         primary: true,
@@ -98,7 +99,7 @@ export function BankAccountsTable({ scope }: { scope: "admin" | "self" }) {
 
   const filters: FilterDef[] = React.useMemo(
     () =>
-      scope === "admin"
+      owned
         ? [
             {
               key: "search",
@@ -137,7 +138,7 @@ export function BankAccountsTable({ scope }: { scope: "admin" | "self" }) {
             label: "Set primary",
             icon: <Icon name="check" size={15} />,
             tone: "info",
-            hidden: (r) => r.isPrimary,
+            hidden: (r) => scope === "agency" || r.isPrimary,
             onSelect: (r) => void makePrimary(r),
           },
           {
@@ -152,6 +153,7 @@ export function BankAccountsTable({ scope }: { scope: "admin" | "self" }) {
             label: "Delete",
             icon: <TrashIcon />,
             tone: "danger",
+            hidden: () => scope === "agency",
             onSelect: (r) => setRemoving(r),
           },
         ]}

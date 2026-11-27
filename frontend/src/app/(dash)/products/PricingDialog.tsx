@@ -1,5 +1,6 @@
 "use client";
 
+import { symbolLabel } from "@/lib/currency";
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { Modal } from "@/components/ui/Modal";
@@ -372,7 +373,7 @@ export function PricingDialog({
                                   // against.
                                   <span className="tabular-nums">
                                     {r.traderPrice
-                                      ? `${r.currencySymbol} ${r.traderPrice}`
+                                      ? `${symbolLabel(r.currencySymbol)} ${r.traderPrice}`
                                       : "—"}
                                   </span>
                                 ) : (
@@ -382,7 +383,7 @@ export function PricingDialog({
                                     error={sellErr}
                                     disabled={!canEdit}
                                     placeholder="Optional"
-                                    symbol={r.currencySymbol}
+                                    symbol={symbolLabel(r.currencySymbol)}
                                   />
                                 )}
                               </td>
@@ -402,7 +403,7 @@ export function PricingDialog({
                                         ? `Auto · ${r.primaryAutoPrice}`
                                         : "Enter price"
                                     }
-                                    symbol={r.currencySymbol}
+                                    symbol={symbolLabel(r.currencySymbol)}
                                   />
                                 </td>
                               ) : null}
@@ -420,7 +421,7 @@ export function PricingDialog({
                                   placeholder={
                                     r.autoPrice ? `Auto · ${r.autoPrice}` : "Enter price"
                                   }
-                                  symbol={r.currencySymbol}
+                                  symbol={symbolLabel(r.currencySymbol)}
                                 />
                               </td>
                               {/* 116 — Cross-sell MODE.

@@ -70,7 +70,7 @@ async function main(): Promise<void> {
   const actor = 1n;
 
   const tpl = await db.order.findFirst({
-    where: { type: 'drop_shipping', financeManaged: true, deletedAt: null, items: { some: { kind: 'primary' } } },
+    where: { type: 'drop_shipping', financeManaged: true, deletedAt: null, financeSettledAt: null, items: { some: { kind: 'primary' } } },
     include: { items: { where: { kind: 'primary' }, take: 1 } },
     orderBy: { id: 'desc' },
   });
@@ -78,15 +78,24 @@ async function main(): Promise<void> {
   const sku = tpl.items[0];
 
   const realTx = db.$transaction.bind(db);
-  const realOrder = Object.getOwnPropertyDescriptor(db, 'order');
+  const patched = ['order', 'orderFee', 'orderItem', 'orderLedger', 'orderPhaseApplied', 'orderStockMove', 'walletTxn', 'walletRollup', '$queryRaw', '$executeRaw'] as const;
+  const saved = patched.map((k) => [k, Object.getOwnPropertyDescriptor(db, k)] as const);
   let scenarios = 0;
   try {
     await realTx(
       async (tx: Tx) => {
         (db as unknown as { $transaction: unknown }).$transaction = async (fn: (t: Tx) => Promise<unknown>) => fn(tx);
-        Object.defineProperty(db, 'order', { value: tx.order, configurable: true });
-        Object.defineProperty(db, 'orderFee', { value: tx.orderFee, configurable: true });
-        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined };
+        // EVERY delegate the services touch must read/write through the ONE rolled-back
+        // transaction. A delegate left on the pool opens a second connection that waits
+        // (1205) on rows this transaction holds — the script then hangs until killed.
+        for (const k of patched) {
+          const v = (tx as never)[k];
+          Object.defineProperty(db, k, {
+            value: typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(tx) : v,
+            configurable: true,
+          });
+        }
+        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined, recordCritical: async () => undefined };
         (mutations as unknown as { invalidate: unknown }).invalidate = async () => undefined;
 
         // The profile that prices this order's per-unit fee.
@@ -236,7 +245,8 @@ async function main(): Promise<void> {
   } catch (e) {
     if (e !== ROLLBACK) throw e;
   } finally {
-    if (realOrder) Object.defineProperty(db, 'order', realOrder);
+    (db as unknown as { $transaction: unknown }).$transaction = realTx;
+    for (const [k, d] of saved) if (d) Object.defineProperty(db, k, d);
     await app.close();
   }
   console.log(`\n${scenarios} scenarios, ${checks} checks, ${failures} failure(s)`);

@@ -1,3 +1,4 @@
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
@@ -38,6 +39,7 @@ export class InsightsResolver {
     private readonly exports: InsightsExportService,
     private readonly authz: AuthzService,
     private readonly prisma: PrismaService,
+    private readonly scope: MerchantScopeService,
   ) {}
 
   private async scopeFilter(
@@ -46,6 +48,8 @@ export class InsightsResolver {
   ): Promise<ReportFilterInput> {
     const perms = await this.authz.getEffectivePermissions(me.id);
     if (perms.has('reports.view')) return filter;
+    // 127 — an active agency is AND-scoped to its merchant set.
+    if (perms.has('reports.viewAgency')) return this.scope.scopeReportFilter(me, filter);
     // A team lead opening ONE team member's report (Agents page -> Analytics).
     // Only `agents.viewReports` holders, and only for an account the agent-team
     // scope accepts — an Admin, a Merchant or a dual-role account answers

@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import Link from "next/link";
@@ -69,7 +70,7 @@ export function SkuStockPage({
   skuId: string;
 }) {
   const user = useDashboardUser();
-  const isMerchant = user?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(user?.roleKey);
   const canEdit = (user?.permissions ?? []).includes("products.stock");
 
   const [detail, setDetail] = React.useState<SkuStockDetail | null>(null);

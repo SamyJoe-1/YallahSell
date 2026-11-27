@@ -194,20 +194,29 @@ const ORDER_EXPORT_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
   "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, $types: [OrderType!], " +
-  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
+  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $ids: [ID!], $columns: [String!]";
 const ORDER_EXPORT_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "status: $status, statuses: $statuses, type: $type, types: $types, countryId: $countryId, " +
-  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
+  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, ids: $ids, columns: $columns";
 
 export async function startOrdersExport(
   args: Record<string, unknown>,
 ): Promise<ExportJob> {
+  // GraphQL silently ignores variables the operation does not declare, which
+  // turns a forgotten filter into "export EVERYTHING". Refuse instead.
+  const declared = new Set([...ORDER_EXPORT_VARS.matchAll(/\$(\w+):/g)].map((m) => m[1]));
+  const dropped = Object.entries(args)
+    .filter(([k, v]) => v !== undefined && !declared.has(k))
+    .map(([k]) => k);
+  if (dropped.length) {
+    throw new Error(`Export filter not supported: ${dropped.join(", ")}`);
+  }
   const res = await gql<{ ordersStartExport: ExportJob }>(
     `mutation StartOrdersExport(${ORDER_EXPORT_VARS}) {
        ordersStartExport(${ORDER_EXPORT_ARGS}) { ${FIELDS} }

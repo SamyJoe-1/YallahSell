@@ -74,6 +74,13 @@ export type NotificationType =
   | 'invoice.withdrawal_approved'
   | 'invoice.withdrawal_rejected'
   | 'invoice.wallet_reset'
+  // ── Agency subscriptions (131). `submitted` is staff-facing; the rest are
+  //    addressed to the one agency. ────────────────────────────────────────
+  | 'invoice.subscription_submitted'
+  | 'invoice.subscription_approved'
+  | 'invoice.subscription_rejected'
+  | 'invoice.subscription_due'
+  | 'invoice.subscription_expired'
   // ── System broadcast (the future manual push to all merchants) ────────────
   | 'system.announcement';
 
@@ -222,6 +229,11 @@ export const AUDIENCE: Record<NotificationType, AudienceSpec> = {
   'invoice.withdrawal_approved': { permission: null, addressed: true },
   'invoice.withdrawal_rejected': { permission: null, addressed: true },
   'invoice.wallet_reset': { permission: null, addressed: true },
+  'invoice.subscription_submitted': { permission: 'subscriptions.manage' },
+  'invoice.subscription_approved': { permission: null, addressed: true },
+  'invoice.subscription_rejected': { permission: null, addressed: true },
+  'invoice.subscription_due': { permission: null, addressed: true },
+  'invoice.subscription_expired': { permission: null, addressed: true },
 
   // A broadcast to everybody who can open the dashboard at all. `dashboard.view`
   // is the closest thing to "is a user of this platform" that is already a

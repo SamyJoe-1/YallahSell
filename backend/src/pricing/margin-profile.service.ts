@@ -70,7 +70,7 @@ export class MarginProfileService {
       this.rules.all(),
     ]);
     const needle = filter?.search?.trim().toLowerCase();
-    const labels = await this.labels(rows.map((r) => r.merchantId));
+    const labels = await this.labels(rows.flatMap((r) => [r.merchantId, r.agencyId]));
     return rows
       .filter(
         (r) =>
@@ -82,8 +82,24 @@ export class MarginProfileService {
           r,
           feeMap[r.countryId]?.operationFee ?? null,
           r.merchantId ? labels.get(r.merchantId) : undefined,
+          r.agencyId ? labels.get(r.agencyId) : undefined,
         ),
       );
+  }
+
+  /** 128 — an agency's own (read-only) rows. Cold-ish list: a few rows per agency. */
+  async listForAgency(agencyId: bigint): Promise<MarginProfileModel[]> {
+    const [rows, feeMap] = await Promise.all([
+      this.db.marginProfile.findMany({
+        where: { agencyId },
+        orderBy: { country: { nameEn: 'asc' } },
+        include: { country: { select: MarginProfileService.COUNTRY_SELECT } },
+      }),
+      this.rules.all(),
+    ]);
+    return rows.map((r) =>
+      MarginProfileService.toModel(r, feeMap[r.countryId]?.operationFee ?? null, undefined, undefined),
+    );
   }
 
   async byId(id: number): Promise<MarginProfileModel> {
@@ -93,11 +109,12 @@ export class MarginProfileService {
     });
     if (!row) throw AppException.notFound('That margin profile no longer exists.');
     const feeMap = await this.rules.all();
-    const labels = await this.labels([row.merchantId]);
+    const labels = await this.labels([row.merchantId, row.agencyId]);
     return MarginProfileService.toModel(
       row,
       feeMap[row.countryId]?.operationFee ?? null,
       row.merchantId ? labels.get(row.merchantId) : undefined,
+      row.agencyId ? labels.get(row.agencyId) : undefined,
     );
   }
 
@@ -120,6 +137,7 @@ export class MarginProfileService {
     r: Row,
     operationFee: string | null,
     merchantLabel?: string,
+    agencyLabel?: string,
   ): MarginProfileModel {
     const mp = r.merchantProfit;
     const sf = r.systemFee;
@@ -136,6 +154,8 @@ export class MarginProfileService {
       countryId: r.countryId,
       merchantId: r.merchantId ? String(r.merchantId) : undefined,
       merchantLabel,
+      agencyId: r.agencyId ? String(r.agencyId) : undefined,
+      agencyLabel,
       countryName: r.country.nameEn,
       countryCode: r.country.code,
       flagSvg: r.country.flagSvg ?? undefined,
@@ -234,7 +254,20 @@ export class MarginProfileService {
       if (!m) throw AppException.validation('Pick a merchant that still exists.');
     }
     const merchantKey = merchantId ?? 0n;
-    const idKey = { countryId_merchantKey: { countryId: input.countryId, merchantKey } };
+    // 128 — a third owner kind: an AGENCY (exclusive with a merchant, mirrors
+    // ck_margin_owner). The agency must be a real agencies row.
+    const agencyId = input.agencyId ? BigInt(input.agencyId) : null;
+    if (agencyId !== null) {
+      if (merchantId !== null) {
+        throw AppException.validation('A margin profile belongs to a merchant OR an agency, not both.');
+      }
+      const ag = await this.db.$queryRaw<{ user_id: bigint }[]>`SELECT user_id FROM agencies WHERE user_id = ${agencyId} LIMIT 1`;
+      if (ag.length === 0) throw AppException.validation('Pick an agency that still exists.');
+    }
+    const agencyKey = agencyId ?? 0n;
+    const idKey = {
+      countryId_merchantKey_agencyKey: { countryId: input.countryId, merchantKey, agencyKey },
+    };
 
     const before = await this.db.marginProfile.findUnique({ where: idKey });
     const row = await this.db.marginProfile.upsert({
@@ -243,6 +276,8 @@ export class MarginProfileService {
         countryId: input.countryId,
         merchantId,
         merchantKey,
+        agencyId,
+        agencyKey,
         ...amounts,
         // On create, "clear" and "not provided" are the same as omitting it
         // (column defaults to NULL); only a real policy is written.
@@ -262,7 +297,7 @@ export class MarginProfileService {
       entityType: 'margin-profile',
       entityId: row.id,
       entityLabel: country.nameEn,
-      summary: `${before ? 'Updated' : 'Created'} ${merchantId ? `private (merchant #${merchantId})` : 'public'} margin profile for ${country.nameEn}`,
+      summary: `${before ? 'Updated' : 'Created'} ${agencyId ? `agency (#${agencyId})` : merchantId ? `private (merchant #${merchantId})` : 'public'} margin profile for ${country.nameEn}`,
       actorId,
     });
     return String(row.id);

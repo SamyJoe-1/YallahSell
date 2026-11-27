@@ -117,7 +117,7 @@ async function main(): Promise<void> {
           fn: (t: Tx) => Promise<unknown>,
         ) => fn(tx);
         Object.defineProperty(db, 'order', { value: tx.order, configurable: true });
-        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined };
+        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined, recordCritical: async () => undefined };
         (mutations as unknown as { invalidate: unknown }).invalidate = async () => undefined;
 
         let combos = 0;

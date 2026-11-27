@@ -2,13 +2,15 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
-import { EditIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cells";
+import { EditIcon, EyeIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import {
   deleteProfileFee,
+  fetchAgencyProfileFees,
   fetchProfileFees,
   type ProfileFeeRow,
 } from "@/lib/api/finance";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { Modal, Spinner } from "@/components/ui/Modal";
@@ -32,6 +34,9 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
  */
 export default function ProfileFeesPage() {
   const { t } = useI18n();
+  // 128 — an agency sees ONLY its own profiles, read-only, with a View modal.
+  const isAgency = useDashboardUser()?.roleKey === "agency";
+  const [viewing, setViewing] = React.useState<ProfileFeeRow | null>(null);
   const router = useAppRouter();
   const [removing, setRemoving] = React.useState<ProfileFeeRow | null>(null);
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
@@ -98,7 +103,9 @@ export default function ProfileFeesPage() {
         key: "visibility",
         label: t("col.visibility"),
         render: (r) =>
-          r.public ? (
+          r.agencyId ? (
+            <Pill tone="warning">Agency · {r.agencyLabel ?? `#${r.agencyId}`}</Pill>
+          ) : r.public ? (
             <Pill tone="success">{t("cell.publicProfile")}</Pill>
           ) : (
             // Warning, not neutral: a private profile is one client's
@@ -161,7 +168,7 @@ export default function ProfileFeesPage() {
         columns={columns}
         filters={filters}
         rowKey={(r) => r.id}
-        load={fetchProfileFees}
+        load={isAgency ? fetchAgencyProfileFees : fetchProfileFees}
         showDate={false}
         refreshKey={refreshKey}
         headerActions={[
@@ -176,6 +183,14 @@ export default function ProfileFeesPage() {
           },
         ]}
         rowActions={[
+          {
+            key: "view",
+            label: "View",
+            icon: <EyeIcon />,
+            tone: "primary",
+            hidden: () => !isAgency,
+            onSelect: (r) => setViewing(r),
+          },
           {
             key: "edit",
             label: t("act.edit"),
@@ -195,6 +210,8 @@ export default function ProfileFeesPage() {
         ]}
       />
 
+      <AgencyProfileView row={viewing} onClose={() => setViewing(null)} />
+
       <DeleteProfileDialog
         row={removing}
         onClose={() => setRemoving(null)}
@@ -204,6 +221,73 @@ export default function ProfileFeesPage() {
         }}
       />
     </>
+  );
+}
+
+/**
+ * 128 — the agency's read-only view of one of ITS profiles: the four flags as
+ * plain Yes/No, then only the services that actually charge (amount > 0),
+ * grouped, in the country's currency.
+ */
+function AgencyProfileView({ row, onClose }: { row: ProfileFeeRow | null; onClose: () => void }) {
+  const yn = (b: boolean): string => (b ? "Yes" : "No");
+  const groups: Array<["call_center" | "logistic", string]> = [
+    ["call_center", "Call center"],
+    ["logistic", "Logistic"],
+  ];
+  return (
+    <Modal
+      open={row !== null}
+      onClose={onClose}
+      size="md"
+      title={row?.name ?? "Profile"}
+      description={row ? `${row.countryName} · ${row.currencyCode}` : undefined}
+      footer={
+        <Button size="sm" variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {row && (
+        <div className="flex flex-col gap-4 text-sm">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-2">
+            {([
+              ["Payment", row.payment],
+              ["Deduct product cost", row.deductCost],
+              ["Inventory", row.inventory],
+              ["Public", row.public],
+            ] as const).map(([k, v]) => (
+              <div key={k} className="flex items-center justify-between">
+                <dt className="text-[var(--text-muted)]">{k}</dt>
+                <dd className="font-medium">{yn(v)}</dd>
+              </div>
+            ))}
+          </dl>
+          {groups.map(([g, title]) => {
+            const lines = row.lines.filter((l) => l.group === g);
+            if (lines.length === 0) return null;
+            return (
+              <div key={g}>
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">{title}</div>
+                <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)]">
+                  {lines.map((l) => (
+                    <li key={l.key} className="flex items-center justify-between px-3 py-2">
+                      <span>{l.label}</span>
+                      <span className="font-medium tabular-nums">
+                        {l.amount} {row.currencyCode}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          {row.lines.length === 0 && (
+            <p className="text-[var(--text-muted)]">No service is charged on this profile.</p>
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }
 

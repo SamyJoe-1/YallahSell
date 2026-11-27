@@ -50,9 +50,9 @@ async function main(): Promise<void> {
         Object.defineProperty(db, 'order', { value: tx.order, configurable: true });
         Object.defineProperty(db, 'orderFee', { value: tx.orderFee, configurable: true });
         Object.defineProperty(db, 'userFeeWaiver', { value: tx.userFeeWaiver, configurable: true });
-        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined };
+        (mutations as unknown as { activity: unknown }).activity = { record: () => undefined, recordCritical: async () => undefined };
         (mutations as unknown as { invalidate: unknown }).invalidate = async () => undefined;
-        (creates as unknown as { activity: unknown }).activity = { record: () => undefined };
+        (creates as unknown as { activity: unknown }).activity = { record: () => undefined, recordCritical: async () => undefined };
         // Redis flag: forced "on" for the grant tests (the row decides), real otherwise.
         const realCache = (waiver as unknown as { cache: unknown }).cache;
         const setFlag = (on: boolean | null): void => {

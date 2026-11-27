@@ -76,7 +76,9 @@ export function StockFilterBar({
   const [open, setOpen] = React.useState(false);
 
   const user = useDashboardUser();
-  const staffScope = !!user?.permissions?.includes("reports.view");
+  const staffScope =
+    !!user?.permissions?.includes("reports.view") ||
+    !!user?.permissions?.includes("reports.viewAgency");
 
   React.useEffect(() => {
     fetchDialCodes()

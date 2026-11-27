@@ -393,6 +393,22 @@ export function fetchWalletTransactions(
  * params as `fetchWalletTransactions`; `wallet.viewAll` on the server. `userId`
  * in the URL is a filter here, not a scope boundary.
  */
+/** 127 — the agency's read-only feed (only its own merchants' transactions). */
+export function fetchAgencyTransactions(
+  q: URLSearchParams,
+): Promise<TablePage<WalletTxnRow>> {
+  return gql<{ agencyWalletTransactions: { rows: WalletTxnRow[]; pageInfo: PageInfo } }>(
+    `query AgencyWalletTransactions(${LIST_VARS}) {
+       agencyWalletTransactions(${LIST_ARGS}) {
+         rows { ${ROW_FIELDS} }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    listVars(q),
+    { auth: true },
+  ).then((r) => r.agencyWalletTransactions);
+}
+
 export function fetchAdminTransactions(
   q: URLSearchParams,
 ): Promise<TablePage<WalletTxnRow>> {

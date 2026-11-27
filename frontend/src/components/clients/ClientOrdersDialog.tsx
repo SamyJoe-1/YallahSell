@@ -1,5 +1,6 @@
 "use client";
 
+import { symbolLabel } from "@/lib/currency";
 import * as React from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Pill } from "@/components/table/cells";
@@ -73,7 +74,7 @@ export function ClientOrdersDialog({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold">{o.idLabel}</span>
                 <span className="text-sm font-semibold tabular-nums">
-                  {o.currencySymbol} {o.payable}
+                  {symbolLabel(o.currencySymbol)} {o.payable}
                 </span>
               </div>
               <div className="mt-1 flex items-center justify-between gap-2">

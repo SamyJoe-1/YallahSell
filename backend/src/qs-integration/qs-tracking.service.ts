@@ -34,7 +34,14 @@ export interface TrackingView extends TrackingTimeline {
 export interface Viewer {
   userId: bigint;
   viewAll: boolean;
+  /** 127 — an active agency's merchant set (own + members). */
+  agencyIds?: bigint[] | null;
 }
+
+const visibleTo = (v: Viewer, merchantId: bigint): boolean =>
+  v.viewAll ||
+  merchantId === v.userId ||
+  (v.agencyIds?.some((i) => i === merchantId) ?? false);
 
 interface ShipRow {
   id: bigint;
@@ -100,7 +107,7 @@ export class QsTrackingService {
         JOIN countries c ON c.id = o.country_id
        WHERE s.awb = ${awb.trim()} AND o.deleted_at IS NULL
        ORDER BY s.id DESC LIMIT 1`;
-    if (!row || (!v.viewAll && BigInt(row.merchant_id) !== v.userId)) {
+    if (!row || !visibleTo(v, BigInt(row.merchant_id))) {
       throw AppException.notFound('Shipment not found');
     }
     return row;
@@ -154,7 +161,7 @@ export class QsTrackingService {
         FROM qs_shipments s JOIN orders o ON o.id = s.order_id
        WHERE s.order_id = ${orderId} AND s.awb IS NOT NULL AND o.deleted_at IS NULL
        ORDER BY s.epoch DESC, s.id DESC LIMIT 1`;
-    if (!r || (!v.viewAll && BigInt(r.merchant_id) !== v.userId)) {
+    if (!r || !visibleTo(v, BigInt(r.merchant_id))) {
       throw AppException.notFound('Shipment not found');
     }
     return r.awb;

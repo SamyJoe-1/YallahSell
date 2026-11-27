@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pill } from "@/components/table/cells";
 import { useI18n } from "@/lib/i18n";
+import { symbolLabel } from "@/lib/currency";
 import { notify } from "@/lib/notify";
 import { ImageZoom } from "@/components/ui/ImageZoom";
 import { Card, CardButton, Empty } from "./ui";
@@ -411,7 +412,7 @@ function UpsellQtyDialog({
             Editable only with `orders.sellPrice.edit` (and never on Services). */}
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-            {t("orders.unitPrice")} ({currency})
+            {t("orders.unitPrice")} ({symbolLabel(currency)})
           </span>
           <input
             inputMode="decimal"
@@ -735,7 +736,7 @@ function EditLineDialog({
         </label>
         {showPrice && (
           <label className="text-xs font-medium text-[var(--text-muted)]">
-            {t("orders.unitPrice")} ({currency})
+            {t("orders.unitPrice")} ({symbolLabel(currency)})
             <input
               inputMode="decimal"
               value={price}

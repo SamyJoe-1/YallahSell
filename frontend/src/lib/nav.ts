@@ -395,6 +395,13 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/margin-profiles",
             permission: "margin-profiles.view",
           },
+          {
+            // 131 — what agencies pay us (staff review their payment claims).
+            key: "finance-subscriptions",
+            labelKey: "nav.subscriptions",
+            href: "/subscriptions",
+            permission: "subscriptions.manage",
+          },
         ],
       },
       {
@@ -677,6 +684,83 @@ const MERCHANT_SECTIONS: NavSection[] = [
 ];
 
 /**
+ * The agency sidebar (127) — a FIXED, curated list like the merchant one. An
+ * agency is "a merchant that also sees its merchants": every page below is
+ * server-scoped to its merchant set, and none of them carries an order/product
+ * mutation. Not present on purpose: Users, Cold Orders, Countries, Website
+ * Integration, Content, Access Control, Archive, Blog, Settings, Agent
+ * Performance, Service Requests, Traders.
+ */
+const AGENCY_SECTIONS: NavSection[] = [
+  {
+    key: "agency",
+    labelKey: "nav.store",
+    entries: [
+      { key: "get-started", labelKey: "nav.getStarted", icon: "rocket", href: "/dashboard/get-started" },
+      {
+        key: "reports",
+        labelKey: "nav.reports",
+        icon: "analytics",
+        children: [
+          { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
+          { key: "reports-stock", labelKey: "nav.stockManagement", href: "/stock-management" },
+          { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
+          { key: "reports-operation", labelKey: "nav.operationPerformance", href: "/operation-performance" },
+        ],
+      },
+      { key: "agency-merchants", labelKey: "nav.merchants", icon: "marketers", href: "/merchants", permission: "agency.merchants.view" },
+      { key: "products", labelKey: "nav.products", icon: "products", href: "/products" },
+      {
+        key: "orders",
+        labelKey: "nav.orders",
+        icon: "orders",
+        permission: "orders.viewAgency",
+        children: [
+          { key: "agency-drop-shipping", labelKey: "nav.merchantsDropshipping", href: "/orders/merchants?type=drop_shipping" },
+          { key: "agency-call-center", labelKey: "nav.merchantsCallCenter", href: "/orders/merchants?type=call_center" },
+          { key: "agency-logistic", labelKey: "nav.merchantsLogistic", href: "/orders/merchants?type=logistic" },
+          { key: "agency-full-operation", labelKey: "nav.merchantsFullOperation", href: "/orders/merchants?type=full_operation" },
+        ],
+      },
+      {
+        key: "finance",
+        labelKey: "nav.finance",
+        icon: "wallet",
+        children: [
+          { key: "finance-wallets", labelKey: "nav.wallets", href: "/wallets", permission: "wallet.viewAgency" },
+          { key: "finance-transactions", labelKey: "nav.transactions", href: "/transactions", permission: "wallet.viewAgency" },
+          { key: "finance-bank-accounts", labelKey: "nav.bankAccounts", href: "/bank-accounts", permission: "wallet.bankAccounts.manageAgency" },
+          { key: "finance-profile-fees", labelKey: "nav.profileFees", href: "/profile-fees", permission: "profile-fees.viewAgency" },
+          { key: "finance-margin-profiles", labelKey: "nav.marginProfiles", href: "/margin-profiles", permission: "margin-profiles.viewAgency" },
+          { key: "finance-subscriptions", labelKey: "nav.subscriptions", href: "/subscriptions", permission: "subscriptions.viewOwn" },
+        ],
+      },
+      {
+        key: "stores",
+        labelKey: "nav.stores",
+        icon: "marketers",
+        children: [
+          { key: "stores-integrations", labelKey: "nav.integrations", href: "/integrations" },
+          { key: "stores-all", labelKey: "nav.allStores", href: "/stores", permission: "landing-pages.viewAgency" },
+        ],
+      },
+      {
+        // I9 — the agency pays its own fee bill and has its own account.
+        key: "my-account-group",
+        labelKey: "nav.myAccount",
+        icon: "user",
+        children: [
+          { key: "my-account", labelKey: "nav.myAccount", href: "/account" },
+          { key: "my-wallet", labelKey: "nav.wallet", href: "/wallet" },
+          { key: "my-invoices", labelKey: "nav.allInvoices", href: "/my-invoices" },
+          { key: "my-bank-accounts", labelKey: "nav.bankAccounts", href: "/my-bank-accounts" },
+        ],
+      },
+    ],
+  },
+];
+
+/**
  * The Blog dashboard's sidebar (every route under /blog-admin). Same shell,
  * same permission filter — just a different tree. The last entry leads back.
  */
@@ -716,10 +800,11 @@ export function visibleSections(
   source: NavSection[] = NAV_SECTIONS,
 ): NavSection[] {
   const has = (p?: string) => !p || permissions.includes(p);
-  if (roleKey === "merchant" && source === NAV_SECTIONS) {
+  if ((roleKey === "merchant" || roleKey === "agency") && source === NAV_SECTIONS) {
+    const fixed = roleKey === "agency" ? AGENCY_SECTIONS : MERCHANT_SECTIONS;
     // The merchant menu is a fixed list, but an entry that DECLARES a permission (e.g. API Manager,
     // granted per user/role) must still be hidden without it. Entries with no permission are untouched.
-    return MERCHANT_SECTIONS.map((s) => ({
+    return fixed.map((s) => ({
       ...s,
       entries: s.entries
         .filter((e) => has(e.permission))

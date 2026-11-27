@@ -38,6 +38,13 @@ export class MarginProfileResolver {
     return this.profiles.byId(Number(id));
   }
 
+  /** 128 — an agency sees ONLY its own rows, read-only. */
+  @Query(() => [MarginProfileModel])
+  @Permissions('margin-profiles.viewAgency')
+  agencyMarginProfiles(@CurrentUser() me: AuthContextUser): Promise<MarginProfileModel[]> {
+    return this.profiles.listForAgency(me.id);
+  }
+
   @Mutation(() => ID)
   @Permissions('margin-profiles.manage')
   saveMarginProfile(

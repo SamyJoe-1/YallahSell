@@ -561,6 +561,12 @@ export class OrderMoneyModel {
   giftOverflow!: string;
 
   @Field(() => String, { nullable: true }) feesTotal!: string | null;
+  @Field(() => ID, {
+    nullable: true,
+    description:
+      '130: the AGENCY that is charged the fees of this order (Billing on agency), or null = the merchant. When set, the merchant-facing figures (payout, profit, net) carry NO operation fees; feesTotal / deliveryFee / callcenterFee / rtoFee stay the TRUE fees for staff and the agency.',
+  })
+  feePayerId!: string | null;
   @Field({ description: 'True once money has actually moved in the ledger.' })
   isSettled!: boolean;
 

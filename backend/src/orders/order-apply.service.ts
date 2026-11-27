@@ -102,6 +102,8 @@ export interface ApplyContext {
   deductCost: boolean;
   /** 122 — frozen at creation: this order was granted free of fees. Accrues nothing, settles no fee leg. */
   feeFree: boolean;
+  /** 130 — frozen at creation: the AGENCY that is charged this order's fees. null = the merchant. */
+  feePayerId?: bigint | null;
   /**
    * 094 (was the boolean `paid`): `unpaid` → `paid` (Set as paid) → `refunded`
    * (Refund). Only `unpaid` on a delivered finance-managed order is read as
@@ -901,6 +903,21 @@ export class OrderApplyService {
   }
 
   /**
+   * 130 — who is CHARGED this order's fees: the frozen `orders.fee_payer_id`, or
+   * null = the merchant. A caller that built its context without the column (an
+   * older CLI select) falls back to ONE primary-key read instead of silently
+   * billing the merchant — a wrong payer is a money bug, not a missing field.
+   */
+  private async payerOf(tx: Tx, order: ApplyContext): Promise<bigint | null> {
+    if (order.feePayerId !== undefined) return order.feePayerId;
+    const row = await tx.order.findUnique({
+      where: { id: order.id },
+      select: { feePayerId: true },
+    });
+    return row?.feePayerId ?? null;
+  }
+
+  /**
    * Move money at the billing point.
    *
    * Only ever sums fees at the order's CURRENT epoch — which is why Reset needs
@@ -950,6 +967,14 @@ export class OrderApplyService {
 
     const rows: Prisma.OrderLedgerCreateManyInput[] = [];
 
+    // 130 — BILLING ON AGENCY. Every fee row below that used to debit the
+    // merchant debits the PAYER instead (an agency). The company side is
+    // untouched, so company rows are byte-identical to a payer-less order, and
+    // the order's ledger still sums to the same total (the merchant's net rises
+    // by exactly what the payer's row falls by).
+    const payerId = await this.payerOf(tx, order);
+    const feeUserId = payerId ?? order.merchantId;
+
     // ── The operation fees (drop-shipping only) ─────────────────────────────
     // Drop-shipping carries no fee profile — WE are the operation. Its billable
     // events are the shipment itself (the delivery leg when the order arrives,
@@ -978,7 +1003,7 @@ export class OrderApplyService {
             {
               orderId: order.id,
               epoch: order.epoch,
-              userId: order.merchantId,
+              userId: feeUserId,
               account: 'fees',
               amount: rtoFee.negated(),
               reason: 'settle',
@@ -1007,7 +1032,7 @@ export class OrderApplyService {
       rows.push({
         orderId: order.id,
         epoch: order.epoch,
-        userId: order.merchantId,
+        userId: feeUserId,
         account: 'fees',
         amount: feesTotal.negated(),
         reason: 'settle',
@@ -1039,14 +1064,19 @@ export class OrderApplyService {
         order,
         rollUp(lines as LineInput[], order.primaryTotal, order.deductCost),
       );
+      // 130 — with a payer, the drop-shipping delivery / call-center / RTO legs
+      // are NOT subtracted from the merchant's primary net; the payer is charged
+      // them as an explicit fees row below. (The snapshot columns still record
+      // the TRUE legs, so reports and the Finance card stay right.)
+      const legsToMerchant = payerId === null;
       const s = settle({
         primaryTotal: order.primaryTotal,
         primaryCostTotal: totals.primaryCostTotal,
         // The resolved rates, not the pre-settlement columns (which are still
         // 0.00 on a drop-shipping order that has never been here before).
-        deliveryFee,
-        rtoFee,
-        callcenterFee,
+        deliveryFee: legsToMerchant ? deliveryFee : ZERO,
+        rtoFee: legsToMerchant ? rtoFee : ZERO,
+        callcenterFee: legsToMerchant ? callcenterFee : ZERO,
         liftTotal: totals.liftTotal,
         liftCostTotal: totals.liftCostTotal,
         freeGiftCost: totals.freeGiftCost,
@@ -1055,6 +1085,22 @@ export class OrderApplyService {
       marketerPrimaryNet = s.marketerPrimaryNet;
       marketerLiftNet = s.marketerLiftNet;
       companyLiftNet = s.companyLiftNet;
+
+      if (payerId !== null) {
+        // A delivered drop-shipping order: the legs the merchant would have paid.
+        // (RTO on a returned order never reaches this block — see `earns`.)
+        const legs = deliveryFee.add(callcenterFee);
+        if (!legs.isZero() && order.feeProfileId === null) {
+          rows.push({
+            orderId: order.id,
+            epoch: order.epoch,
+            userId: payerId,
+            account: 'fees',
+            amount: legs.negated(),
+            reason: 'settle',
+          });
+        }
+      }
 
       if (!s.marketerPrimaryNet.isZero()) {
         rows.push({
@@ -1103,6 +1149,8 @@ export class OrderApplyService {
         })),
       });
       await this.wallet.onSettled(tx, order);
+      // 130 — the payer's own wallet row for this settlement (no-op without a payer).
+      if (payerId !== null) await this.wallet.onAgencyFee(tx, order, payerId);
     }
 
     // 099 — the merchant's referrer earns his per-country commission on a
@@ -1457,12 +1505,19 @@ export class OrderApplyService {
     // `marketer_primary`, which was just reversed whole — so those legs would
     // quietly be handed back. They are fees for work done like any other: post
     // them as explicit `fees` rows so they stay charged.
+    // 130 — with a payer the legs were never inside the merchant's primary net:
+    // the payer's explicit fees row from settlement (-legs) already stands (fees
+    // are not reversed by a refund), so the MERCHANT half of the pair is not
+    // posted. The COMPANY half still is — it is what keeps the company's rows
+    // identical to a payer-less refund, and (payer -legs, company +legs) nets to 0
+    // exactly like the control's (merchant -legs, company +legs).
     if (order.feeProfileId === null) {
+      const payerRefund = (await this.payerOf(tx, order)) !== null;
       const kept = order.deliveryFee.add(order.callcenterFee);
       if (!kept.isZero()) {
         const base = toBase(kept, order.exchangeRate);
-        rows.push(
-          {
+        if (!payerRefund) {
+          rows.push({
             orderId: order.id,
             epoch: order.epoch,
             userId: order.merchantId,
@@ -1470,7 +1525,9 @@ export class OrderApplyService {
             amount: kept.negated(),
             baseAmount: base.negated(),
             reason: 'refund',
-          },
+          });
+        }
+        rows.push(
           {
             orderId: order.id,
             epoch: order.epoch,
@@ -1667,10 +1724,17 @@ export class OrderApplyService {
     // type already has the snapshot on the row.
     let deliveryFee = order.deliveryFee;
     let callcenterFee = order.callcenterFee;
+    const payerId = await this.payerOf(tx, order);
     if (order.feeProfileId === null) {
       const resolved = await this.resolveShipmentFees(tx, order);
       deliveryFee = resolved.deliveryFee;
       callcenterFee = resolved.callcenterFee;
+    }
+    // 130 — the payer, not the merchant, bears every fee: the merchant's
+    // estimate (Estimated Revenue card) carries none of them.
+    if (payerId !== null) {
+      deliveryFee = new D(0);
+      callcenterFee = new D(0);
     }
 
     const s = settle({
@@ -1687,7 +1751,9 @@ export class OrderApplyService {
     // Profile fees are charged to the merchant at settlement and reduce what
     // lands in his wallet; fold the accrual in so the estimate matches.
     const feesAccrued =
-      order.feeProfileId === null
+      payerId !== null
+        ? new D(0)
+        : order.feeProfileId === null
         ? await this.projectedUnitFees(tx, order, lines)
         : ((
             await tx.orderFee.aggregate({

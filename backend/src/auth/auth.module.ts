@@ -19,6 +19,6 @@ import { LegacyLinkModule } from '../legacy-link/legacy-link.module';
     AuthThrottleService,
     GqlAuthGuard,
   ],
-  exports: [TokenService, GqlAuthGuard],
+  exports: [TokenService, GqlAuthGuard, AuthThrottleService],
 })
 export class AuthModule {}

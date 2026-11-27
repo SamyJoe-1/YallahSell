@@ -1,5 +1,6 @@
 "use client";
 
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { BankAccountsTable } from "@/components/invoices/BankAccountsTable";
 
 /**
@@ -11,5 +12,7 @@ import { BankAccountsTable } from "@/components/invoices/BankAccountsTable";
  * payment is recorded against. One primary per merchant.
  */
 export default function BankAccountsPage() {
-  return <BankAccountsTable scope="admin" />;
+  const user = useDashboardUser();
+  // 127 — an agency adds/edits its merchants' accounts (no delete, no primary).
+  return <BankAccountsTable scope={user?.roleKey === "agency" ? "agency" : "admin"} />;
 }

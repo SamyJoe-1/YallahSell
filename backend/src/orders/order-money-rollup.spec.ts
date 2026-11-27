@@ -94,3 +94,25 @@ describe('day helpers', () => {
     expect(isLocalMidnight(new Date(2026, 9, 14, 0, 1))).toBe(false);
   });
 });
+
+describe('snapOf — billing on agency (130)', () => {
+  it('an order whose fees an agency pays carries NONE of them in the merchant-facing margin', () => {
+    const pay = snapOf(
+      row({ status: 'delivered', fee_payer_id: 99n, fees_total: D(5), rto_fee: D(0) }),
+    )!;
+    const own = snapOf(row({ status: 'delivered', fees_total: D(5) }))!;
+    // 500 − 200 cost, with no delivery(30) / call-center(10) / profile fees(5).
+    expect(pay.margin.toFixed(2)).toBe('300.00');
+    expect(pay.retFees.toFixed(2)).toBe('0.00');
+    // The same order billed to the merchant keeps every fee.
+    expect(own.margin.toFixed(2)).toBe('255.00');
+  });
+
+  it('a returned order: the RTO fee is the payer’s too', () => {
+    const pay = snapOf(
+      row({ status: 'returned', fee_payer_id: 99n, rto_fee: D(12), delivery_fee: D(0), callcenter_fee: D(0) }),
+    )!;
+    expect(pay.retFees.toFixed(2)).toBe('0.00');
+    expect(pay.margin.toFixed(2)).toBe('300.00');
+  });
+});

@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { SITE } from "@/lib/marketing/content";
+import { fetchMyAgencyContact } from "@/lib/api/agency";
 
 /**
  * Sidebar footer widget — the permanent occupant of the bottom slot (which used
@@ -68,14 +69,31 @@ function PhoneGlyph({ size = 13 }: { size?: number }) {
 export function ContactWidget({ collapsed }: { collapsed: boolean }) {
   const { t } = useI18n();
   const label = t("shell.contactUs");
+  // 127 — a merchant under an agency reaches ITS agency, not the platform.
+  const [agencyPhone, setAgencyPhone] = React.useState<{ href: string; display: string } | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    fetchMyAgencyContact()
+      .then((c) => {
+        if (!live || !c?.phone) return;
+        const dial = (c.dial ?? "").replace(/D/g, "");
+        setAgencyPhone({ href: `https://wa.me/${dial}${c.phone}`, display: `+${dial} ${c.phone}` });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const waHref = agencyPhone?.href ?? SITE.whatsapp;
+  const waDisplay = agencyPhone?.display ?? SITE.whatsappDisplay;
 
   if (collapsed) {
     return (
       <a
-        href={SITE.whatsapp}
+        href={waHref}
         target="_blank"
         rel="noopener noreferrer"
-        title={`${label} — ${SITE.whatsappDisplay}`}
+        title={`${label} — ${waDisplay}`}
         className="mx-auto grid h-9 w-9 place-items-center rounded-full text-white shadow-[0_2px_8px_-4px_rgba(18,140,126,.55)] outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         style={{ background: `linear-gradient(135deg, ${WA_GREEN}, #128C7E)` }}
       >
@@ -131,13 +149,13 @@ export function ContactWidget({ collapsed }: { collapsed: boolean }) {
             dir="ltr"
             className="truncate font-mono text-[12px] font-bold text-[var(--text-heading)]"
           >
-            {SITE.whatsappDisplay}
+            {waDisplay}
           </span>
         </span>
       </div>
 
       <a
-        href={SITE.whatsapp}
+        href={waHref}
         target="_blank"
         rel="noopener noreferrer"
         className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-md)] py-[7px] text-[12.5px] font-bold text-white shadow-[0_2px_8px_-4px_rgba(18,140,126,.55)] outline-none transition-transform hover:scale-[1.02] focus-visible:ring-2 focus-visible:ring-[var(--ring)]"

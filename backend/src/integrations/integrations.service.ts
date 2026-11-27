@@ -1,3 +1,4 @@
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { ORDER_DOC_NS } from '../orders/orders.cache';
 import { WebhookShield } from './webhook.shield';
 import { Injectable, Logger } from '@nestjs/common';
@@ -154,7 +155,23 @@ export class IntegrationsService {
     private readonly config: ConfigService,
     private readonly google: GoogleOAuthService,
     private readonly shield: WebhookShield,
+    private readonly scope: MerchantScopeService,
   ) {}
+
+  /**
+   * 127 — the merchant set of an ACTIVE agency caller (members + itself), or
+   * null for anyone else (including staff, who use `viewAll`). One cached read.
+   */
+  private async agencyIds(actorId: bigint): Promise<bigint[] | null> {
+    const held = await this.authz.getEffectivePermissions(actorId);
+    if (held.has('integrations.viewAll') || !held.has('integrations.viewAgency')) return null;
+    const sc = await this.scope.resolve(
+      actorId,
+      { all: 'integrations.viewAll', agency: 'integrations.viewAgency', self: 'integrations.view' },
+      held,
+    );
+    return sc.kind === 'agency' ? sc.ids : null;
+  }
 
   // ── Identity & scope ───────────────────────────────────────────────────────
 
@@ -173,7 +190,18 @@ export class IntegrationsService {
     const isOperator = await this.authz.hasAny(actorId, [
       'integrations.viewAll',
     ]);
-    if (!isOperator) return actorId;
+    if (!isOperator) {
+      // 127 — an agency may name one of ITS merchants; anything else is "mine".
+      const ag = requestedUserId ? await this.agencyIds(actorId) : null;
+      if (ag && /^d+$/.test(requestedUserId as string)) {
+        const want = BigInt(requestedUserId as string);
+        if (!ag.some((i) => i === want)) {
+          throw AppException.notFound('That merchant no longer exists.');
+        }
+        return want;
+      }
+      return actorId;
+    }
     // Operator asking for one merchant's rows; otherwise unrestricted.
     if (requestedUserId) {
       try {
@@ -199,6 +227,15 @@ export class IntegrationsService {
   ): Promise<IntegrationPageModel> {
     const owner = await this.scopeFor(actorId, args.userId);
     const canViewPii = await this.authz.hasAll(actorId, ['users.viewPii']);
+
+    // 127 — an agency with no merchant picked sees every row of its set
+    // (paged in SQL like the staff list; never the per-owner cached document).
+    if (owner === actorId && !args.userId) {
+      const ag = await this.agencyIds(actorId);
+      if (ag) {
+        return this.withFailedCounts(await this.listFromDb(args, ag, canViewPii));
+      }
+    }
 
     // A merchant's own list is small, cached whole, and filtered in memory —
     // one Redis GET serves a page change. The cross-merchant list is unbounded
@@ -333,12 +370,14 @@ export class IntegrationsService {
   /** The cross-merchant list. Pages and counts in SQL — never materialised. */
   private async listFromDb(
     args: IntegrationListArgs,
-    owner: bigint | null,
+    owner: bigint | bigint[] | null,
     canViewPii: boolean,
   ): Promise<IntegrationPageModel> {
     const where: Prisma.IntegrationWhereInput = {
       deletedAt: null,
-      ...(owner !== null ? { userId: owner } : {}),
+      ...(owner !== null
+        ? { userId: Array.isArray(owner) ? { in: owner } : owner }
+        : {}),
       ...(args.type ? { type: args.type as never } : {}),
       ...(args.market ? { market: args.market as never } : {}),
       ...(args.countryId ? { countryId: args.countryId } : {}),
@@ -727,6 +766,9 @@ export class IntegrationsService {
   private async assertOwner(rowUserId: bigint, actorId: bigint): Promise<void> {
     if (rowUserId === actorId) return;
     if (await this.authz.hasAny(actorId, ['integrations.viewAll'])) return;
+    // 127 — a member of the caller's agency.
+    const ag = await this.agencyIds(actorId);
+    if (ag?.some((i) => i === rowUserId)) return;
     // NOT FOUND, not FORBIDDEN: "forbidden" confirms the row exists, which
     // turns the id space into an oracle for enumerating other merchants'
     // connections. The caller learns exactly what a non-existent id would tell
@@ -851,7 +893,7 @@ export class IntegrationsService {
       throw AppException.validation('Pick a profile fee for this connection.');
     }
     const profile = await this.db.profileFee.findFirst({
-      where: { id },
+      where: { id, agencyId: null }, // 128: agency profiles are never selectable
       select: {
         id: true,
         countryId: true,
@@ -932,6 +974,7 @@ export class IntegrationsService {
     const rows = await this.db.profileFee.findMany({
       where: {
         countryId,
+        agencyId: null, // 128: agency profiles are never selectable
         operation: wantsDropship ? 'dropshipping' : { not: 'dropshipping' },
         ...(staff ? {} : { public: true }),
       },
@@ -1491,6 +1534,8 @@ export class IntegrationsService {
     if (!row) return null;
     if (row.userId === actorId) return row.id;
     if (await this.authz.hasAny(actorId, ['integrations.viewAll'])) return row.id;
+    const ag = await this.agencyIds(actorId);
+    if (ag?.some((i) => i === row.userId)) return row.id;
     return null;
   }
 

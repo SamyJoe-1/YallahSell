@@ -459,6 +459,7 @@ export class OrderIngestService {
             merchantId: ctx.merchantId,
             merchantKey: ctx.shape.merchantKey,
             feeProfileId: ctx.feeProfileId,
+            feePayerId: ctx.feePayerId ?? null,
             ...dropColumns(ctx.dropProfile),
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,

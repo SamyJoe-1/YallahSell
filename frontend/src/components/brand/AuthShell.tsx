@@ -8,7 +8,14 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
  * top-left, light/dark toggle top-right, a bottom skyline so the page feels
  * like a contained surface, and the form card centered in the viewport.
  */
-export function AuthShell({ children }: { children: React.ReactNode }) {
+export function AuthShell({
+  children,
+  brand,
+}: {
+  children: React.ReactNode;
+  /** Agency branding (127): logo centered at the top of the form card. */
+  brand?: { name: string; logoUrl: string | null } | null;
+}) {
   return (
     <div className="cs-spotlight relative flex min-h-dvh flex-col">
       <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
@@ -23,7 +30,19 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8">
-        <div className="w-full max-w-md">{children}</div>
+        <div className="w-full max-w-md">
+          {brand?.logoUrl ? (
+            <div className="mb-4 flex justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element -- remote API origin, fixed box */}
+              <img
+                src={brand.logoUrl}
+                alt={brand.name}
+                className="h-20 w-auto max-w-[240px] object-contain"
+              />
+            </div>
+          ) : null}
+          {children}
+        </div>
       </main>
 
       {/* Bottom skyline — static shapes anchoring the layout. */}

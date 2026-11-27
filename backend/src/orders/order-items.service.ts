@@ -126,6 +126,7 @@ export class OrderItemsService {
         deductCost: true,
 
         feeFree: true,
+        feePayerId: true,
         liftTotal: true,
       },
     });

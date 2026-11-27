@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import { currencyLabel } from "@/lib/currency";
 import * as React from "react";
@@ -573,7 +574,7 @@ export function OrderStatusStrip({
   refreshKey = 0,
 }: Props) {
   const { t } = useI18n();
-  const isMerchant = useDashboardUser()?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(useDashboardUser()?.roleKey);
   const cardGroups = isMerchant ? MERCHANT_CARD_GROUPS : ORDER_CARD_GROUPS;
   const mobileColumns = isMerchant ? MERCHANT_MOBILE_COLUMNS : MOBILE_COLUMNS;
   const router = useAppRouter();

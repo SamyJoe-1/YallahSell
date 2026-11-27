@@ -74,6 +74,8 @@ export interface ReportScope {
   dateField: ReportDateField;
   countryIds?: number[];
   merchantId?: bigint;
+  /** 127 — an agency's merchant set; ANDed with `merchantId`. */
+  agencyScope?: { ids: bigint[]; token: string };
   agentId?: bigint;
   productId?: bigint;
   /** `orders.type` IN (…). Sorted, de-duplicated; absent = every type. */
@@ -106,6 +108,13 @@ export function scopeWhere(scope: ReportScope): Prisma.Sql {
   }
   if (scope.merchantId != null) {
     parts.push(Prisma.sql`o.merchant_id = ${scope.merchantId}`);
+  }
+  if (scope.agencyScope) {
+    parts.push(
+      scope.agencyScope.ids.length
+        ? Prisma.sql`o.merchant_id IN (${Prisma.join(scope.agencyScope.ids)})`
+        : Prisma.sql`1 = 0`,
+    );
   }
   if (scope.agentId != null) {
     parts.push(Prisma.sql`o.agent_id = ${scope.agentId}`);

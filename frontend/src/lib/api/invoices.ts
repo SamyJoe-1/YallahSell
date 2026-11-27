@@ -96,6 +96,33 @@ const PAYMENT_FIELDS = `
 
 // ── Admin: the Invoices table ───────────────────────────────────────────────
 
+/** 127 — the agency's read-only Wallets page (only its own merchants). */
+export function fetchAgencyMerchantInvoices(
+  q: URLSearchParams,
+): Promise<TablePage<MerchantInvoiceRow>> {
+  return gql<{
+    agencyMerchantInvoices: { rows: MerchantInvoiceRow[]; pageInfo: PageInfo };
+  }>(
+    `query AgencyMerchantInvoices($page: Int, $perPage: Int, $search: String, $dir: SortDir) {
+       agencyMerchantInvoices(page: $page, perPage: $perPage, search: $search, dir: $dir) {
+         rows {
+           userId userLabel direction bankAccountId bankLabel
+           amountSrc currencyCode amountBase balanceBase
+           openRequest { ${PAYMENT_FIELDS} }
+         }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    {
+      page: Number(q.get("page") ?? 1) || 1,
+      perPage: Number(q.get("perPage") ?? 25) || 25,
+      search: q.get("search") || undefined,
+      dir: q.get("dir") === "asc" ? "asc" : "desc",
+    },
+    { auth: true },
+  ).then((r) => r.agencyMerchantInvoices);
+}
+
 export function fetchMerchantInvoices(
   q: URLSearchParams,
 ): Promise<TablePage<MerchantInvoiceRow>> {

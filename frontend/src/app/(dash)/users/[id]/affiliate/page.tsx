@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
+import { AgencyCard } from "./AgencyCard";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { CountryFlag } from "@/lib/flag";
 import { notify } from "@/lib/notify";
@@ -69,7 +70,7 @@ function AffiliateView({ userId }: { userId: string }) {
 
   const link =
     profile?.code && typeof window !== "undefined"
-      ? `${window.location.origin}/register?ref=${profile.code}`
+      ? `${window.location.origin}/register/${profile.code}`
       : null;
   const codeValid = CODE_RE.test(code);
 
@@ -396,6 +397,8 @@ function AffiliateView({ userId }: { userId: string }) {
           </CardBody>
         </Card>
       </div>
+
+      <AgencyCard userId={userId} code={profile.code} />
     </div>
   );
 }

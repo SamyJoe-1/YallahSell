@@ -15,6 +15,7 @@ import { AppException } from '../common/errors/app.exception';
 import { timezoneForCountry } from '../common/datetime/country-timezone';
 import { assertActorOutranksTarget } from '../authz/rank';
 import { USER_SCOPE_ALLOWED_PERMISSIONS } from '../authz/user-scope-permissions';
+import { AGENCY_SCOPE_ALLOWED_PERMISSIONS } from '../authz/agency-scope-permissions';
 import { resolvePhoneForSave } from '../common/phone/phone.guard';
 import {
   ACCESS_LINK_TTL_SEC,
@@ -616,7 +617,7 @@ export class AdminCrudService {
     const data = {
       name: input.name,
       key: input.key,
-      scope: input.scope as 'admin' | 'user',
+      scope: input.scope as 'admin' | 'user' | 'agency',
       description: input.description ?? null,
     };
 
@@ -626,17 +627,18 @@ export class AdminCrudService {
     // key like `users.view` to `merchant` with nothing to catch it, and every
     // holder of that role gets it instantly on the next cache miss. See
     // USER_SCOPE_ALLOWED_PERMISSIONS for the incident this closes.
-    if (data.scope === 'user' && input.permissionIds && input.permissionIds.length > 0) {
+    if ((data.scope === 'user' || data.scope === 'agency') && input.permissionIds && input.permissionIds.length > 0) {
+      const allowedSet = data.scope === 'agency' ? AGENCY_SCOPE_ALLOWED_PERMISSIONS : USER_SCOPE_ALLOWED_PERMISSIONS;
       const requested = await this.prisma.permission.findMany({
         where: { id: { in: input.permissionIds.map((p) => BigInt(p)) } },
         select: { key: true },
       });
       const disallowed = requested
         .map((p) => p.key)
-        .filter((key) => !USER_SCOPE_ALLOWED_PERMISSIONS.has(key));
+        .filter((key) => !allowedSet.has(key));
       if (disallowed.length > 0) {
         throw AppException.validation(
-          `A user-scope role cannot hold staff-only permission${disallowed.length === 1 ? '' : 's'}: ${disallowed.join(', ')}.`,
+          `A ${data.scope}-scope role cannot hold staff-only permission${disallowed.length === 1 ? '' : 's'}: ${disallowed.join(', ')}.`,
         );
       }
     }
@@ -856,6 +858,15 @@ export class AdminCrudService {
           const toAdd = [...want].filter((r) => !have.has(r));
           const toRemove = [...have].filter((r) => !want.has(r));
 
+          // The agency role only works together with an `agencies` row: keep the
+          // two in step so assigning it from here just works.
+          const touched = [...toAdd, ...toRemove];
+          const agencyIds = touched.length
+            ? (await tx.role.findMany({ where: { id: { in: touched }, scope: 'agency' }, select: { id: true } })).map((r) => r.id)
+            : [];
+          const grantsAgency = toAdd.some((r) => agencyIds.includes(r));
+          const dropsAgency = toRemove.some((r) => agencyIds.includes(r));
+
           if (toRemove.length) {
             await tx.userRole.deleteMany({
               where: { userId: user.id, roleId: { in: toRemove } },
@@ -866,6 +877,15 @@ export class AdminCrudService {
               data: toAdd.map((roleId) => ({ userId: user.id, roleId })),
               skipDuplicates: true,
             });
+          }
+          if (grantsAgency) {
+            await tx.agency.upsert({
+              where: { userId: user.id },
+              create: { userId: user.id, active: true, createdBy: actorId ?? user.id },
+              update: { active: true },
+            });
+          } else if (dropsAgency) {
+            await tx.agency.updateMany({ where: { userId: user.id }, data: { active: false } });
           }
         }
         return user.id;

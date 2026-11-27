@@ -52,6 +52,7 @@ const SELECT = {
   deductCost: true,
 
   feeFree: true,
+  feePayerId: true,
   feeProfileId: true,
   primaryTotal: true,
   deliveryFee: true,

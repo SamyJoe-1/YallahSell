@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import { useParams } from "next/navigation";
@@ -88,7 +89,7 @@ export default function OrderViewPage() {
   // editable surface (status, client, lines, calls), so a merchant landing here
   // by a typed URL or a stale link gets 403, not the page. The backend `order`
   // query stays open to him (the popup uses it); the block is the route.
-  const isMerchant = useDashboardUser()?.roleKey === "merchant";
+  const isMerchant = hasMerchantActions(useDashboardUser()?.roleKey);
 
   const [order, setOrder] = React.useState<OrderDetail | null>(null);
   const [activity, setActivity] = React.useState<OrderActivityRow[]>([]);

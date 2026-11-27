@@ -18,6 +18,8 @@ describe('AdminCrudService.saveUser — role reconciliation', () => {
 
     const tx = {
       user: { update: txUserUpdate, create: jest.fn() },
+      role: { findMany: jest.fn().mockResolvedValue([]) },
+      agency: { upsert: jest.fn(), updateMany: jest.fn() },
       userRole: {
         findMany: txRoleFindMany,
         deleteMany: txRoleDeleteMany,

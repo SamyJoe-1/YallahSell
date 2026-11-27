@@ -21,7 +21,7 @@
  * doesn't lag a stale generation.
  */
 
-import { PERMISSIONS, SELLER_PERMS } from './permissions.mjs';
+import { PERMISSIONS, SELLER_PERMS, AGENCY_PERMS, AGENCY_ONLY_KEYS } from './permissions.mjs';
 
 /** Every permission key, in declaration order. */
 export const ALL_PERMISSION_KEYS = PERMISSIONS.map(([k]) => k);
@@ -140,7 +140,7 @@ const TOP_TIER_ONLY_KEYS = [
 ];
 
 const developerPerms = ALL_PERMISSION_KEYS;
-const superAdminPerms = without(ALL_PERMISSION_KEYS, TOGGLER_SETTINGS_KEYS);
+const superAdminPerms = without(ALL_PERMISSION_KEYS, TOGGLER_SETTINGS_KEYS, AGENCY_ONLY_KEYS);
 const adminPerms = without(superAdminPerms, DELETE_GRANTS_KEYS, TOP_TIER_ONLY_KEYS);
 const moderationPerms = without(adminPerms, MODERATION_LOCKED_KEYS);
 
@@ -327,6 +327,13 @@ export const ROLES = [
     scope: 'user',
     description: 'Standard merchant account.',
     permissions: SELLER_PERMS,
+  },
+  {
+    key: 'agency',
+    name: 'Agency',
+    scope: 'agency',
+    description: 'Agency account: a merchant that also sees its own merchants (read-only on their data). Created by staff only.',
+    permissions: AGENCY_PERMS,
   },
 ];
 

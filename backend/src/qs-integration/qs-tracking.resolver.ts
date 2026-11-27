@@ -1,3 +1,4 @@
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { UseGuards } from '@nestjs/common';
 import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { AppException } from '../common/errors/app.exception';
@@ -23,12 +24,17 @@ export class ShipmentTrackingResolver {
   constructor(
     private readonly tracking: QsTrackingService,
     private readonly authz: AuthzService,
+    private readonly scope: MerchantScopeService,
   ) {}
 
   private async viewer(me: AuthContextUser) {
+    const sc = await this.scope
+      .resolve(me.id, { all: 'orders.viewAll', agency: 'orders.viewAgency', self: 'orders.view' })
+      .catch(() => ({ kind: 'self', id: me.id }) as const);
     return {
       userId: me.id,
-      viewAll: await this.authz.hasAll(me.id, ['orders.viewAll']),
+      viewAll: sc.kind === 'all',
+      agencyIds: sc.kind === 'agency' ? sc.ids : null,
     };
   }
 

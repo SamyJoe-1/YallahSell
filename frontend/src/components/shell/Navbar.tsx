@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import Link from "next/link";
@@ -420,7 +421,7 @@ export function Navbar({
         >
           {t("shell.profile")}
         </DropdownItem>
-        {user?.roleKey === "merchant" ? (
+        {hasMerchantActions(user?.roleKey) ? (
           <>
             <DropdownItem
               icon={<Icon name="wallet" size={14} />}

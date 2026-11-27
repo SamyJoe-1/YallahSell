@@ -43,6 +43,9 @@ export interface ProfileFeeRow {
   idSuffix: string | null;
   inventory: boolean;
   public: boolean;
+  /** 128 — set = an AGENCY profile (replaces the public one for that agency's merchants). */
+  agencyId?: string | null;
+  agencyLabel?: string | null;
   /** 098 — phase switches; true/true on everything but private drop-shipping. */
   callCenterOn: boolean;
   logisticOn: boolean;
@@ -58,7 +61,7 @@ export interface FeeOption {
 }
 
 const ROW_FIELDS = `id name countryId countryName countryCode flagSvg currencyCode
-  operation payment deductCost idPrefix idSuffix inventory public callCenterOn logisticOn lineCount
+  operation payment deductCost idPrefix idSuffix inventory public agencyId agencyLabel callCenterOn logisticOn lineCount
   lines { key group label labelKey amount }`;
 
 /**
@@ -81,8 +84,8 @@ export async function fetchProfileFees(
   q: URLSearchParams,
 ): Promise<TablePage<ProfileFeeRow>> {
   const res = await gql<{ profileFees: ProfileFeeRow[] }>(
-    `query ProfileFees($countryId: Int, $operation: ProfileOperation, $operations: [ProfileOperation!], $public: Boolean, $search: String) {
-       profileFees(countryId: $countryId, operation: $operation, operations: $operations, public: $public, search: $search) {
+    `query ProfileFees($countryId: Int, $operation: ProfileOperation, $operations: [ProfileOperation!], $public: Boolean, $search: String, $includeAgency: Boolean) {
+       profileFees(countryId: $countryId, operation: $operation, operations: $operations, public: $public, search: $search, includeAgency: $includeAgency) {
          ${ROW_FIELDS}
        }
      }`,
@@ -98,6 +101,9 @@ export async function fetchProfileFees(
             ? false
             : undefined,
       search: q.get("search") || undefined,
+      // 128 — the staff list shows agency profiles too (a pill marks them);
+      // every picker omits this and never sees them.
+      includeAgency: true,
     },
     { auth: true },
   );
@@ -196,6 +202,8 @@ export interface SaveProfileFeeInput {
   idSuffix?: string | null;
   inventory: boolean;
   public: boolean;
+  /** 128 — owner agency (create only; forces private). */
+  agencyId?: string;
   /** 098 — only honoured on a PRIVATE dropshipping profile. */
   callCenterOn?: boolean;
   logisticOn?: boolean;
@@ -214,6 +222,35 @@ export async function saveProfileFee(
     { auth: true },
   );
   return res.saveProfileFee;
+}
+
+/** 128 — an agency's OWN profiles (flags + only fee lines > 0), read-only. */
+export async function fetchAgencyProfileFees(
+  q: URLSearchParams,
+): Promise<TablePage<ProfileFeeRow>> {
+  const res = await gql<{ agencyProfileFees: ProfileFeeRow[] }>(
+    `query AgencyProfileFees { agencyProfileFees { ${ROW_FIELDS} } }`,
+    {},
+    { auth: true },
+  );
+  const rows = res.agencyProfileFees;
+  const perPage = Number(q.get("perPage") ?? 25) || 25;
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const page = Math.min(Math.max(1, Number(q.get("page") ?? 1) || 1), totalPages);
+  const slice = rows.slice((page - 1) * perPage, page * perPage);
+  return {
+    rows: slice,
+    pageInfo: {
+      page,
+      perPage,
+      total,
+      totalPages,
+      from: total === 0 ? 0 : (page - 1) * perPage + 1,
+      to: total === 0 ? 0 : (page - 1) * perPage + slice.length,
+      clamped: false,
+    },
+  };
 }
 
 export async function deleteProfileFee(id: string): Promise<void> {

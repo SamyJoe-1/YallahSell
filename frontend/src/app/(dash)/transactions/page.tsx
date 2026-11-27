@@ -15,11 +15,13 @@ import type { BulkAction, Column, FilterDef } from "@/components/table/types";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import {
   fetchAdminTransactions,
+  fetchAgencyTransactions,
   deleteWalletTxn,
   fetchWalletTransaction,
   setWalletTxnStatus,
@@ -100,6 +102,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 
 export default function TransactionsPage() {
   const router = useAppRouter();
+  const isAgency = useDashboardUser()?.roleKey === "agency"; // 127 — read-only scoped view
   const { t } = useI18n();
 
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -339,7 +342,7 @@ export default function TransactionsPage() {
         columns={columns}
         filters={filters}
         rowKey={(r) => r.id}
-        load={fetchAdminTransactions}
+        load={isAgency ? fetchAgencyTransactions : fetchAdminTransactions}
         refreshKey={refreshKey}
         showDate
         bulkActions={bulkActions}

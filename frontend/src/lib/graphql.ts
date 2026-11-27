@@ -95,7 +95,9 @@ async function raw<T>(
         "Content-Type": "application/json",
         // Perf correlation (x-cs-nav / x-cs-page): lets the backend attribute
         // this operation to the page & navigation that triggered it.
-        ...getPerfHeaders(),
+        // perf.ts is a client module: calling it during SSR throws, which used
+        // to surface as "Unable to reach the server" on every server-side query.
+        ...(typeof window !== "undefined" ? getPerfHeaders() : {}),
         ...browserTimeZoneHeader(),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
@@ -115,6 +117,10 @@ async function raw<T>(
     return json;
   } catch (e) {
     if (e instanceof NetworkError) throw e;
+    // Server-side the browser never sees this, so say what really failed.
+    if (typeof window === "undefined") {
+      console.error("[gql] server-side request failed", graphqlUrl(), e, (e as { cause?: unknown })?.cause);
+    }
     // fetch rejects for DNS/refused/CORS/offline/abort — none of which the
     // server ever saw.
     connection.reportUnreachable();
@@ -157,7 +163,7 @@ export async function gql<T>(
         return gql<T>(query, variables, { ...options, retry: true });
     }
 
-    diagGqlTiming(operationName(query), clientMs, serverMs, code);
+    if (typeof window !== "undefined") diagGqlTiming(operationName(query), clientMs, serverMs, code);
     // Debug Mode: even when the UI renders a friendly alert, the full
     // developer detail from the API lands in the console.
     if (getRuntimeConfig().debugMode && err.extensions?.debug) {
@@ -175,7 +181,7 @@ export async function gql<T>(
     );
   }
 
-  diagGqlTiming(operationName(query), clientMs, serverMs);
+  if (typeof window !== "undefined") diagGqlTiming(operationName(query), clientMs, serverMs);
   return json.data as T;
 }
 

@@ -40,7 +40,7 @@ declare global {
   }
 }
 
-export function LoginForm() {
+export function LoginForm({ codeSuffix = "" }: { codeSuffix?: string }) {
   const router = useAppRouter();
   useRedirectIfAuthenticated(router, me);
   const [identifier, setIdentifier] = React.useState("");
@@ -216,7 +216,7 @@ export function LoginForm() {
           />
           <div className="flex items-center justify-between">
             <Checkbox label="Remember me" defaultChecked />
-            <Link href="/forgot-password" className="text-sm font-medium text-primary-600 hover:underline dark:text-primary-300">
+            <Link href={`/forgot-password${codeSuffix}`} className="text-sm font-medium text-primary-600 hover:underline dark:text-primary-300">
               Forgot password?
             </Link>
           </div>
@@ -264,7 +264,7 @@ export function LoginForm() {
 
         <p className="text-center text-sm text-[var(--text-muted)]">
           New to YallahSell?{" "}
-          <Link href="/register" className="font-semibold text-primary-600 hover:underline dark:text-primary-300">
+          <Link href={`/register${codeSuffix}`} className="font-semibold text-primary-600 hover:underline dark:text-primary-300">
             Create an account
           </Link>
         </p>

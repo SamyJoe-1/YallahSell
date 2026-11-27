@@ -1,4 +1,5 @@
 "use client";
+import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
@@ -1293,7 +1294,7 @@ export default function OrdersPage() {
   // — collapses into the shared "Options" trigger (`menu: true`), exactly like
   // the Users section. This changes NOTHING for a merchant: they hold none of
   // those grants, so all they ever saw (and still see) is the bare "View".
-  const isMerchantUser = user?.roleKey === "merchant";
+  const isMerchantUser = hasMerchantActions(user?.roleKey);
   const rowActions: Array<RowAction<OrderRow>> = [
     {
       key: "view",
