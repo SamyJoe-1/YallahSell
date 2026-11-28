@@ -31,6 +31,49 @@ export async function moveTotals(
   }
 }
 
+/**
+ * Keep `product_country_offers.available_units` (what the Products list and the
+ * storefront read) in step with a stock move on `product_skus`.
+ *
+ * A DELTA, not a re-SUM: under REPEATABLE READ two orders on different SKUs of
+ * the same product would each aggregate a snapshot that misses the other's
+ * commit and the last writer would store a stale total. An atomic
+ * `available_units + d` is correct under any interleaving.
+ *
+ * Counts only what the rollup counts — platform stock (owner_key = 0), active,
+ * not deleted. Offers are locked in ascending (product, country) order, after
+ * the SKU rows and the sku_list totals (the same order `adjustStock` uses).
+ */
+export async function moveOfferUnits(
+  tx: Tx,
+  moves: ReadonlyArray<[bigint, number]>,
+): Promise<void> {
+  const skuIds = moves.filter(([, d]) => d !== 0).map(([id]) => id);
+  if (skuIds.length === 0) return;
+  const rows = await tx.productSku.findMany({
+    where: { id: { in: skuIds }, ownerKey: 0, active: true, deletedAt: null },
+    select: { id: true, productId: true, countryId: true },
+  });
+  const delta = new Map<string, { productId: number; countryId: number; d: number }>();
+  const byId = new Map(moves);
+  for (const r of rows) {
+    const k = `${r.productId}:${r.countryId}`;
+    const cur = delta.get(k) ?? { productId: r.productId, countryId: r.countryId, d: 0 };
+    cur.d += byId.get(r.id) ?? 0;
+    delta.set(k, cur);
+  }
+  const ordered = [...delta.values()].sort(
+    (a, b) => a.productId - b.productId || a.countryId - b.countryId,
+  );
+  for (const { productId, countryId, d } of ordered) {
+    if (d === 0) continue;
+    await tx.$executeRaw`
+      UPDATE product_country_offers
+         SET available_units = CAST(GREATEST(CAST(available_units AS SIGNED) + ${d}, 0) AS UNSIGNED)
+       WHERE product_id = ${productId} AND country_id = ${countryId}`;
+  }
+}
+
 /** The sku_list ids of these product_skus rows, as a map row id → list id. */
 export async function listIdsOf(
   tx: Tx,

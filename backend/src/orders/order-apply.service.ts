@@ -60,7 +60,7 @@ import {
 } from '../notifications/stock-band.service';
 import type { StagedNotification } from '../notifications/notifications.types';
 import { WalletWriteService } from '../wallet/wallet-write.service';
-import { listIdsOf, moveTotals } from '../sku-list/sku-list.store';
+import { listIdsOf, moveOfferUnits, moveTotals } from '../sku-list/sku-list.store';
 
 /** Round half-up to 2dp — money boundary rounding, applied once. */
 const D = Prisma.Decimal;
@@ -535,6 +535,8 @@ export class OrderApplyService {
 
     // 073: the physical totals, after every owner row (lock order: rows → totals).
     await moveTotals(tx, totalDeltas);
+    // …and the Products list / storefront rollup, in the same transaction.
+    await moveOfferUnits(tx, units.map(([skuId, qty]) => [skuId, -qty]));
 
     // ▲ THE FLAG, written in the same transaction as the moves that justify it.
     // Nothing else in the system may set this column.
@@ -663,6 +665,7 @@ export class OrderApplyService {
       });
     }
     await moveTotals(tx, totalDeltas);
+    await moveOfferUnits(tx, outstanding.map((o) => [o.skuId, o.qty]));
 
     if (outstanding.length > 0) {
       await tx.order.update({

@@ -3788,7 +3788,7 @@ type Mutation {
   Bulk mark-read — the full-page table’s row-selection action. At most 200 ids; non-numeric ids are ignored.
   """
   markNotificationsRead(ids: [ID!]!): Boolean!
-  merchantDeleteMyProduct(productId: Int!, merchantId: String): Boolean!
+  merchantDeleteMyProduct(merchantId: String, productId: Int!): Boolean!
   merchantSaveProducts(input: SaveMyProductsInput!): Int!
 
   """
@@ -5243,8 +5243,8 @@ input ProductInput {
   isDropshipping: Boolean! = true
   isWholesale: Boolean! = false
   keywords: String
-  offers: [ProductOfferInput!]! = []
   merchantId: String
+  offers: [ProductOfferInput!]! = []
   slug: String
   sortOrder: Int! = 0
   thumbnail: String

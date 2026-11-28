@@ -86,6 +86,8 @@
     "orders:sync-final-price:dev": "ts-node -r tsconfig-paths/register src/cli/sync-final-price.ts",
     "merchant:fix-cost": "node dist/src/cli/fix-merchant-cost.js",
     "merchant:fix-cost:dev": "ts-node -r tsconfig-paths/register src/cli/fix-merchant-cost.ts",
+    "offers:resync-units": "node dist/src/cli/resync-offer-units.js",
+    "offers:resync-units:dev": "ts-node -r tsconfig-paths/register src/cli/resync-offer-units.ts",
     "sku:cross-sell-mode": "node dist/src/cli/set-cross-sell-mode.js",
     "sku:cross-sell-mode:dev": "ts-node -r tsconfig-paths/register src/cli/set-cross-sell-mode.ts",
     "products:import-services": "node dist/src/cli/import-service-products.js",
