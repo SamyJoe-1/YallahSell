@@ -46,6 +46,8 @@
     "orders:resettle-lift:prod": "node dist/src/cli/resettle-lift.js",
     "orders:resettle-unit-fees": "ts-node -r tsconfig-paths/register src/cli/resettle-unit-fees.ts",
     "orders:resettle-unit-fees:prod": "node dist/src/cli/resettle-unit-fees.js",
+    "orders:reprice-fees": "ts-node -r tsconfig-paths/register src/cli/reprice-order-fees.ts",
+    "orders:reprice-fees:prod": "node dist/src/cli/reprice-order-fees.js",
     "orders:resettle-lift": "ts-node -r tsconfig-paths/register src/cli/resettle-lift.ts",
     "softdelete:verify": "ts-node -r tsconfig-paths/register src/cli/soft-delete-verify.ts",
     "purge:verify": "ts-node -r tsconfig-paths/register src/cli/purge-verify.ts",
