@@ -30,6 +30,9 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { SoftDeleteService } from '../soft-delete/soft-delete.service';
 import { AppException } from '../common/errors/app.exception';
+import { MerchantScopeService } from '../scope/merchant-scope.service';
+import { assertMember } from '../scope/merchant-scope';
+import { IsNumberString } from 'class-validator';
 import { Prisma } from '../prisma/catalog/generated';
 import { CARD_SELECT, CatalogService } from '../catalog/catalog.service';
 import { CatalogSearchService } from '../catalog/catalog.search.service';
@@ -67,6 +70,8 @@ export class MarketplacePickPageModel {
 
 @InputType()
 export class MarketplacePickArgs {
+  /** Agency only: act as this merchant (must be in its scope). */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
   /** Product name, SKU code or product ID. */
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) search?: string;
   /** Category slug — same key the catalog's category filter uses. */
@@ -99,6 +104,8 @@ export class MarketplacePickFiltersModel {
 
 @InputType()
 export class SaveMyProductsInput {
+  /** Agency only: act as this merchant (must be in its scope). */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
   @Field(() => [Int])
   @IsArray()
   @ArrayNotEmpty()
@@ -116,7 +123,25 @@ export class MerchantProductsResolver {
     private readonly archive: SoftDeleteService,
     private readonly catalog: CatalogService,
     private readonly search: CatalogSearchService,
+    private readonly scope: MerchantScopeService,
   ) {}
+
+  /**
+   * Whose My Products a call acts on: the caller, or - for an ACTIVE agency - one
+   * of its merchants. Anything outside the scope is not-found, never trusted.
+   */
+  private async target(me: AuthContextUser, merchantId?: string | null): Promise<bigint> {
+    if (!merchantId || merchantId === me.id.toString()) return me.id;
+    const sc = await this.scope.resolve(me.id, {
+      all: 'products.viewAll',
+      agency: 'products.viewAgency',
+      self: 'products.view',
+    });
+    if (sc.kind !== 'agency') throw AppException.forbidden();
+    const t = BigInt(merchantId);
+    assertMember(sc, t, 'Merchant');
+    return t;
+  }
 
   /** Drop-shipping products a merchant may pick: live, shown, not deleted. */
   private static pickable(): Prisma.ProductWhereInput {
@@ -199,7 +224,7 @@ export class MerchantProductsResolver {
           `SELECT product_id FROM merchant_saved_products WHERE merchant_id = ? AND product_id IN (${rows
             .map(() => '?')
             .join(',')})`,
-          me.id,
+          await this.target(me, input.merchantId),
           ...rows.map((r) => r.id),
         )
       : [];
@@ -220,6 +245,7 @@ export class MerchantProductsResolver {
     @Args('input') input: SaveMyProductsInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<number> {
+    const owner = await this.target(me, input.merchantId);
     const ids = [...new Set(input.ids)];
     // Re-validated server-side: never trust that the client only sent pickable ids.
     const ok = await this.db.product.findMany({
@@ -232,7 +258,7 @@ export class MerchantProductsResolver {
     const placeholders = ok.map(() => '(?, ?)').join(',');
     await this.db.$executeRawUnsafe(
       `INSERT IGNORE INTO merchant_saved_products (merchant_id, product_id) VALUES ${placeholders}`,
-      ...ok.flatMap((r) => [me.id, r.id]),
+      ...ok.flatMap((r) => [owner, r.id]),
     );
     await this.cache.bumpVersion('admincount');
     return ok.length;
@@ -247,11 +273,13 @@ export class MerchantProductsResolver {
   @Permissions('products.request')
   async merchantDeleteMyProduct(
     @Args('productId', { type: () => Int }) productId: number,
+    @Args('merchantId', { type: () => String, nullable: true }) merchantId: string | undefined,
     @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
+    const owner = await this.target(me, merchantId);
     const removed = await this.db.$executeRawUnsafe(
       'DELETE FROM merchant_saved_products WHERE merchant_id = ? AND product_id = ?',
-      me.id,
+      owner,
       productId,
     );
     if (removed > 0) {
@@ -263,11 +291,11 @@ export class MerchantProductsResolver {
     // refused products staff created for him, or that he lists via his SKUs.)
     const [mySkus, created] = await Promise.all([
       this.db.productSku.findMany({
-        where: { productId, merchantId: me.id, deletedAt: null },
+        where: { productId, merchantId: owner, deletedAt: null },
         select: { id: true },
       }),
       this.db.product.findFirst({
-        where: { id: productId, deletedAt: null, createdBy: me.id },
+        where: { id: productId, deletedAt: null, createdBy: owner },
         select: { id: true },
       }),
     ]);
@@ -283,7 +311,7 @@ export class MerchantProductsResolver {
         WHERE product_id = ? AND deleted_at IS NULL
           AND (merchant_id IS NULL OR merchant_id <> ?)`,
       productId,
-      me.id,
+      owner,
     );
     if (created && Number(others?.n ?? 0) === 0) {
       await this.archive.archive('product', String(productId), me.id);

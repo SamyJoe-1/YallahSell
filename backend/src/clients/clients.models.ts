@@ -26,7 +26,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PageInfoModel } from '../admin/admin.models';
-import { AdminListArgs, SortDir } from '../admin/admin.args';
+import { AdminListArgs, DatePreset, SortDir } from '../admin/admin.args';
 import { ClientGroupRefModel } from './client-groups.models';
 
 /** The five sidebar pages of /clients. `hidden` and `fresh` are staff-only. */
@@ -62,6 +62,25 @@ export class ClientListArgs {
   @IsString()
   @MaxLength(120)
   search?: string;
+
+  /** Client creation window (the Date filter beside the search box). */
+  @Field(() => DatePreset, { defaultValue: DatePreset.all })
+  @IsIn(Object.values(DatePreset))
+  datePreset: DatePreset = DatePreset.all;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  @Matches(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/)
+  dateFrom?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  @Matches(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/)
+  dateTo?: string;
 
   /** Multi-choice filters. statuses / merchantIds / productIds must all hold on ONE live order of the client. */
   @Field(() => [String], { nullable: true })

@@ -62,7 +62,11 @@ export function IntegrationWizard({
   const router = useAppRouter();
   const me = useDashboardUser();
   const editing = Boolean(integrationId);
-  const isAdmin = (me?.permissions ?? []).includes("integrations.viewAll");
+  // Staff (viewAll) and an agency (viewAgency) both pick the merchant the
+  // connection is for; the server asserts the pick is inside the agency scope.
+  const isAdmin = (me?.permissions ?? []).some(
+    (p) => p === "integrations.viewAll" || p === "integrations.viewAgency",
+  );
 
   const [step, setStep] = React.useState(initialType && !integrationId ? 1 : 0);
   const [type, setType] = React.useState<IntegrationType>(initialType ?? "shopify");

@@ -1077,6 +1077,12 @@ export class ProductInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
 
   /**
+   * Agency only: create/edit this product AS that merchant. The resolver checks
+   * the id is inside the agency scope; any other caller sending it is ignored.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
+
+  /**
    * Optimistic-concurrency token — the `updatedAt` the form was loaded with.
    * The save refuses if the stored row has moved since. A product form is open
    * for minutes across six steps; without this, the second of two admins

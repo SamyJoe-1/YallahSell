@@ -786,6 +786,8 @@ export async function fetchMarketplacePicks(opts: {
   locale: string;
   page: number;
   perPage?: number;
+  /** Agency only: the merchant whose "saved" flags to show. */
+  merchantId?: string;
 }): Promise<{ rows: MarketplacePick[]; total: number }> {
   const res = await gql<{
     merchantMarketplaceProducts: { rows: MarketplacePick[]; total: number };
@@ -803,6 +805,7 @@ export async function fetchMarketplacePicks(opts: {
         category: opts.category || undefined,
         country: opts.country || undefined,
         locale: opts.locale,
+        merchantId: opts.merchantId || undefined,
         page: opts.page,
         perPage: opts.perPage ?? 24,
       },
@@ -813,24 +816,24 @@ export async function fetchMarketplacePicks(opts: {
 }
 
 /** Add the picked Dropshipping products to My Products. Returns how many were added. */
-export async function saveMyProducts(ids: number[]): Promise<number> {
+export async function saveMyProducts(ids: number[], merchantId?: string): Promise<number> {
   const res = await gql<{ merchantSaveProducts: number }>(
     `mutation SaveMyProducts($input: SaveMyProductsInput!) {
        merchantSaveProducts(input: $input)
      }`,
-    { input: { ids } },
+    { input: { ids, merchantId: merchantId || undefined } },
     { auth: true },
   );
   return res.merchantSaveProducts;
 }
 
 /** Remove a picked product from My Products, or delete a service product he created. */
-export async function deleteMyProduct(productId: number): Promise<void> {
+export async function deleteMyProduct(productId: number, merchantId?: string): Promise<void> {
   await gql<{ merchantDeleteMyProduct: boolean }>(
-    `mutation DeleteMyProduct($productId: Int!) {
-       merchantDeleteMyProduct(productId: $productId)
+    `mutation DeleteMyProduct($productId: Int!, $merchantId: String) {
+       merchantDeleteMyProduct(productId: $productId, merchantId: $merchantId)
      }`,
-    { productId },
+    { productId, merchantId: merchantId || null },
     { auth: true },
   );
 }

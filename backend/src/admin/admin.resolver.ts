@@ -1,3 +1,4 @@
+import { assertMember } from '../scope/merchant-scope';
 import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { FEE_OPTIONS } from '../finance/fee-options';
 import { Prisma } from '../prisma/catalog/generated';
@@ -961,7 +962,21 @@ export class AdminResolver {
     const canManage = perms.has('products.manage');
     const isMerchant = !canManage && perms.has('products.request');
     if (!canManage && !isMerchant) throw AppException.forbidden();
-    return this.products.save(input, me.id, isMerchant);
+    // An ACTIVE agency may act as one of ITS merchants: same merchant-shaped
+    // save, owned by that merchant. Never trusted — asserted against the scope.
+    let ownerId = me.id;
+    if (isMerchant && input.merchantId && input.merchantId !== me.id.toString()) {
+      const sc = await this.scope.resolve(me.id, {
+        all: 'products.viewAll',
+        agency: 'products.viewAgency',
+        self: 'products.view',
+      });
+      if (sc.kind !== 'agency') throw AppException.forbidden();
+      const target = BigInt(input.merchantId);
+      assertMember(sc, target, 'Merchant');
+      ownerId = target;
+    }
+    return this.products.save(input, me.id, isMerchant, ownerId);
   }
 
   // ── The product's dedicated pages ──────────────────────────────────────────

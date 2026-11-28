@@ -31,7 +31,8 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
 import { absoluteMediaUrl } from '../common/public-urls';
-import { paginate } from '../admin/admin.util';
+import { paginate, resolveDateWindow } from '../admin/admin.util';
+import type { DatePreset } from '../admin/admin.args';
 import { GeoService } from '../geo/geo.service';
 import { ActivityService } from '../activity/activity.service';
 import { OrderCreateService } from '../orders/order-create.service';
@@ -82,6 +83,15 @@ export interface ClientFilters {
   merchantIds?: string[];
   productIds?: string[];
   groupIds?: string[];
+  /** Client creation window, half-open [dateGte, dateLt). */
+  dateGte?: Date;
+  dateLt?: Date;
+}
+
+/** The Date filter's preset / bounds -> the window fields of ClientFilters. */
+export function dateFilters(preset: DatePreset, from?: string, to?: string): Pick<ClientFilters, 'dateGte' | 'dateLt'> {
+  const w = resolveDateWindow(preset, from, to);
+  return { dateGte: w.gte, dateLt: w.lt };
 }
 
 const LIST_TTL = 30;
@@ -206,6 +216,9 @@ export class ClientsService {
       }
     }
 
+    if (f.dateGte) where.push(Prisma.sql`c.created_at >= ${f.dateGte}`);
+    if (f.dateLt) where.push(Prisma.sql`c.created_at < ${f.dateLt}`);
+
     // Order-based filters: ONE live order of the client must satisfy all that are set.
     const toIds = (a?: string[]): bigint[] => (a ?? []).filter((x) => /^\d+$/.test(x)).map((x) => BigInt(x));
     const orderLegs: Prisma.Sql[] = [];
@@ -253,6 +266,7 @@ export class ClientsService {
       merchantIds: args.merchantIds,
       productIds: args.productIds,
       groupIds: args.groupIds,
+      ...dateFilters(args.datePreset, args.dateFrom, args.dateTo),
     };
     const from = ClientsService.source(v, args.tab, args.search, filters);
 

@@ -193,7 +193,7 @@ export class IntegrationsService {
     if (!isOperator) {
       // 127 — an agency may name one of ITS merchants; anything else is "mine".
       const ag = requestedUserId ? await this.agencyIds(actorId) : null;
-      if (ag && /^d+$/.test(requestedUserId as string)) {
+      if (ag && /^\d+$/.test(requestedUserId as string)) {
         const want = BigInt(requestedUserId as string);
         if (!ag.some((i) => i === want)) {
           throw AppException.notFound('That merchant no longer exists.');
@@ -1007,7 +1007,23 @@ export class IntegrationsService {
     // A merchant's own id is FORCED. Sending someone else's is not an error to
     // report, it is a value to drop — same treatment as ProfileFee's
     // call-center booleans.
-    const owner = isOperator && input.userId ? BigInt(input.userId) : actorId;
+    // 127 — an ACTIVE agency may create for one of ITS merchants (asserted
+    // against the scope; an outside id is not-found, never trusted).
+    let owner = actorId;
+    if (input.userId && /^\d+$/.test(input.userId)) {
+      if (isOperator) {
+        owner = BigInt(input.userId);
+      } else {
+        const ag = await this.agencyIds(actorId);
+        if (ag) {
+          const want = BigInt(input.userId);
+          if (!ag.some((i) => i === want)) {
+            throw AppException.notFound('That merchant no longer exists.');
+          }
+          owner = want;
+        }
+      }
+    }
 
     const country = await this.db.country.findFirst({
       where: { id: input.countryId, deletedAt: null },

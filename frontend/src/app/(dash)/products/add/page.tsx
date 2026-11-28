@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import {
   fetchMarketplacePicks,
   fetchPickerFilters,
@@ -49,6 +50,16 @@ export default function MerchantAddProductPage() {
   const [loading, setLoading] = React.useState(true);
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const [saving, setSaving] = React.useState(false);
+  // AGENCY: acts as one of ITS merchants (scoped list; server re-checks scope).
+  const isAgency = me?.roleKey === "agency";
+  const [merchantId, setMerchantId] = React.useState("");
+  const [merchantChoices, setMerchantChoices] = React.useState<SelectOption[]>([]);
+  React.useEffect(() => {
+    if (!isAgency) return;
+    fetchOrderMarketers("", 50)
+      .then((r) => setMerchantChoices(r.map((m) => ({ value: m.id, label: m.label }))))
+      .catch(() => undefined);
+  }, [isAgency]);
 
   // Category / country options (the catalog's own facet document, cached).
   React.useEffect(() => {
@@ -74,7 +85,7 @@ export default function MerchantAddProductPage() {
     if (tab !== "drop") return;
     let alive = true;
     setLoading(true);
-    fetchMarketplacePicks({ search: query, category, country, locale, page, perPage: PER_PAGE })
+    fetchMarketplacePicks({ search: query, category, country, locale, page, perPage: PER_PAGE, merchantId })
       .then((r) => {
         if (!alive) return;
         setRows(r.rows);
@@ -89,7 +100,7 @@ export default function MerchantAddProductPage() {
     return () => {
       alive = false;
     };
-  }, [tab, query, category, country, locale, page]);
+  }, [tab, query, category, country, locale, page, merchantId]);
 
   const categoryOptions: SelectOption[] = React.useMemo(
     () => filters.categories.map((c) => ({ value: c.slug, label: c.name })),
@@ -117,8 +128,12 @@ export default function MerchantAddProductPage() {
     });
 
   const save = (): void => {
+    if (isAgency && !merchantId) {
+      notify.error("Choose the merchant first.");
+      return;
+    }
     setSaving(true);
-    saveMyProducts([...picked].map(Number))
+    saveMyProducts([...picked].map(Number), merchantId)
       .then((n) => {
         notify.success(`${n} product(s) added to My Products.`);
         router.push("/products");
@@ -133,6 +148,25 @@ export default function MerchantAddProductPage() {
     <div className="flex flex-col gap-4 pb-24 sm:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-semibold">Add product</h1>
+        {isAgency && (
+          <div className="min-w-64">
+            <Select
+              aria-label="Merchant"
+              placeholder="Choose the merchant…"
+              options={merchantChoices}
+              value={merchantChoices.find((o) => o.value === merchantId) ?? null}
+              onChange={(o: SelectOption | null) => {
+                setMerchantId(o?.value ?? "");
+                setPicked(new Set());
+              }}
+              onInputChange={(q: string) => {
+                fetchOrderMarketers(q, 50)
+                  .then((r) => setMerchantChoices(r.map((m) => ({ value: m.id, label: m.label }))))
+                  .catch(() => undefined);
+              }}
+            />
+          </div>
+        )}
         <div
           role="tablist"
           className="inline-flex rounded-[var(--radius-md)] border border-[var(--border)] p-0.5"

@@ -424,9 +424,9 @@ export default function ClientsPage() {
       {
         key: "statuses",
         label: t("col.status"),
-        kind: "multiselect",
+        kind: "tagselect",
         options: statusKeys.map((s) => ({ value: s, label: t(STATUS_KEY[s]) })),
-        halfWidth: true,
+        placeholder: t("col.status"),
       },
     ];
     if (staff) {
@@ -434,7 +434,7 @@ export default function ClientsPage() {
         key: "merchantIds",
         label: t("orders.filter.marketer"),
         kind: "asyncmultiselect",
-        halfWidth: true,
+        inlineCell: true,
         loadOptions: loadMerchants,
         resolveLabel: (v: string) => asyncLabels.current.get(`m:${v}`),
         placeholder: t("orders.filter.marketer"),
@@ -444,7 +444,7 @@ export default function ClientsPage() {
       key: "productIds",
       label: t("orders.filter.product"),
       kind: "asyncmultiselect",
-      halfWidth: true,
+      inlineCell: true,
       loadOptions: loadProducts,
       resolveLabel: (v: string) => asyncLabels.current.get(`p:${v}`),
       placeholder: t("orders.filter.product"),
@@ -453,8 +453,8 @@ export default function ClientsPage() {
       fs.push({
         key: "groupIds",
         label: t("clients.col.group"),
-        kind: "multiselect",
-        halfWidth: true,
+        kind: "tagselect",
+        placeholder: t("clients.col.group"),
         options: groupOpts.map((g) => ({ value: String(g.id), label: g.name })),
       });
     }
@@ -482,7 +482,6 @@ export default function ClientsPage() {
         )}`}
         columns={columns}
         filters={filters}
-        showDate={false}
         rowKey={(c) => c.id}
         load={load}
         refreshKey={refreshKey}

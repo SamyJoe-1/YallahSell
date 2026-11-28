@@ -208,6 +208,8 @@ export async function fetchProductForm(productId?: number): Promise<ProductFormD
  */
 export interface SaveProductInput {
   id?: number;
+  /** Agency only — the merchant the product is created/edited for. */
+  merchantId?: string;
   updatedAt?: string;
   titleAr: string;
   titleEn: string;

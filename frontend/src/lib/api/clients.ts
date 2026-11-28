@@ -65,8 +65,8 @@ export function fetchClients(
   return gql<{
     clients: { rows: ClientRow[]; pageInfo: PageInfo; indexing: boolean };
   }>(
-    `query Clients($page: Int, $perPage: Int, $tab: ClientTab, $search: String, $sort: String, $dir: SortDir, $statuses: [String!], $merchantIds: [String!], $productIds: [String!], $groupIds: [String!]) {
-       clients(page: $page, perPage: $perPage, tab: $tab, search: $search, sort: $sort, dir: $dir, statuses: $statuses, merchantIds: $merchantIds, productIds: $productIds, groupIds: $groupIds) {
+    `query Clients($page: Int, $perPage: Int, $tab: ClientTab, $search: String, $sort: String, $dir: SortDir, $statuses: [String!], $merchantIds: [String!], $productIds: [String!], $groupIds: [String!], $datePreset: DatePreset, $dateFrom: String, $dateTo: String) {
+       clients(page: $page, perPage: $perPage, tab: $tab, search: $search, sort: $sort, dir: $dir, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, statuses: $statuses, merchantIds: $merchantIds, productIds: $productIds, groupIds: $groupIds) {
          rows { ${ROW_FIELDS} }
          pageInfo { page perPage total totalPages from to clamped }
          indexing
@@ -81,6 +81,9 @@ export function fetchClients(
       // `lastOrder` (index-ordered). `id` passes straight through.
       sort: SORT_KEY[q.get("sort") ?? ""] ?? (q.get("sort") || undefined),
       dir: q.get("dir") === "asc" ? "asc" : "desc",
+      datePreset: q.get("date") || "all",
+      dateFrom: q.get("from") || undefined,
+      dateTo: q.get("to") || undefined,
       ...clientFilterVars(q),
     },
     { auth: true },
@@ -415,8 +418,8 @@ const EXPORT_FIELDS = "id status percent rowsDone rowsTotal filename downloadUrl
 
 export async function startClientsExport(args: Record<string, unknown>): Promise<ExportJob> {
   const res = await gql<{ clientsStartExport: ExportJob }>(
-    `mutation StartClientsExport($tab: ClientTab, $search: String, $ids: [ID!], $columns: [String!], $perPage: Int, $statuses: [String!], $merchantIds: [String!], $productIds: [String!], $groupIds: [String!]) {
-       clientsStartExport(tab: $tab, search: $search, ids: $ids, columns: $columns, perPage: $perPage, statuses: $statuses, merchantIds: $merchantIds, productIds: $productIds, groupIds: $groupIds) { ${EXPORT_FIELDS} }
+    `mutation StartClientsExport($tab: ClientTab, $search: String, $ids: [ID!], $columns: [String!], $perPage: Int, $statuses: [String!], $merchantIds: [String!], $productIds: [String!], $groupIds: [String!], $datePreset: DatePreset, $dateFrom: String, $dateTo: String) {
+       clientsStartExport(datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, tab: $tab, search: $search, ids: $ids, columns: $columns, perPage: $perPage, statuses: $statuses, merchantIds: $merchantIds, productIds: $productIds, groupIds: $groupIds) { ${EXPORT_FIELDS} }
      }`,
     args,
     { auth: true },

@@ -224,7 +224,7 @@ export class LandingService {
   ): Promise<bigint | null> {
     const isStaff = await this.authz.hasAny(actorId, ['landing-pages.viewAll']);
     if (!isStaff) {
-      if (requestedUserId && /^d+$/.test(requestedUserId)) {
+      if (requestedUserId && /^\d+$/.test(requestedUserId)) {
         const ag = await this.agencyIds(actorId);
         if (ag) {
           const want = BigInt(requestedUserId);
@@ -261,7 +261,7 @@ export class LandingService {
     const isStaff = await this.authz.hasAny(actorId, ['landing-pages.viewAll']);
     if (!isStaff) {
       // 127 — an agency may create for one of ITS merchants; otherwise "mine".
-      if (requested && /^d+$/.test(requested)) {
+      if (requested && /^\d+$/.test(requested)) {
         const ag = await this.agencyIds(actorId);
         if (ag) {
           const want = BigInt(requested);

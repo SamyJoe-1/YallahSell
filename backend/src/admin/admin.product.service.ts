@@ -551,12 +551,30 @@ export class AdminProductService {
     input: ProductInput,
     actorId: bigint | null,
     isMerchant = false,
+    ownerId: bigint | null = actorId,
   ): Promise<number> {
     // A merchant's tree is normalised to "wholesale, mine, no stock" before a
     // single rule runs, so the ordinary validation below sees a shape it can
     // accept and the merchant never meets an error about a field his form does
-    // not show.
-    if (isMerchant && actorId != null) this.forceMerchantShape(input, actorId);
+    // not show. `ownerId` differs from the actor only when an agency acts as
+    // one of its merchants (scope already asserted by the resolver).
+    if (isMerchant && ownerId != null) {
+      // Editing as another merchant: the product must already be HIS.
+      if (input.id && actorId != null && ownerId !== actorId) {
+        const [created, hasSku] = await Promise.all([
+          this.db.product.findFirst({
+            where: { id: input.id, deletedAt: null, createdBy: ownerId },
+            select: { id: true },
+          }),
+          this.db.productSku.findFirst({
+            where: { productId: input.id, merchantId: ownerId, deletedAt: null },
+            select: { id: true },
+          }),
+        ]);
+        if (!created && !hasSku) throw AppException.notFound('Product not found');
+      }
+      this.forceMerchantShape(input, ownerId);
+    }
     const groups = parseVarietyGroups(input.varieties);
     if (input.details !== undefined && input.details !== null) {
       assertJsonArray(input.details, 'details');
@@ -750,7 +768,7 @@ export class AdminProductService {
       async (tx) => {
         const product = input.id
           ? await tx.product.update({ where: { id: input.id }, data })
-          : await tx.product.create({ data: { ...data, createdBy: actorId } });
+          : await tx.product.create({ data: { ...data, createdBy: ownerId ?? actorId } });
 
         for (const [i, offer] of offers.entries()) {
           await this.writeOffer(tx, product.id, offer, i, data.titleEn);
@@ -875,7 +893,7 @@ export class AdminProductService {
           // Forced to the actor by `forceMerchantShape` — a merchant's product
           // is always his own. Carried so an incident can answer "whose?"
           // without joining back to a row that may since have been archived.
-          ownerId: actorId,
+          ownerId: ownerId ?? actorId,
         });
       }
     }

@@ -7,7 +7,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthContextUser } from '../auth/auth.types';
 import { AuthzService } from '../authz/authz.service';
 import { AppException } from '../common/errors/app.exception';
-import { ClientsService, type Viewer } from './clients.service';
+import { ClientsService, dateFilters, type Viewer } from './clients.service';
 import { AdminExportService, type ExportColumn, type ExportFetcher } from '../admin/admin.export.service';
 import { ExportJobModel } from '../admin/admin.models';
 import {
@@ -171,6 +171,7 @@ export class ClientsResolver {
             merchantIds: args.merchantIds,
             productIds: args.productIds,
             groupIds: args.groupIds,
+            ...dateFilters(args.datePreset, args.dateFrom, args.dateTo),
           },
         },
         page,

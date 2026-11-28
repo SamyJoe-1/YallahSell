@@ -32,6 +32,7 @@ import {
   type WalletTxnRow,
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import { BalanceDetails, PaymentDetails } from "../wallet/PaymentDetails";
 import { usePaymentEditor } from "../wallet/WalletPaymentEdit";
 
@@ -264,9 +265,32 @@ export default function TransactionsPage() {
     [router],
   );
 
+  // Agency: filter the feed by one of ITS merchants (scoped list; the server
+  // ANDs `userId` with the agency set, so an outside id returns nothing).
+  const merchantLabels = React.useRef(new Map<string, string>());
+  const loadMerchants = React.useCallback(async (q: string) => {
+    const rows = await fetchOrderMarketers(q, 50);
+    return rows.map((m) => {
+      merchantLabels.current.set(m.id, m.label);
+      return { value: m.id, label: m.label };
+    });
+  }, []);
+
   const filters: FilterDef[] = React.useMemo(
     () => [
       { key: "search", label: "Filters", kind: "search", placeholder: "order id…" },
+      ...(isAgency
+        ? [
+            {
+              key: "userId",
+              label: "Merchant",
+              kind: "asyncselect" as const,
+              loadOptions: loadMerchants,
+              resolveLabel: (v: string) => merchantLabels.current.get(v),
+              placeholder: "Merchant",
+            },
+          ]
+        : []),
       {
         key: "status",
         label: "Status",
@@ -299,7 +323,7 @@ export default function TransactionsPage() {
         ],
       },
     ],
-    [],
+    [isAgency, loadMerchants],
   );
 
   const bulkActions: Array<BulkAction<WalletTxnRow>> = [

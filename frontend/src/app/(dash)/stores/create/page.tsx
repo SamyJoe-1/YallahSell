@@ -7,7 +7,7 @@ import { SearchSelectField } from "@/components/form/Field";
 import { Spinner } from "@/components/ui/Modal";
 import { StoreOnboarding } from "@/components/store-hub/StoreOnboarding";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { fetchOrderMarketers, type OrderMarketerOption } from "@/lib/api/orders";
 import { fetchStoreSettings, type StoreSettings } from "@/lib/api/landing";
 import { useI18n } from "@/lib/i18n";
 
@@ -19,16 +19,18 @@ import { useI18n } from "@/lib/i18n";
 export default function CreateStorePage() {
   const { t } = useI18n();
   const router = useAppRouter();
-  const [merchants, setMerchants] = React.useState<AdminUserRow[]>([]);
+  const [merchants, setMerchants] = React.useState<OrderMarketerOption[]>([]);
   const [merchantId, setMerchantId] = React.useState("");
   const [s, setS] = React.useState<StoreSettings | null>(null);
   const [loading, setLoading] = React.useState(false);
 
-  React.useEffect(() => {
-    const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
-    q.append("roleKeys", "merchant");
-    fetchUsers(q).then((p) => setMerchants(p.rows)).catch(() => setMerchants([]));
+  // Scoped server-side: staff see every merchant, an agency only its own.
+  const searchMerchants = React.useCallback((q: string) => {
+    fetchOrderMarketers(q, 50).then(setMerchants).catch(() => setMerchants([]));
   }, []);
+  React.useEffect(() => {
+    searchMerchants("");
+  }, [searchMerchants]);
 
   const pick = (id: string) => {
     setMerchantId(id);
@@ -55,7 +57,8 @@ export default function CreateStorePage() {
           required
           value={merchantId}
           onChange={pick}
-          options={merchants.map((m) => ({ value: m.id, label: m.username ?? m.email }))}
+          onSearch={searchMerchants}
+          options={merchants.map((m) => ({ value: m.id, label: m.label }))}
           placeholder={t("store.pickMerchant")}
         />
       </div>

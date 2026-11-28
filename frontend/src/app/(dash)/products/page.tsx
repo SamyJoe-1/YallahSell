@@ -32,6 +32,7 @@ import { fetchProductForm } from "@/lib/api/products";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useSearchParams } from "next/navigation";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { ImageZoom } from "@/components/ui/ImageZoom";
 import { CopyUrlButton } from "@/components/product/CopyUrlButton";
@@ -197,6 +198,7 @@ export default function ProductsPage() {
   const remove = useRowDialog<AdminProductRow>();
   const pricing = useRowDialog<AdminProductRow>();
   const myDelete = useRowDialog<AdminProductRow>();
+  const urlParams = useSearchParams();
   const me = useDashboardUser();
   // A MERCHANT sees a deliberately reduced Products screen: only his own
   // products (forced server-side in `adminProducts`), a four-field filter bar,
@@ -835,7 +837,20 @@ export default function ProductsPage() {
         confirmLabel={myDelete.row?.source === "marketplace" ? "Remove" : t("act.delete")}
         onConfirm={async () => {
           if (!myDelete.row) return;
-          await deleteMyProduct(Number(myDelete.row.id));
+          // An agency acts on a merchant's list: a service product belongs to its
+          // creator; a marketplace pick belongs to the merchant being filtered on.
+          let forMerchant: string | undefined;
+          if (me?.roleKey === "agency") {
+            forMerchant =
+              myDelete.row.source === "marketplace"
+                ? (urlParams.get("merchantId") ?? undefined)
+                : (myDelete.row.createdById ?? undefined);
+            if (!forMerchant) {
+              notify.error("Filter by the merchant first, then remove.");
+              return;
+            }
+          }
+          await deleteMyProduct(Number(myDelete.row.id), forMerchant);
           notify.success("Done");
           refresh();
         }}

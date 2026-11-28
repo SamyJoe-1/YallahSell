@@ -3466,6 +3466,7 @@ input MarketplacePickArgs {
   category: String
   country: String
   locale: Locale! = en
+  merchantId: String
   page: Int!
   perPage: Int!
   search: String
@@ -3787,7 +3788,7 @@ type Mutation {
   Bulk mark-read — the full-page table’s row-selection action. At most 200 ids; non-numeric ids are ignored.
   """
   markNotificationsRead(ids: [ID!]!): Boolean!
-  merchantDeleteMyProduct(productId: Int!): Boolean!
+  merchantDeleteMyProduct(productId: Int!, merchantId: String): Boolean!
   merchantSaveProducts(input: SaveMyProductsInput!): Int!
 
   """
@@ -5243,6 +5244,7 @@ input ProductInput {
   isWholesale: Boolean! = false
   keywords: String
   offers: [ProductOfferInput!]! = []
+  merchantId: String
   slug: String
   sortOrder: Int! = 0
   thumbnail: String
@@ -5830,6 +5832,9 @@ type Query {
   clientAgents(id: ID!): [ClientPartner!]!
   clientConfig: ClientConfig!
 
+  """Groups the Clients Group filter can pick (staff: all, agent: his own)."""
+  clientGroupFilterOptions: [ClientGroupRef!]!
+
   """Every group, for the Set / Remove Group pop-up."""
   clientGroupOptions: [ClientGroupRef!]!
   clientGroups(page: Int! = 1, perPage: Int! = 25, search: String): ClientGroupPage!
@@ -5841,15 +5846,12 @@ type Query {
   """The latest orders of the client, with their product lines."""
   clientOrders(id: ID!): [ClientOrder!]!
   clientProfile(id: ID!): ClientProfile!
-  """Groups the Clients Group filter can pick (staff: all, agent: his own)."""
-  clientGroupFilterOptions: [ClientGroupRef!]!
-
   clientTabCounts: ClientTabCounts!
 
   """
   One page of clients for a tab, with their order numbers and latest order.
   """
-  clients(dir: SortDir! = desc, groupIds: [String!], merchantIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [String!], search: String, sort: String, statuses: [String!], tab: ClientTab! = all): ClientPage!
+  clients(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, groupIds: [String!], merchantIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [String!], search: String, sort: String, statuses: [String!], tab: ClientTab! = all): ClientPage!
 
   """Poll a Clients export started with clientsStartExport."""
   clientsExportJob(id: ID!): ExportJob!
@@ -6661,6 +6663,7 @@ input SaveMarginProfileInput {
 
 input SaveMyProductsInput {
   ids: [Int!]!
+  merchantId: String
 }
 
 input SaveProductPricingInput {

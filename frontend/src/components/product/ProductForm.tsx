@@ -66,6 +66,7 @@ import {
   type ProductDraft,
 } from "@/lib/product-draft";
 import { PRODUCT_BADGES } from "@/lib/product-badges";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import { generateSkuCode, generateVariantSkuCode } from "@/lib/sku-generator";
 
 /**
@@ -741,7 +742,39 @@ export function ProductForm({ productId }: { productId?: number }) {
   // validation and preview are coherent — the server re-forces the exact same
   // shape in `AdminProductService.forceMerchantShape`, so nothing here is
   // load-bearing for security, only for what the screen shows him.
-  const merchantId = user?.id;
+  //
+  // AGENCY: acts as one of ITS merchants. The merchant is picked once at the top
+  // of Basic info (scoped list from `orderMarketers`), every wholesale row is
+  // stamped with him, and the id also rides on the payload so the server (which
+  // asserts it is inside the agency scope) owns the product by him.
+  const isAgency = user?.roleKey === "agency";
+  const [onBehalf, setOnBehalf] = React.useState<string>("");
+  const [merchantChoices, setMerchantChoices] = React.useState<SelectOption[]>([]);
+  React.useEffect(() => {
+    if (!isAgency) return;
+    fetchOrderMarketers("", 50)
+      .then((rows) => setMerchantChoices(rows.map((r) => ({ value: r.id, label: r.label }))))
+      .catch(() => undefined);
+  }, [isAgency]);
+  // Editing: adopt the owner already on the product's wholesale rows.
+  React.useEffect(() => {
+    if (!isAgency || onBehalf) return;
+    const own = offers
+      .flatMap((o) => o.skus)
+      .find((s) => s.saleType === "wholesale" && s.merchantId);
+    if (own?.merchantId) setOnBehalf(own.merchantId);
+  }, [isAgency, offers, onBehalf]);
+  const pickMerchant = (opt: SelectOption | null): void => {
+    const v = opt?.value ?? "";
+    setOnBehalf(v);
+    setOffers((prev) =>
+      prev.map((o) => ({
+        ...o,
+        skus: o.skus.map((s) => (s.saleType === "wholesale" ? { ...s, merchantId: v } : s)),
+      })),
+    );
+  };
+  const merchantId = isAgency ? onBehalf || undefined : user?.id;
 
   const addMerchantMarket = (countryId: number): void => {
     if (!data || !merchantId) return;
@@ -877,16 +910,22 @@ export function ProductForm({ productId }: { productId?: number }) {
     varieties: groups,
   });
 
-  const validate = (): FormFailure[] =>
-    validateValues(
+  const validate = (): FormFailure[] => {
+    const found = validateValues(
       buildProductSchema(
         (id) => data?.countries.find((c) => c.id === id)?.name ?? `market #${id}`,
       ),
       validationValues(),
     );
+    if (isAgency && !onBehalf) {
+      found.unshift({ field: "merchantId", message: "Choose the merchant this product is for." });
+    }
+    return found;
+  };
 
   const buildPayload = () => ({
     ...(productId ? { id: productId, updatedAt } : {}),
+    ...(isAgency && onBehalf ? { merchantId: onBehalf } : {}),
     titleAr: title.ar.trim(),
     titleEn: title.en.trim(),
     // RUSSIAN FALLS BACK TO ENGLISH, here and nowhere else.
@@ -1185,6 +1224,25 @@ export function ProductForm({ productId }: { productId?: number }) {
 
         {step === 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
+            {isAgency && (
+              <div className="sm:col-span-2">
+                <SearchSelectField
+                  label="Merchant"
+                  required
+                  name="merchantId"
+                  value={onBehalf}
+                  onChange={(v: string) => pickMerchant(v ? { value: v, label: v } : null)}
+                  error={fieldErrors.merchantId}
+                  placeholder="Choose the merchant this product is for…"
+                  options={merchantChoices}
+                  onSearch={(q: string) => {
+                    fetchOrderMarketers(q, 50)
+                      .then((rows) => setMerchantChoices(rows.map((r) => ({ value: r.id, label: r.label }))))
+                      .catch(() => undefined);
+                  }}
+                />
+              </div>
+            )}
             <LocalizedField
               label="Title"
               required

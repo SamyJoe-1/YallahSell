@@ -387,6 +387,9 @@ export default function OrdersPage() {
   const { cold, merchants, base } = useOrdersScope();
 
   const canAssign = (user?.permissions ?? []).includes("orders.viewAll");
+  // An agency picks among ITS merchants (orderMarketers is scoped server-side).
+  const canFilterMerchant =
+    canAssign || (user?.permissions ?? []).includes("orders.viewAgency");
   const view = (params.get("view") as ViewKey) || "all";
   const showStats = view === "all" || view === "mine";
   const meId = user?.id ?? null;
@@ -1086,7 +1089,7 @@ export default function OrdersPage() {
   // Joined to a string so the effect deps compare by value, not array identity.
   const merchantParam = params.getAll("merchantIds").join(",");
   React.useEffect(() => {
-    if (!merchantParam || !canAssign) return;
+    if (!merchantParam || !canFilterMerchant) return;
     const missing = merchantParam
       .split(",")
       .filter((id) => id && !asyncLabels.current.has(`m:${id}`));
@@ -1111,7 +1114,7 @@ export default function OrdersPage() {
     return () => {
       cancelled = true;
     };
-  }, [merchantParam, canAssign]);
+  }, [merchantParam, canFilterMerchant]);
 
   const filters: FilterDef[] = React.useMemo(() => {
     const resolve = (prefix: string) => (v: string) =>
@@ -1143,7 +1146,7 @@ export default function OrdersPage() {
         kind: "select",
         options: orderTypeFilterOptions(t("orders.typeGroup.services")),
       },
-      ...(canAssign
+      ...(canFilterMerchant
         ? [
             {
               key: "merchantIds",
@@ -1154,6 +1157,10 @@ export default function OrdersPage() {
               resolveLabel: resolve("m"),
               placeholder: t("orders.filter.marketer"),
             },
+          ]
+        : []),
+      ...(canAssign
+        ? [
             {
               key: "agentId",
               label: t("orders.col.agent"),
@@ -1261,6 +1268,7 @@ export default function OrdersPage() {
     locale,
     showStats,
     canAssign,
+    canFilterMerchant,
     agentOptions,
     countries,
     cancelReasons,
