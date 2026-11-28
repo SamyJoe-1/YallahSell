@@ -76,6 +76,14 @@ export interface Viewer {
   agent?: boolean;
 }
 
+/** The multi-choice filters of the Clients table (all optional, ids already validated by the args DTO). */
+export interface ClientFilters {
+  statuses?: string[];
+  merchantIds?: string[];
+  productIds?: string[];
+  groupIds?: string[];
+}
+
 const LIST_TTL = 30;
 /** How many of a client's orders the View pop-up lists (newest first). */
 const VIEW_ORDERS_LIMIT = 50;
@@ -140,15 +148,20 @@ export class ClientsService {
   }
 
   /** FROM + WHERE for one viewer / tab / search. Shared by rows and counts. */
-  private static source(v: Viewer, tab: ClientTab, search?: string): Prisma.Sql {
+  private static source(v: Viewer, tab: ClientTab, search?: string, f: ClientFilters = {}): Prisma.Sql {
     const where: Prisma.Sql[] = [Prisma.sql`c.deleted_at IS NULL`];
     if (v.all || v.agent) {
       if (v.agent) {
-        // An agent's whole scope, in one predicate: clients in a group assigned to him.
+        // An agent's whole scope: clients in a group assigned to him, OR clients with
+        // an order assigned to him (grouped or not). Read-only reach: hide / delete
+        // stay staff permissions.
         where.push(
-          Prisma.sql`EXISTS (SELECT 1 FROM client_group_members gm
-                              JOIN client_group_agents ga ON ga.group_id = gm.group_id
-                             WHERE gm.client_id = s.client_id AND ga.agent_id = ${v.id})`,
+          Prisma.sql`(EXISTS (SELECT 1 FROM client_group_members gm
+                                JOIN client_group_agents ga ON ga.group_id = gm.group_id
+                               WHERE gm.client_id = s.client_id AND ga.agent_id = ${v.id})
+                     OR EXISTS (SELECT 1 FROM orders o
+                                 WHERE o.client_id = s.client_id AND o.agent_id = ${v.id}
+                                   AND o.deleted_at IS NULL))`,
         );
       }
       if (tab === ClientTab.hidden) where.push(Prisma.sql`s.is_hidden = 1`);
@@ -165,18 +178,61 @@ export class ClientsService {
     const q = (search ?? '').trim();
     if (q) {
       const digits = q.replace(/\D/g, '');
+      // Several parts at once: client id, name, phone, e-mail, address, and the
+      // client's order (id / reference). Each branch is one OR leg.
+      const orderScope = !v.all && !v.agent ? Prisma.sql` AND o.merchant_id = ${v.id}` : Prisma.empty;
       if (digits.length >= 3 && /^[\d\s+()\-]+$/.test(q)) {
         const nat = digits.replace(/^0+/, '');
-        where.push(
-          Prisma.sql`(c.phone_e164 LIKE ${`${digits}%`} OR c.phone_national LIKE ${`${nat || digits}%`}${
-            digits.length <= 12 ? Prisma.sql` OR c.id = ${BigInt(digits)}` : Prisma.empty
-          })`,
-        );
+        const legs: Prisma.Sql[] = [
+          Prisma.sql`c.phone_e164 LIKE ${`${digits}%`}`,
+          Prisma.sql`c.phone_national LIKE ${`${nat || digits}%`}`,
+        ];
+        if (digits.length <= 12) legs.push(Prisma.sql`c.id = ${BigInt(digits)}`);
+        if (digits.length <= 15) {
+          legs.push(
+            Prisma.sql`EXISTS (SELECT 1 FROM orders o WHERE o.id = ${BigInt(digits)} AND o.client_id = c.id${orderScope})`,
+          );
+        }
+        where.push(Prisma.sql`(${Prisma.join(legs, ' OR ')})`);
       } else if (/^\d{1,2}$/.test(q)) {
         where.push(Prisma.sql`c.id = ${BigInt(q)}`);
       } else {
-        where.push(Prisma.sql`c.name LIKE ${`%${likeEscape(q)}%`}`);
+        const like = `%${likeEscape(q)}%`;
+        where.push(
+          Prisma.sql`(c.name LIKE ${like} OR c.email LIKE ${like} OR c.address LIKE ${like}
+                    OR c.national_address LIKE ${like}
+                    OR c.id IN (SELECT o.client_id FROM orders o WHERE o.reference = ${q}${orderScope}))`,
+        );
       }
+    }
+
+    // Order-based filters: ONE live order of the client must satisfy all that are set.
+    const toIds = (a?: string[]): bigint[] => (a ?? []).filter((x) => /^\d+$/.test(x)).map((x) => BigInt(x));
+    const orderLegs: Prisma.Sql[] = [];
+    const statuses = f.statuses ?? [];
+    if (statuses.length) orderLegs.push(Prisma.sql`o.status IN (${Prisma.join(statuses)})`);
+    const staffLike = v.all || !!v.agent;
+    const merchants = staffLike ? toIds(f.merchantIds) : [];
+    // A merchant only ever sees his own orders; the merchant filter is staff / agent only.
+    if (!staffLike) orderLegs.push(Prisma.sql`o.merchant_id = ${v.id}`);
+    else if (merchants.length) orderLegs.push(Prisma.sql`o.merchant_id IN (${Prisma.join(merchants)})`);
+    const products = toIds(f.productIds);
+    if (products.length) {
+      orderLegs.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_id IN (${Prisma.join(products)}))`,
+      );
+    }
+    if (statuses.length || products.length || merchants.length) {
+      where.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM orders o WHERE o.client_id = s.client_id AND o.deleted_at IS NULL
+                           AND o.status <> 'duplicated' AND ${Prisma.join(orderLegs, ' AND ')})`,
+      );
+    }
+    const groups = staffLike ? toIds(f.groupIds) : [];
+    if (groups.length) {
+      where.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM client_group_members fg WHERE fg.client_id = s.client_id AND fg.group_id IN (${Prisma.join(groups)}))`,
+      );
     }
 
     const table = v.all || v.agent ? Prisma.sql`client_stats s` : Prisma.sql`client_merchant_stats s`;
@@ -192,12 +248,18 @@ export class ClientsService {
   async list(v: Viewer, args: ClientListArgs): Promise<ClientPageModel> {
     ClientsService.assertTab(v, args.tab);
     const indexing = !(await this.stats.isReady());
-    const from = ClientsService.source(v, args.tab, args.search);
+    const filters: ClientFilters = {
+      statuses: args.statuses,
+      merchantIds: args.merchantIds,
+      productIds: args.productIds,
+      groupIds: args.groupIds,
+    };
+    const from = ClientsService.source(v, args.tab, args.search, filters);
 
     const key = await this.scopeKey(
       v,
       'page',
-      JSON.stringify([args.tab, args.search ?? '', args.page, args.perPage, args.sort ?? '', args.dir]),
+      JSON.stringify([args.tab, args.search ?? '', args.page, args.perPage, args.sort ?? '', args.dir, filters]),
     );
     const doc = await this.cache.getOrLoad(key, LIST_TTL, async () => {
       const [{ n }] = await this.db.$queryRaw<Array<{ n: bigint }>>(
@@ -280,6 +342,19 @@ export class ClientsService {
     return { rows: doc.rows, pageInfo: doc.pageInfo, indexing };
   }
 
+  /** The groups the Group filter can pick: every group for staff, only his own for an agent. */
+  async groupOptions(v: Viewer): Promise<Array<{ id: number; name: string }>> {
+    if (!v.all && !v.agent) return [];
+    const key = await this.scopeKey(v, 'groupopts', '');
+    return this.cache.getOrLoad(key, LIST_TTL, async () => {
+      const rows = await this.db.$queryRaw<Array<{ id: number | bigint; name: string }>>(Prisma.sql`
+        SELECT g.id, g.name FROM client_groups g
+        ${v.agent ? Prisma.sql`JOIN client_group_agents ga ON ga.group_id = g.id AND ga.agent_id = ${v.id}` : Prisma.empty}
+        ORDER BY g.name LIMIT 500`);
+      return rows.map((r) => ({ id: Number(r.id), name: r.name }));
+    });
+  }
+
   async tabCounts(v: Viewer): Promise<ClientTabCountsModel> {
     const key = await this.scopeKey(v, 'counts', '');
     return this.cache.getOrLoad(key, LIST_TTL, async () => {
@@ -348,12 +423,12 @@ export class ClientsService {
    */
   async exportPage(
     v: Viewer,
-    args: { tab: ClientTab; search?: string; ids?: bigint[] },
+    args: { tab: ClientTab; search?: string; ids?: bigint[]; filters?: ClientFilters },
     page: number,
     perPage: number,
   ): Promise<{ total: number; rows: Array<Record<string, unknown>> }> {
     ClientsService.assertTab(v, args.tab);
-    const base = ClientsService.source(v, args.tab, args.search);
+    const base = ClientsService.source(v, args.tab, args.search, args.filters);
     const from = args.ids?.length
       ? Prisma.sql`${base} AND c.id IN (${Prisma.join(args.ids)})`
       : base;
@@ -509,7 +584,12 @@ export class ClientsService {
                      JOIN client_group_agents ga ON ga.group_id = gm.group_id
                     WHERE gm.client_id = ${clientId} AND ga.agent_id = ${v.id} LIMIT 1`,
       );
-      if (mine.length === 0) throw AppException.notFound('Client not found');
+      if (mine.length > 0) return;
+      const assigned = await this.db.$queryRaw<Array<{ n: number }>>(
+        Prisma.sql`SELECT 1 AS n FROM orders
+                    WHERE client_id = ${clientId} AND agent_id = ${v.id} AND deleted_at IS NULL LIMIT 1`,
+      );
+      if (assigned.length === 0) throw AppException.notFound('Client not found');
       return;
     }
     const hit = await this.db.$queryRaw<Array<{ n: number }>>(

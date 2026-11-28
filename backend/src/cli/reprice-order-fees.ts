@@ -189,6 +189,16 @@ async function main(): Promise<void> {
                 where: { orderId: o.id, epoch: cur.epoch, channel: channel as never },
               });
               put(key, n);
+              // Safety: the profile prices this fee and a row exists, but no contact
+              // log backs it (n = 0). We cannot prove the charge was wrong, so the
+              // old row is kept as-is instead of being wiped to 0.
+              const old = fees.find((f) => f.feeKey === key);
+              if (old && n === 0 && rateOf(key) !== null) {
+                want.set(key, old.amount);
+                console.log(`  #${o.id} NOTE ${key}: profile rate ${rateOf(key)} but 0 contacts logged — row kept at ${old.amount}`);
+              } else if (old && rateOf(key) === null) {
+                console.log(`  #${o.id} NOTE ${key}: profile no longer prices it — row removed`);
+              }
             }
 
             const have = new Map(fees.map((f) => [f.feeKey, f.amount]));

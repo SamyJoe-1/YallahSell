@@ -65,8 +65,8 @@ export function fetchClients(
   return gql<{
     clients: { rows: ClientRow[]; pageInfo: PageInfo; indexing: boolean };
   }>(
-    `query Clients($page: Int, $perPage: Int, $tab: ClientTab, $search: String, $sort: String, $dir: SortDir) {
-       clients(page: $page, perPage: $perPage, tab: $tab, search: $search, sort: $sort, dir: $dir) {
+    `query Clients($page: Int, $perPage: Int, $tab: ClientTab, $search: String, $sort: String, $dir: SortDir, $statuses: [String!], $merchantIds: [String!], $productIds: [String!], $groupIds: [String!]) {
+       clients(page: $page, perPage: $perPage, tab: $tab, search: $search, sort: $sort, dir: $dir, statuses: $statuses, merchantIds: $merchantIds, productIds: $productIds, groupIds: $groupIds) {
          rows { ${ROW_FIELDS} }
          pageInfo { page perPage total totalPages from to clamped }
          indexing
@@ -81,9 +81,35 @@ export function fetchClients(
       // `lastOrder` (index-ordered). `id` passes straight through.
       sort: SORT_KEY[q.get("sort") ?? ""] ?? (q.get("sort") || undefined),
       dir: q.get("dir") === "asc" ? "asc" : "desc",
+      ...clientFilterVars(q),
     },
     { auth: true },
   ).then((r) => r.clients);
+}
+
+/** The multi-choice filters, read from the table's URL state (repeated params). */
+export function clientFilterVars(q: URLSearchParams): {
+  statuses?: string[];
+  merchantIds?: string[];
+  productIds?: string[];
+  groupIds?: string[];
+} {
+  const pick = (k: string): string[] | undefined => (q.getAll(k).length ? q.getAll(k) : undefined);
+  return {
+    statuses: pick("statuses"),
+    merchantIds: pick("merchantIds"),
+    productIds: pick("productIds"),
+    groupIds: pick("groupIds"),
+  };
+}
+
+/** Groups the Group filter can pick (staff: all, agent: only his own). */
+export function fetchClientGroupFilterOptions(): Promise<Array<{ id: number; name: string }>> {
+  return gql<{ clientGroupFilterOptions: Array<{ id: number; name: string }> }>(
+    `query ClientGroupFilterOptions { clientGroupFilterOptions { id name } }`,
+    {},
+    { auth: true },
+  ).then((r) => r.clientGroupFilterOptions);
 }
 
 export interface ClientTabCounts {
@@ -389,8 +415,8 @@ const EXPORT_FIELDS = "id status percent rowsDone rowsTotal filename downloadUrl
 
 export async function startClientsExport(args: Record<string, unknown>): Promise<ExportJob> {
   const res = await gql<{ clientsStartExport: ExportJob }>(
-    `mutation StartClientsExport($tab: ClientTab, $search: String, $ids: [ID!], $columns: [String!], $perPage: Int) {
-       clientsStartExport(tab: $tab, search: $search, ids: $ids, columns: $columns, perPage: $perPage) { ${EXPORT_FIELDS} }
+    `mutation StartClientsExport($tab: ClientTab, $search: String, $ids: [ID!], $columns: [String!], $perPage: Int, $statuses: [String!], $merchantIds: [String!], $productIds: [String!], $groupIds: [String!]) {
+       clientsStartExport(tab: $tab, search: $search, ids: $ids, columns: $columns, perPage: $perPage, statuses: $statuses, merchantIds: $merchantIds, productIds: $productIds, groupIds: $groupIds) { ${EXPORT_FIELDS} }
      }`,
     args,
     { auth: true },

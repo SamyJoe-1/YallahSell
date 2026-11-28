@@ -18,6 +18,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
   MinLength,
@@ -62,6 +63,35 @@ export class ClientListArgs {
   @MaxLength(120)
   search?: string;
 
+  /** Multi-choice filters. statuses / merchantIds / productIds must all hold on ONE live order of the client. */
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsIn(['pending', 'processing', 'no_answer', 'cancelled', 'confirmed', 'wfd', 'dip', 'delivered', 'returned', 'delayed'], { each: true })
+  statuses?: string[];
+
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @Matches(/^\d{1,20}$/, { each: true })
+  merchantIds?: string[];
+
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @Matches(/^\d{1,10}$/, { each: true })
+  productIds?: string[];
+
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @Matches(/^\d{1,10}$/, { each: true })
+  groupIds?: string[];
+
   /**
    * Whitelisted sort key. Default (none given): `cod` — biggest first — except Junk
    * Leads (`lastOrder`) and Fresh Leads (`id`), which have no COD. `id` is also
@@ -84,6 +114,35 @@ export class ClientExportArgs extends AdminListArgs {
   @Field(() => ClientTab, { defaultValue: ClientTab.all })
   @IsEnum(ClientTab)
   tab: ClientTab = ClientTab.all;
+
+  /** Multi-choice filters. statuses / merchantIds / productIds must all hold on ONE live order of the client. */
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsIn(['pending', 'processing', 'no_answer', 'cancelled', 'confirmed', 'wfd', 'dip', 'delivered', 'returned', 'delayed'], { each: true })
+  statuses?: string[];
+
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @Matches(/^\d{1,20}$/, { each: true })
+  merchantIds?: string[];
+
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @Matches(/^\d{1,10}$/, { each: true })
+  productIds?: string[];
+
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @Matches(/^\d{1,10}$/, { each: true })
+  groupIds?: string[];
 
   @Field(() => [String], { nullable: true })
   @IsOptional()

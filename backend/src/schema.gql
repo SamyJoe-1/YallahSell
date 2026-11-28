@@ -3651,7 +3651,7 @@ type Mutation {
   """
   Start an xlsx export of the Clients table under the current tab / search / ticked rows, in the caller scope. Poll with clientsExportJob.
   """
-  clientsStartExport(columns: [String!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, tab: ClientTab! = all): ExportJob!
+  clientsStartExport(columns: [String!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, groupIds: [String!], ids: [ID!], merchantIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [String!], search: String, sort: String, statuses: [String!], tab: ClientTab! = all): ExportJob!
   closeAgencySubscription(id: ID!, note: String): Boolean!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
   connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
@@ -5841,12 +5841,15 @@ type Query {
   """The latest orders of the client, with their product lines."""
   clientOrders(id: ID!): [ClientOrder!]!
   clientProfile(id: ID!): ClientProfile!
+  """Groups the Clients Group filter can pick (staff: all, agent: his own)."""
+  clientGroupFilterOptions: [ClientGroupRef!]!
+
   clientTabCounts: ClientTabCounts!
 
   """
   One page of clients for a tab, with their order numbers and latest order.
   """
-  clients(dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, tab: ClientTab! = all): ClientPage!
+  clients(dir: SortDir! = desc, groupIds: [String!], merchantIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [String!], search: String, sort: String, statuses: [String!], tab: ClientTab! = all): ClientPage!
 
   """Poll a Clients export started with clientsStartExport."""
   clientsExportJob(id: ID!): ExportJob!

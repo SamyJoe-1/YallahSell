@@ -17,7 +17,8 @@ import { fetchDialCodes, type DialCode } from "@/lib/api/geo";
 import { STATUS_KEY, TYPE_LABEL, type OrderStatus, type OrderType } from "@/lib/api/orders";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ClientGroupsDialog, GroupPickerDialog } from "@/components/clients/GroupDialogs";
-import { pollClientsExportJob, startClientsExport, deleteClient, fetchClients, setClientsHidden, type ClientRow, type ClientView } from "@/lib/api/clients";
+import { pollClientsExportJob, startClientsExport, deleteClient, fetchClients, setClientsHidden, fetchClientGroupFilterOptions, type ClientRow, type ClientView } from "@/lib/api/clients";
+import { fetchOrderMarketers, searchOrderProducts } from "@/lib/api/orders";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 
 /**
@@ -37,6 +38,9 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
  * are all zero by definition); Fresh Leads drops the order and every number.
  */
 
+const asList = (v: string | string[] | undefined): string[] | undefined =>
+  v == null || v === "" ? undefined : Array.isArray(v) ? (v.length ? v : undefined) : [v];
+
 const VIEWS: ClientView[] = ["all", "active", "junk", "fresh", "hidden"];
 
 const CLIENT_HEARTBEAT = (
@@ -47,7 +51,7 @@ const CLIENT_HEARTBEAT = (
 );
 
 export default function ClientsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const user = useDashboardUser();
   const params = useSearchParams();
   const perms = user?.permissions ?? [];
@@ -377,10 +381,85 @@ export default function ClientsPage() {
     return a;
   }, [t, staff, agentView, view, hide]);
 
-  const filters: FilterDef[] = React.useMemo(
-    () => [{ key: "search", label: t("table.filters"), kind: "search" }],
-    [t],
+  // Group options: staff see every group, an agent only his own (server-scoped).
+  const [groupOpts, setGroupOpts] = React.useState<Array<{ id: number; name: string }>>([]);
+  React.useEffect(() => {
+    if (!staff && !agentView) return;
+    let cancelled = false;
+    fetchClientGroupFilterOptions()
+      .then((l) => !cancelled && setGroupOpts(l))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [staff, agentView]);
+
+  // value → label for the chip row of the async pickers (merchants / products).
+  const asyncLabels = React.useRef(new Map<string, string>());
+  const [, setLabelTick] = React.useState(0);
+  const loadMerchants = React.useCallback(async (q: string) => {
+    const rows = await fetchOrderMarketers(q);
+    rows.forEach((m) => asyncLabels.current.set(`m:${m.id}`, m.label));
+    setLabelTick((n) => n + 1);
+    return rows.map((m) => ({ value: m.id, label: m.label }));
+  }, []);
+  const loadProducts = React.useCallback(
+    async (q: string) => {
+      const rows = await searchOrderProducts(q);
+      const out = rows.map((p) => {
+        const label = (locale === "ar" ? p.titleAr : p.titleEn) || p.titleEn || p.titleAr;
+        asyncLabels.current.set(`p:${p.productId}`, label);
+        return { value: String(p.productId), label };
+      });
+      setLabelTick((n) => n + 1);
+      return out;
+    },
+    [locale],
   );
+
+  const filters: FilterDef[] = React.useMemo(() => {
+    const statusKeys: OrderStatus[] = ["pending", "processing", "no_answer", "delayed", "confirmed", "wfd", "dip", "delivered", "returned", "cancelled"];
+    const fs: FilterDef[] = [
+      { key: "search", label: t("table.filters"), kind: "search", placeholder: t("clients.searchHint") },
+      {
+        key: "statuses",
+        label: t("col.status"),
+        kind: "multiselect",
+        options: statusKeys.map((s) => ({ value: s, label: t(STATUS_KEY[s]) })),
+        halfWidth: true,
+      },
+    ];
+    if (staff) {
+      fs.push({
+        key: "merchantIds",
+        label: t("orders.filter.marketer"),
+        kind: "asyncmultiselect",
+        halfWidth: true,
+        loadOptions: loadMerchants,
+        resolveLabel: (v: string) => asyncLabels.current.get(`m:${v}`),
+        placeholder: t("orders.filter.marketer"),
+      });
+    }
+    fs.push({
+      key: "productIds",
+      label: t("orders.filter.product"),
+      kind: "asyncmultiselect",
+      halfWidth: true,
+      loadOptions: loadProducts,
+      resolveLabel: (v: string) => asyncLabels.current.get(`p:${v}`),
+      placeholder: t("orders.filter.product"),
+    });
+    if (staff || agentView) {
+      fs.push({
+        key: "groupIds",
+        label: t("clients.col.group"),
+        kind: "multiselect",
+        halfWidth: true,
+        options: groupOpts.map((g) => ({ value: String(g.id), label: g.name })),
+      });
+    }
+    return fs;
+  }, [t, staff, agentView, groupOpts, loadMerchants, loadProducts]);
 
   return (
     <>
@@ -428,6 +507,10 @@ export default function ClientsPage() {
         exportArgs={(state) => ({
           tab: view,
           search: (state.values.search as string) || undefined,
+          statuses: asList(state.values.statuses),
+          merchantIds: asList(state.values.merchantIds),
+          productIds: asList(state.values.productIds),
+          groupIds: asList(state.values.groupIds),
           perPage: state.perPage,
         })}
         exportApi={{ start: startClientsExport, poll: pollClientsExportJob }}

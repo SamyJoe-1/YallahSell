@@ -25,6 +25,7 @@ import {
   ImportClientsInput,
   ImportClientsResultModel,
 } from './clients.models';
+import { ClientGroupRefModel } from './client-groups.models';
 
 /**
  * Clients.
@@ -83,6 +84,13 @@ export class ClientsResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<ClientPageModel> {
     return this.service.list(await this.viewer(me), args);
+  }
+
+  @Query(() => [ClientGroupRefModel], {
+    description: 'Groups the Clients Group filter can pick (staff: all, agent: his own).',
+  })
+  async clientGroupFilterOptions(@CurrentUser() me: AuthContextUser): Promise<ClientGroupRefModel[]> {
+    return this.service.groupOptions(await this.viewer(me));
   }
 
   @Query(() => ClientTabCountsModel)
@@ -154,7 +162,17 @@ export class ClientsResolver {
     const fetcher: ExportFetcher = async (page, perPage) => {
       const r = await this.service.exportPage(
         viewer,
-        { tab: args.tab, search: args.search, ids: ids.length ? ids : undefined },
+        {
+          tab: args.tab,
+          search: args.search,
+          ids: ids.length ? ids : undefined,
+          filters: {
+            statuses: args.statuses,
+            merchantIds: args.merchantIds,
+            productIds: args.productIds,
+            groupIds: args.groupIds,
+          },
+        },
         page,
         perPage,
       );
