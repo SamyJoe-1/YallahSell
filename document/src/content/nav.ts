@@ -151,6 +151,17 @@ export const NAV: NavSection[] = [
       },
     ],
   },
+  {
+    key: "agency",
+    title: { en: "Agency", ar: "الوكالة" },
+    nodes: [
+      {
+        key: "agency-overview",
+        slug: "agency/overview",
+        title: { en: "How an agency works", ar: "كيف تعمل الوكالة" },
+      },
+    ],
+  },
 ];
 
 /** Every page slug in sidebar order — drives prev/next and the sitemap. */

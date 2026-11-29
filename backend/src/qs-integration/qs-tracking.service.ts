@@ -154,6 +154,28 @@ export class QsTrackingService {
     };
   }
 
+  /**
+   * Public tracking read — the hidden storefront page. Keyed by AWB only, no
+   * viewer/merchant scoping (same exposure as any carrier's own tracking page:
+   * anyone holding the AWB may see its flow). DB-stored events only — never
+   * calls QS live, so an unauthenticated caller cannot trigger outbound calls.
+   * Returns null when the AWB is unknown or nothing is stored for it yet.
+   */
+  async publicView(awb: string): Promise<TrackingTimeline | null> {
+    const [row] = await this.db.$queryRaw<
+      Pick<ShipRow, 'id' | 'awb' | 'order_id'>[]
+    >`
+      SELECT s.id, s.awb, s.order_id FROM qs_shipments s
+        JOIN orders o ON o.id = s.order_id
+       WHERE s.awb = ${awb.trim()} AND o.deleted_at IS NULL
+       ORDER BY s.id DESC LIMIT 1`;
+    if (!row) return null;
+    const t = await this.cache.getOrLoad(trackKey(row.id), TIMELINE_TTL_S, () =>
+      this.readTimeline(row as ShipRow),
+    );
+    return t.events.length === 0 ? null : t;
+  }
+
   /** The AWB of an order (latest epoch that has one), scoped like `find`. */
   async awbForOrder(orderId: bigint, v: Viewer): Promise<string> {
     const [r] = await this.db.$queryRaw<{ awb: string; merchant_id: bigint }[]>`

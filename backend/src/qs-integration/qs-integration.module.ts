@@ -16,6 +16,7 @@ import { QsTrackingService } from './qs-tracking.service';
 import { QsAccountRouter } from './qs-account-router.service';
 import { QsWebhookService } from './qs-webhook.service';
 import { QsWebhookController } from './qs-webhook.controller';
+import { QsPublicTrackController } from './qs-public-track.controller';
 import { ShipmentTrackingResolver } from './qs-tracking.resolver';
 import { QsDispatchService } from './qs-dispatch.service';
 import { QsSettingsService } from './qs-settings.service';
@@ -46,7 +47,11 @@ import { QsStockSyncController } from './qs-stock-sync.controller';
     // AdminProductService.adjustStock — the one writer of SKU stock.
     AdminModule,
   ],
-  controllers: [QsWebhookController, QsStockSyncController],
+  controllers: [
+    QsWebhookController,
+    QsStockSyncController,
+    QsPublicTrackController,
+  ],
   providers: [
     { provide: QS_ORDER_MOVER, useClass: QsOrdersMover },
     QsAccountService,

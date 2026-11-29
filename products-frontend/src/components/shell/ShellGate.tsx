@@ -18,14 +18,14 @@ import { usePathname, useSelectedLayoutSegments } from "next/navigation";
  */
 // 083 — `/s/*` too: a merchant STORE is his shop, under his brand. Our
 // navbar there would advertise the seller catalogue he sources from.
-const BARE_PREFIXES = ["/lp/", "/s/"];
+const BARE_PREFIXES = ["/lp/", "/s/", "/track"];
 
 // 090 — a store on its OWN host (`shop.brand.com/p/x`) is rewritten by
 // src/proxy.ts to `/s/~<slug>/p/x`, but `usePathname()` reports the URL the
 // visitor typed (`/p/x`) — on the server too. The ROUTE segments are the
 // rewritten ones on both sides, so they decide, with no hydration mismatch
 // and no catalog chrome or platform pixel ever rendered on a seller's shop.
-const BARE_SEGMENTS = new Set(["lp", "s"]);
+const BARE_SEGMENTS = new Set(["lp", "s", "track"]);
 
 export function ShellGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";

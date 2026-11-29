@@ -42,7 +42,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/dev/"],
+        disallow: ["/dev/", "/track"],
       },
       {
         userAgent: AI_CRAWLERS,
