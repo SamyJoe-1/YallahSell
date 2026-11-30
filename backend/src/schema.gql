@@ -3924,6 +3924,7 @@ type Mutation {
   """
   resetWallets: Int!
   retryIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
+  resetIntegrationSheet(cleanup: Boolean!, id: ID!, row: Int!): SheetResetResult!
   retryIntegrationSheetRows(id: ID!): SheetRetryResult!
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!
@@ -5903,6 +5904,7 @@ type Query {
   integrationFeeProfiles(countryId: Int!, market: IntegrationMarket!): [IntegrationFeeProfileOption!]!
   integrationIntakeLog(integrationId: ID!, limit: Int = 25): [IntakeJob!]!
   integrationSheetHeaders(googleAccountId: ID!, sheetName: String, spreadsheetId: String!): SheetHeaders!
+  integrationSheetResetInfo(id: ID!): SheetResetInfo!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, dir: String, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
 
@@ -6844,6 +6846,25 @@ type SheetFetchResult {
 type SheetHeaders {
   dataRows: Int!
   headers: [String!]!
+}
+
+type SheetResetInfo {
+  cursor: Int!
+  lastRowCapped: Boolean!
+  note: String
+  sample: [SheetResetSampleCell!]!
+  sheetLastRow: Int
+}
+
+type SheetResetResult {
+  cursor: Int!
+  message: String!
+  ok: Boolean!
+}
+
+type SheetResetSampleCell {
+  header: String!
+  value: String!
 }
 
 type SheetRetryResult {

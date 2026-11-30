@@ -400,6 +400,11 @@ export const PERMISSIONS = [
   // sets); a merchant does NOT, but it can be granted to one who runs his own
   // sheets. No-op on non-sheet connections.
   ['integrations.fetch', 'integrations'],
+  // Google Sheet "Reset": move the sync cursor to a row by hand, optionally
+  // wiping every data row of the tab. Destructive on the merchant's own sheet,
+  // so ADMIN ONLY — in no seller/agency/moderation set. Seed with
+  // `node scripts/sync-permissions.mjs` after deploy or nobody holds it.
+  ['integrations.reset', 'integrations'],
   // Split off `.manage` on purpose: a merchant wires up and edits his own store
   // connections (`.manage`), but removing one is a staff-only act. Same shape as
   // the `archive.restore` vs `archive.purge` split — "may change it" and "may

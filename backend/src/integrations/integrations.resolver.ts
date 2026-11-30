@@ -1,6 +1,6 @@
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { IntegrationBlockService } from './integration-block.service';
-import { UseGuards } from '@nestjs/common';
+import { BadRequestException, UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
 import { Permissions } from '../authz/permissions.decorator';
@@ -26,6 +26,8 @@ import {
   SaveIntegrationInput,
   SheetFetchResultModel,
   SheetHeadersModel,
+  SheetResetInfoModel,
+  SheetResetResultModel,
   SheetRetryResultModel,
   SkuPickerArgs,
   TestResultModel,
@@ -298,6 +300,52 @@ export class IntegrationsResolver {
     const r = await this.poller.clearFailedRows(id);
     if (r.cleared > 0) this.intakeConsumer.kick();
     return r;
+  }
+
+  /**
+   * Admin "Reset" pop-up data: the sync cursor, where the sheet ends, and a few
+   * cells of the latest row read. `integrations.reset` (admin only). Cache
+   * policy: none — a cold, admin-only read that must show the live cursor.
+   */
+  @Query(() => SheetResetInfoModel)
+  @Permissions('integrations.reset')
+  async integrationSheetResetInfo(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<SheetResetInfoModel> {
+    const row = await this.service.assertVisible(id, me.id);
+    if (row.type !== 'google_sheet') {
+      throw new BadRequestException('Reset is for Google Sheet connections only.');
+    }
+    return this.poller.resetInfo(id);
+  }
+
+  /**
+   * Admin "Reset": move the sync cursor to `row`, optionally wiping the tab down
+   * to its header first (`cleanup` ⇒ the cursor is forced back to the start).
+   * Setting the cursor it already has is a no-op.
+   */
+  @Mutation(() => SheetResetResultModel)
+  @Permissions('integrations.reset')
+  async resetIntegrationSheet(
+    @Args('id', { type: () => ID }) id: string,
+    @Args('row', { type: () => Int }) row: number,
+    @Args('cleanup', { type: () => Boolean }) cleanup: boolean,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<SheetResetResultModel> {
+    const found = await this.service.assertVisible(id, me.id);
+    if (found.type !== 'google_sheet') {
+      throw new BadRequestException('Reset is for Google Sheet connections only.');
+    }
+    if (!Number.isInteger(row) || row < 0 || row > 10_000_000) {
+      throw new BadRequestException('Enter a row number between 0 and 10,000,000.');
+    }
+    if (cleanup && row !== 1) {
+      throw new BadRequestException(
+        'A cleaned-up sheet must restart from the first row.',
+      );
+    }
+    return this.poller.resetCursor(id, row, cleanup);
   }
 
   /**

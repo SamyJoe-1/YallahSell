@@ -444,6 +444,52 @@ export async function retryIntegrationSheetRows(
   return res.retryIntegrationSheetRows;
 }
 
+/** Admin "Reset" (`integrations.reset`) — where the sync cursor is and where
+ *  the sheet ends, plus a few cells of the latest row read. */
+export interface SheetResetInfo {
+  cursor: number;
+  sheetLastRow: number | null;
+  lastRowCapped: boolean;
+  sample: Array<{ header: string; value: string }>;
+  note: string | null;
+}
+
+export async function fetchSheetResetInfo(id: string): Promise<SheetResetInfo> {
+  const res = await gql<{ integrationSheetResetInfo: SheetResetInfo }>(
+    `query IntegrationSheetResetInfo($id: ID!) {
+       integrationSheetResetInfo(id: $id) {
+         cursor sheetLastRow lastRowCapped note sample { header value }
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.integrationSheetResetInfo;
+}
+
+export interface SheetResetResult {
+  ok: boolean;
+  message: string;
+  cursor: number;
+}
+
+export async function resetIntegrationSheet(
+  id: string,
+  row: number,
+  cleanup: boolean,
+): Promise<SheetResetResult> {
+  const res = await gql<{ resetIntegrationSheet: SheetResetResult }>(
+    `mutation ResetIntegrationSheet($id: ID!, $row: Int!, $cleanup: Boolean!) {
+       resetIntegrationSheet(id: $id, row: $row, cleanup: $cleanup) {
+         ok message cursor
+       }
+     }`,
+    { id, row, cleanup },
+    { auth: true },
+  );
+  return res.resetIntegrationSheet;
+}
+
 /** One row of the per-connection intake log (the merchant-facing 047 slice). */
 export interface IntakeLogRow {
   id: string;

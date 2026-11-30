@@ -73,6 +73,7 @@ import { GoogleOAuthService } from './google-oauth.service';
 import { IntakeQueueService } from './intake-queue.service';
 import { invertMapping, type MappingDocument } from './integration-keys';
 import {
+  CHECKPOINT_HEADERS,
   GoogleSheetsWriterService,
   SheetsHttpError,
   cellText,
@@ -968,6 +969,191 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /* ══════════════════════════════════════════════════════════════════════
+   * ADMIN "Reset" — read the cursor / move it by hand / optionally wipe the tab
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  /** Rows probed past the cursor to find where the sheet ends. Bounded. */
+  private static readonly RESET_PROBE_ROWS = 5_000;
+  private static readonly RESET_SAMPLE_CELLS = 4;
+
+  /**
+   * What the Reset pop-up shows. The cursor always comes from our own DB; the
+   * live sheet is best-effort (a dead link must not block a reset — that is
+   * often exactly why an admin is resetting).
+   */
+  async resetInfo(integrationId: string): Promise<{
+    cursor: number;
+    sheetLastRow: number | null;
+    lastRowCapped: boolean;
+    sample: Array<{ header: string; value: string }>;
+    note: string | null;
+  }> {
+    const row = await this.db.integration.findFirst({
+      where: { id: integrationId, deletedAt: null, type: 'google_sheet' },
+      select: this.rowSelect,
+    });
+    const s = row?.googleSheet;
+    const cursor = s?.lastRowImported ?? 0;
+    const out = {
+      cursor,
+      sheetLastRow: null as number | null,
+      lastRowCapped: false,
+      sample: [] as Array<{ header: string; value: string }>,
+      note: null as string | null,
+    };
+    if (!s?.oauthAccountId || !s.spreadsheetId) {
+      out.note = 'No Google account or spreadsheet is linked yet.';
+      return out;
+    }
+    try {
+      const sid = this.sheetId(s.spreadsheetId)!;
+      const tab = s.sheetName ?? null;
+      const lastCol = columnLetter(GoogleSheetPollerService.LAST_DATA_COL);
+      const token = await this.oauth.accessTokenFor(s.oauthAccountId);
+      const start = Math.max(cursor, 2);
+      const end = start + GoogleSheetPollerService.RESET_PROBE_ROWS - 1;
+      const ranges = [
+        rangeOf(tab, `A1:${lastCol}1`),
+        rangeOf(tab, `A${start}:${lastCol}${end}`),
+      ];
+      const got = await this.writer.batchGet(token, sid, ranges);
+      const header = (got[ranges[0]]?.[0] ?? []).map(cellText);
+      const win = got[ranges[1]] ?? [];
+      // Trailing all-blank rows are not "the end" of the data.
+      let n = win.length;
+      while (n > 0 && win[n - 1].every((c) => cellText(c) === '')) n--;
+      if (n === 0) {
+        out.note =
+          cursor >= 2
+            ? `The sheet has no data at or after row ${cursor}.`
+            : 'The sheet has no data rows yet.';
+        return out;
+      }
+      out.sheetLastRow = start + n - 1;
+      out.lastRowCapped = win.length >= GoogleSheetPollerService.RESET_PROBE_ROWS;
+      if (cursor >= 2) {
+        const own = new Set(
+          Object.values(CHECKPOINT_HEADERS).map((h) => h.toLowerCase()),
+        );
+        for (let c = 0; c < header.length; c++) {
+          const h = header[c];
+          const v = cellText(win[0]?.[c] ?? '');
+          if (!h || !v || own.has(h.toLowerCase())) continue;
+          out.sample.push({ header: h, value: v.slice(0, 60) });
+          if (out.sample.length >= GoogleSheetPollerService.RESET_SAMPLE_CELLS) {
+            break;
+          }
+        }
+      }
+    } catch (e) {
+      GoogleSheetPollerService.logger.warn(
+        `resetInfo: live sheet read failed for integration ${integrationId}: ${errText(e)}`,
+      );
+      out.note = 'The live sheet could not be read right now.';
+    }
+    return out;
+  }
+
+  /**
+   * Move the sync cursor to `row` (the last row the sync should treat as
+   * already read — the next pull starts at `row + 1`). With `cleanup` the tab is
+   * first wiped down to its header and the cursor is forced back to the start.
+   *
+   * Safety: refuses while the scheduled sweep is mid-flight (it would overwrite
+   * the cursor on persist). Re-reading earlier rows can never double-import —
+   * `uq_intake_event` makes an already-queued row a duplicate, and a row whose
+   * `fetch_status` is filled is skipped.
+   */
+  async resetCursor(
+    integrationId: string,
+    row: number,
+    cleanup: boolean,
+  ): Promise<{ ok: boolean; message: string; cursor: number }> {
+    const found = await this.db.integration.findFirst({
+      where: { id: integrationId, deletedAt: null, type: 'google_sheet' },
+      select: this.rowSelect,
+    });
+    const s = found?.googleSheet;
+    if (!s) {
+      return { ok: false, message: 'That Google Sheet connection no longer exists.', cursor: 0 };
+    }
+    if (this.polling) {
+      return {
+        ok: false,
+        message: 'A sync is running right now. Try again in a minute.',
+        cursor: s.lastRowImported,
+      };
+    }
+    // 1 = the header row: the next pull starts at row 2, the first data row.
+    const target = cleanup ? 1 : row;
+    if (cleanup) {
+      if (!s.oauthAccountId || !s.spreadsheetId) {
+        return {
+          ok: false,
+          message: 'Link a Google account and spreadsheet before cleaning it up.',
+          cursor: s.lastRowImported,
+        };
+      }
+      const resw = await this.writer.resolveWriter(s.oauthAccountId);
+      if (!resw.writer) {
+        return {
+          ok: false,
+          message: resw.reason ?? 'No account can write to this sheet.',
+          cursor: s.lastRowImported,
+        };
+      }
+      try {
+        const token = await resw.writer.token();
+        await this.writer.clearDataRows(
+          token,
+          this.sheetId(s.spreadsheetId)!,
+          s.sheetName ?? null,
+          columnLetter(GoogleSheetPollerService.LAST_DATA_COL),
+        );
+      } catch (e) {
+        GoogleSheetPollerService.logger.error(
+          `reset clean-up failed for integration ${integrationId}: ${errText(e)}`,
+        );
+        return {
+          ok: false,
+          message: 'The sheet could not be cleaned up, so nothing was changed.',
+          cursor: s.lastRowImported,
+        };
+      }
+    }
+
+    const state = readSyncState(s.syncStateJson);
+    await this.db.integrationGoogleSheet.update({
+      where: { id: s.id },
+      data: {
+        lastRowImported: target,
+        nextPollAt: null,
+        // A wiped tab has no failed rows left to retry.
+        ...(cleanup
+          ? {
+              syncStateJson: {
+                ...state,
+                failed: undefined,
+              } as unknown as Prisma.InputJsonValue,
+            }
+          : {}),
+      },
+    });
+    GoogleSheetPollerService.logger.log(
+      `integration ${integrationId}: cursor ${s.lastRowImported} → ${target}${cleanup ? ' (sheet cleaned up)' : ''}.`,
+    );
+    return {
+      ok: true,
+      cursor: target,
+      message: cleanup
+        ? 'Sheet cleaned up. The next sync starts from the first row.'
+        : target === s.lastRowImported
+          ? 'Already at that row — nothing changed.'
+          : `Reset to row ${target}. The next sync reads from row ${target + 1}.`,
+    };
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
    * helpers
    * ══════════════════════════════════════════════════════════════════════ */
 
@@ -986,37 +1172,53 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     },
   } as const;
 
-  /** One write: advance the cursor (forward only), stamp the trace + state. */
+  /**
+   * One write: advance the cursor, stamp the trace + state.
+   *
+   * The cursor is written ONLY if it still holds the value this poll started
+   * from (`summary.cursorBefore`). A poll reads the cursor, spends seconds-to-
+   * minutes on Google + the queue, then writes it back — so without this guard a
+   * cursor changed meanwhile (a manual edit, the admin Reset) was silently
+   * overwritten with the stale value the poll began with. When it has moved, the
+   * trace/state are still saved but the newer cursor wins.
+   */
   private async persist(
     gsheetRowId: number,
     summary: SheetFetchSummary,
     cursorAfter: number,
     state: SyncState | null,
   ): Promise<void> {
-    await this.db.integrationGoogleSheet
-      .update({
-        where: { id: gsheetRowId },
-        data: {
-          lastRowImported: Math.max(cursorAfter, 0),
-          lastSyncedAt: new Date(),
-          lastFetchJson: summary as unknown as Prisma.InputJsonValue,
-          lastFetchAt: new Date(),
-          nextPollAt:
-            summary.reason === 'rate-limited'
-              ? new Date(
-                  Date.now() + GoogleSheetPollerService.RATE_LIMIT_BACKOFF_MS,
-                )
-              : null,
-          ...(state
-            ? { syncStateJson: state as unknown as Prisma.InputJsonValue }
-            : {}),
-        },
-      })
-      .catch((e: unknown) => {
-        GoogleSheetPollerService.logger.error(
-          `could not persist fetch trace for gsheet ${gsheetRowId}: ${errText(e)}`,
-        );
+    const trace = {
+      lastSyncedAt: new Date(),
+      lastFetchJson: summary as unknown as Prisma.InputJsonValue,
+      lastFetchAt: new Date(),
+      nextPollAt:
+        summary.reason === 'rate-limited'
+          ? new Date(Date.now() + GoogleSheetPollerService.RATE_LIMIT_BACKOFF_MS)
+          : null,
+      ...(state
+        ? { syncStateJson: state as unknown as Prisma.InputJsonValue }
+        : {}),
+    };
+    try {
+      const { count } = await this.db.integrationGoogleSheet.updateMany({
+        where: { id: gsheetRowId, lastRowImported: summary.cursorBefore },
+        data: { ...trace, lastRowImported: Math.max(cursorAfter, 0) },
       });
+      if (count === 0) {
+        GoogleSheetPollerService.logger.warn(
+          `gsheet ${gsheetRowId}: cursor changed during the poll (was ${summary.cursorBefore}) — keeping the new value.`,
+        );
+        await this.db.integrationGoogleSheet.update({
+          where: { id: gsheetRowId },
+          data: trace,
+        });
+      }
+    } catch (e: unknown) {
+      GoogleSheetPollerService.logger.error(
+        `could not persist fetch trace for gsheet ${gsheetRowId}: ${errText(e)}`,
+      );
+    }
   }
 
   /** Pull the verified badge, persist the reason, return a failed summary. */

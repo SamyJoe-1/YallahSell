@@ -32,6 +32,7 @@ import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { IntakeLogDialog } from "@/components/integrations/IntakeLogDialog";
 import { SheetChecklistDialog } from "@/components/integrations/SheetChecklistDialog";
+import { SheetResetDialog } from "@/components/integrations/SheetResetDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { notify } from "@/lib/notify";
@@ -60,6 +61,12 @@ const PulseIcon = () => (
 const ListIcon = () => (
   <svg {...iconProps} aria-hidden="true">
     <path d="M7 5h10M7 10h10M7 15h10M3.5 5h.01M3.5 10h.01M3.5 15h.01" />
+  </svg>
+);
+
+const ResetIcon = () => (
+  <svg {...iconProps} aria-hidden="true">
+    <path d="M4 10a6 6 0 1 0 2-4.5M4 3v3.5h3.5" />
   </svg>
 );
 
@@ -124,6 +131,7 @@ export default function IntegrationsPage() {
   const remove = useRowDialog<IntegrationRow>();
   const log = useRowDialog<IntegrationRow>();
   const check = useRowDialog<IntegrationRow>();
+  const reset = useRowDialog<IntegrationRow>();
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
   const [refreshKey, setRefreshKey] = React.useState(0);
   const [pendingRow, setPendingRow] = React.useState<string | null>(null);
@@ -527,6 +535,18 @@ export default function IntegrationsPage() {
           onSelect: (r: IntegrationRow) => void runTest(r),
           permission: "integrations.manage",
         },
+        // Admin only (`integrations.reset`, in no merchant/moderation set).
+        {
+          key: "reset",
+          label: "Reset",
+          icon: <ResetIcon />,
+          tone: "danger" as const,
+          menu: true,
+          hidden: (r: IntegrationRow) => r.type !== "google_sheet",
+          disabled: (r: IntegrationRow) => pendingRow === r.id,
+          onSelect: reset.show,
+          permission: "integrations.reset",
+        },
         {
           key: "logs",
           label: "Logs",
@@ -634,6 +654,21 @@ export default function IntegrationsPage() {
         open={log.open}
         onClose={log.close}
       />
+
+      {!isMerchant && (
+        <SheetResetDialog
+          integrationId={reset.row?.id ?? null}
+          name={
+            reset.row?.target.spreadsheetTitle ??
+            reset.row?.target.spreadsheetId ??
+            reset.row?.label ??
+            ""
+          }
+          open={reset.open}
+          onClose={reset.close}
+          onDone={() => setRefreshKey((k) => k + 1)}
+        />
+      )}
 
       <SheetChecklistDialog
         result={testResult}

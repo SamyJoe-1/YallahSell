@@ -377,6 +377,35 @@ export class SheetRetryResultModel {
   @Field() message!: string;
 }
 
+/** One header/value pair of the sample row shown in the Reset pop-up. */
+@ObjectType('SheetResetSampleCell')
+export class SheetResetSampleCellModel {
+  @Field() header!: string;
+  @Field() value!: string;
+}
+
+/** What the Reset pop-up shows: where the sync cursor is, where the sheet
+ *  actually ends, and a few cells of the latest row read (admin Reset). */
+@ObjectType('SheetResetInfo')
+export class SheetResetInfoModel {
+  /** Last sheet row the sync has read (0 = nothing read yet). */
+  @Field(() => Int) cursor!: number;
+  /** Last non-empty row of the tab, null when the sheet could not be read. */
+  @Field(() => Int, { nullable: true }) sheetLastRow?: number | null;
+  /** true ⇒ the probe window was full, so the sheet runs at least this far. */
+  @Field() lastRowCapped!: boolean;
+  @Field(() => [SheetResetSampleCellModel]) sample!: SheetResetSampleCellModel[];
+  /** Set when the live sheet could not be read (cursor is still accurate). */
+  @Field({ nullable: true }) note?: string | null;
+}
+
+@ObjectType('SheetResetResult')
+export class SheetResetResultModel {
+  @Field() ok!: boolean;
+  @Field() message!: string;
+  @Field(() => Int) cursor!: number;
+}
+
 // ── Args & inputs ────────────────────────────────────────────────────────────
 
 @ArgsType()

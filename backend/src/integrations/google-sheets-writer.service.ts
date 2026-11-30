@@ -401,6 +401,81 @@ export class GoogleSheetsWriterService {
     }
   }
 
+  /**
+   * Wipe every data row (row 2 down) of a tab — values AND the success/failed
+   * row colours — leaving only the header row. Powers the admin "Reset → clean
+   * up". Values are CLEARED, not rows deleted: deleting every non-header row
+   * fails on a tab with frozen rows, clearing never does.
+   */
+  async clearDataRows(
+    token: string,
+    spreadsheetId: string,
+    sheetName: string | null,
+    lastCol: string,
+  ): Promise<void> {
+    const range = sheetName
+      ? `'${sheetName.replace(/'/g, "''")}'!A2:${lastCol}`
+      : `A2:${lastCol}`;
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      spreadsheetId,
+    )}`;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+    const cleared = await fetch(
+      `${base}/values/${encodeURIComponent(range)}:clear`,
+      {
+        method: 'POST',
+        headers,
+        body: '{}',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    if (!cleared.ok) {
+      const body = await cleared.text().catch(() => '');
+      throw new SheetsHttpError(cleared.status, body.slice(0, 300));
+    }
+
+    // Row colours are cosmetic — never fail the clean-up over them.
+    try {
+      const meta = await this.getMeta(token, spreadsheetId);
+      const tab = sheetName
+        ? meta.tabs.find(
+            (t) =>
+              t.title.trim().toLowerCase() === sheetName.trim().toLowerCase(),
+          )
+        : meta.tabs[0];
+      if (!tab) return;
+      const res = await fetch(`${base}:batchUpdate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requests: [
+            {
+              repeatCell: {
+                range: { sheetId: tab.sheetId, startRowIndex: 1 },
+                cell: { userEnteredFormat: {} },
+                fields: 'userEnteredFormat.backgroundColor',
+              },
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new SheetsHttpError(res.status, body.slice(0, 300));
+      }
+    } catch (e) {
+      GoogleSheetsWriterService.logger.warn(
+        `clean-up colour reset failed for ${spreadsheetId}: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
+    }
+  }
+
   /* ── low-level HTTP ─────────────────────────────────────────────────── */
 
   private async getJson(token: string, url: string): Promise<unknown> {

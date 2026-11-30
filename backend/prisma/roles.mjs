@@ -111,6 +111,7 @@ const MODERATION_LOCKED_KEYS = [
   // A merchant-owned integration is not Moderation's to rewire — or to destroy
   'integrations.manage',
   'integrations.delete',
+  'integrations.reset',
 ];
 
 // ── The four "everything minus …" tiers ─────────────────────────────────────
