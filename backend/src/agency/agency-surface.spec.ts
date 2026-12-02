@@ -30,7 +30,7 @@ const SCOPED_OR_OWN = new Set([
   'integrations', 'integration', 'createIntegration', 'updateIntegration', 'integrationSkuPicker',
   'integrationFeeProfiles', 'landingPages', 'landingPage', 'saveLandingPage', 'stores', 'myStore',
   // wallet (own or member via WalletViewer.agencyIds), invoices, bank accounts
-  'walletOverview', 'walletTransactions', 'walletTotals', 'walletCountries', 'walletTransaction',
+  'walletOverview', 'walletTransactions', 'walletTotals', 'walletCountries', 'walletDispatched', 'walletTransaction',
   'walletStartStatement', 'agencyWalletTransactions', 'agencyMerchantInvoices', 'myInvoice',
   'myWithdrawable', 'invoicePayments', 'merchantBankAccounts', 'saveMerchantBankAccount',
   'deleteMerchantBankAccount', 'setPrimaryBankAccount', 'requestInvoicePayment',

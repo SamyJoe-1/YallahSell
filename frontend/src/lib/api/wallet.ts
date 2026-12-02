@@ -373,6 +373,40 @@ export function fetchWalletTotals(q: URLSearchParams): Promise<WalletTotal[]> {
   ).then((r) => r.walletTotals);
 }
 
+export interface WalletDispatchedRow {
+  orderId: string;
+  currencyCode: string;
+  cod: string;
+  fees: string;
+}
+export interface WalletDispatchedTotal {
+  currencyCode: string;
+  count: number;
+  cod: string;
+  fees: string;
+}
+
+/** Orders currently in DIP for one wallet (own, or `userId` for staff/agency). */
+export function fetchWalletDispatched(
+  userId?: string | null,
+): Promise<{ rows: WalletDispatchedRow[]; totals: WalletDispatchedTotal[] }> {
+  return gql<{
+    walletDispatched: {
+      rows: WalletDispatchedRow[];
+      totals: WalletDispatchedTotal[];
+    };
+  }>(
+    `query WalletDispatched($userId: ID) {
+       walletDispatched(userId: $userId) {
+         rows { orderId currencyCode cod fees }
+         totals { currencyCode count cod fees }
+       }
+     }`,
+    { userId: userId ?? null },
+    { auth: true },
+  ).then((r) => r.walletDispatched);
+}
+
 export function fetchWalletTransactions(
   q: URLSearchParams,
 ): Promise<TablePage<WalletTxnRow>> {

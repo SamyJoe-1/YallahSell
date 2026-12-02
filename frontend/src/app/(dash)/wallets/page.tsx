@@ -201,7 +201,7 @@ export default function WalletsPage() {
             label: "Paid",
             icon: <Icon name="check" size={15} />,
             tone: "success",
-            hidden: (r) => isAgency || Boolean(r.openRequest) || r.direction === "withdrawal",
+            hidden: (r) => isAgency || r.direction === "withdrawal",
             onSelect: (r) => setTarget({ mode: "record", row: r }),
           },
           {
@@ -209,7 +209,7 @@ export default function WalletsPage() {
             label: "Pay out",
             icon: <Icon name="check" size={15} />,
             tone: "success",
-            hidden: (r) => isAgency || Boolean(r.openRequest) || r.direction !== "withdrawal",
+            hidden: (r) => isAgency || r.direction !== "withdrawal",
             onSelect: (r) => setTarget({ mode: "record", row: r }),
           },
           {

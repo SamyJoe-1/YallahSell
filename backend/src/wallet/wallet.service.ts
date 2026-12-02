@@ -44,6 +44,8 @@ interface RowPayment {
 
 const D = Prisma.Decimal;
 const ZERO = new D(0);
+/** Cap on rows returned for the Dispatching popup (totals still cover all). */
+const DISPATCHED_MAX = 2000;
 
 /** Whitelisted sort keys → Prisma orderBy. A raw column never reaches orderBy. */
 const SORT_MAP: Record<
@@ -1221,6 +1223,76 @@ export class WalletService {
         ? { amount: only[1].amount.toFixed(2), currency: only[0] }
         : { amount: base.toFixed(2), currency: 'USD' };
     return { base, local };
+  }
+
+  /**
+   * The "Dispatching" popup: this wallet's orders in DIP, with COD and Fees
+   * (same Fees definition as the grid: fee profile + delivery + call-center; no
+   * product cost until delivered). Rows are capped at DISPATCHED_MAX, newest
+   * first; totals come from a groupBy over ALL of them.
+   *
+   * Cache policy: none — DIP membership changes on every status move and the
+   * popup is opened on demand; both queries ride the (merchant_id, status) index.
+   */
+  async dispatched(
+    viewer: WalletViewer,
+    forUserId?: string | null,
+  ): Promise<{
+    rows: { orderId: string; currencyCode: string; cod: string; fees: string }[];
+    totals: { currencyCode: string; count: number; cod: string; fees: string }[];
+  }> {
+    const where: Prisma.OrderWhereInput = {
+      merchantId: this.resolveTarget(viewer, forUserId),
+      status: 'dip',
+    };
+    const [rows, groups] = await Promise.all([
+      this.db.order.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        take: DISPATCHED_MAX,
+        select: {
+          id: true,
+          currencyCode: true,
+          grandTotal: true,
+          feesTotal: true,
+          deliveryFee: true,
+          callcenterFee: true,
+        },
+      }),
+      this.db.order.groupBy({
+        by: ['currencyCode'],
+        where,
+        _count: { _all: true },
+        _sum: {
+          grandTotal: true,
+          feesTotal: true,
+          deliveryFee: true,
+          callcenterFee: true,
+        },
+      }),
+    ]);
+    return {
+      rows: rows.map((o) => ({
+        orderId: o.id.toString(),
+        currencyCode: o.currencyCode,
+        cod: o.grandTotal.toFixed(2),
+        fees: (o.feesTotal ?? ZERO)
+          .add(o.deliveryFee)
+          .add(o.callcenterFee)
+          .toFixed(2),
+      })),
+      totals: groups
+        .map((g) => ({
+          currencyCode: g.currencyCode,
+          count: g._count._all,
+          cod: (g._sum.grandTotal ?? ZERO).toFixed(2),
+          fees: (g._sum.feesTotal ?? ZERO)
+            .add(g._sum.deliveryFee ?? ZERO)
+            .add(g._sum.callcenterFee ?? ZERO)
+            .toFixed(2),
+        }))
+        .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode)),
+    };
   }
 
   /**

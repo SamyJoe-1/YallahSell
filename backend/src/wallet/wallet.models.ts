@@ -239,6 +239,31 @@ export class WalletTotalModel {
   @Field() commissionBase!: string;
 }
 
+/** One order currently in DIP (dispatched), for the wallet's "Dispatching" popup. */
+@ObjectType('WalletDispatchedRow')
+export class WalletDispatchedRowModel {
+  @Field(() => ID) orderId!: string;
+  @Field() currencyCode!: string;
+  @Field() cod!: string;
+  @Field() fees!: string;
+}
+
+@ObjectType('WalletDispatched')
+export class WalletDispatchedModel {
+  /** Newest first, capped (see WalletService.dispatched). */
+  @Field(() => [WalletDispatchedRowModel]) rows!: WalletDispatchedRowModel[];
+  /** Per currency, over ALL dispatched orders (not just the capped rows). */
+  @Field(() => [WalletDispatchedTotalModel]) totals!: WalletDispatchedTotalModel[];
+}
+
+@ObjectType('WalletDispatchedTotal')
+export class WalletDispatchedTotalModel {
+  @Field() currencyCode!: string;
+  @Field(() => Int) count!: number;
+  @Field() cod!: string;
+  @Field() fees!: string;
+}
+
 @ObjectType('WalletTxnPage')
 export class WalletTxnPageModel {
   @Field(() => [WalletTxnRowModel]) rows!: WalletTxnRowModel[];

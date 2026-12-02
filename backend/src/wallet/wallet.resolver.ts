@@ -16,6 +16,7 @@ import { ExportJobModel } from '../admin/admin.models';
 import {
   SetWalletTxnStatusInput,
   WalletCountryModel,
+  WalletDispatchedModel,
   WalletOverviewModel,
   WalletTxnCorrectionInput,
   WalletTxnCorrectionPreviewModel,
@@ -141,6 +142,19 @@ export class WalletResolver {
     @Args('userId', { type: () => ID, nullable: true }) userId?: string,
   ): Promise<WalletCountryModel[]> {
     return this.wallet.countries(await this.viewer(me), userId ?? null);
+  }
+
+  @Query(() => WalletDispatchedModel, {
+    name: 'walletDispatched',
+    description:
+      'Orders currently in DIP for one wallet (COD, fees) + per-currency totals. Scoped like the grid.',
+  })
+  @Permissions('wallet.view')
+  async walletDispatched(
+    @CurrentUser() me: AuthContextUser,
+    @Args('userId', { type: () => ID, nullable: true }) userId?: string,
+  ): Promise<WalletDispatchedModel> {
+    return this.wallet.dispatched(await this.viewer(me), userId ?? null);
   }
 
   @Query(() => WalletTxnPageModel, {

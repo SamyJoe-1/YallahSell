@@ -28,6 +28,8 @@ import {
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
 import { useI18n } from "@/lib/i18n";
+import { Button } from "@/components/ui/Button";
+import { DispatchedOrdersDialog } from "./DispatchedOrdersDialog";
 import { WalletCards } from "./WalletCards";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
 import { WithdrawBar } from "./WithdrawBar";
@@ -56,6 +58,7 @@ export default function WalletPage() {
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const drawer = useRowDialog<WalletTxnRow>();
+  const [dispatchOpen, setDispatchOpen] = React.useState(false);
   const { locale } = useI18n();
 
   // "Source" filter options: only countries that actually have wallet rows.
@@ -380,6 +383,17 @@ export default function WalletPage() {
   return (
     <div className="space-y-4">
       <WalletCards key={userId ?? "me"} userId={userId} refreshKey={refreshKey} />
+
+      <div className="flex justify-end">
+        <Button variant="secondary" size="sm" onClick={() => setDispatchOpen(true)}>
+          Dispatching
+        </Button>
+      </div>
+      <DispatchedOrdersDialog
+        open={dispatchOpen}
+        userId={userId}
+        onClose={() => setDispatchOpen(false)}
+      />
 
       {/* 052 — my own wallet only: draw down a positive balance. */}
       {!userId && <WithdrawBar refreshKey={refreshKey} onDone={refresh} />}
