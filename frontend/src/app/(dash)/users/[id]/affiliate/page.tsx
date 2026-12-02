@@ -15,12 +15,86 @@ import {
   generateAffiliateCode,
   saveAffiliateRates,
   type AffiliateProfile,
+  type AffiliateRateInput,
 } from "@/lib/api/affiliate";
 
 /** Mirrors the server rule: letters + digits only, 3–32. */
 const CODE_RE = /^[A-Za-z0-9]{3,32}$/;
-/** Up to 2 decimals. */
-const AMOUNT_RE = /^\d{1,9}(\.\d{1,2})?$/;
+/** Up to 2 decimals; empty = "not paid". */
+const AMOUNT_RE = /^(\d{1,9}(\.\d{1,2})?)?$/;
+
+/** The three commission types, in display order. */
+type Part = "amount" | "upsellAmount" | "crossAmount";
+const PARTS: { key: Part; label: string; hint: string }[] = [
+  { key: "amount", label: "Per delivered order", hint: "Once per order" },
+  { key: "upsellAmount", label: "Per up-sell item", hint: "Each up-sell unit" },
+  { key: "crossAmount", label: "Per cross-sell item", hint: "Each cross-sell unit" },
+];
+type Amounts = Record<Part, string>;
+const EMPTY: Amounts = { amount: "", upsellAmount: "", crossAmount: "" };
+const toAmounts = (r: {
+  amount: string | null;
+  upsellAmount: string | null;
+  crossAmount: string | null;
+}): Amounts => ({
+  amount: r.amount ?? "",
+  upsellAmount: r.upsellAmount ?? "",
+  crossAmount: r.crossAmount ?? "",
+});
+const isPaid = (v: string): boolean => v.trim() !== "" && Number(v) > 0;
+const anyPaid = (a: Amounts): boolean => PARTS.some((p) => isPaid(a[p.key]));
+const toInput = (countryId: number, a: Amounts): AffiliateRateInput => ({
+  countryId,
+  amount: a.amount.trim() || null,
+  upsellAmount: a.upsellAmount.trim() || null,
+  crossAmount: a.crossAmount.trim() || null,
+});
+const sameAmounts = (a: Amounts, b: Amounts): boolean =>
+  PARTS.every((p) => a[p.key].trim() === b[p.key].trim());
+
+/** Three amount boxes. Stacks on a phone, one row from sm up. */
+function AmountFields({
+  value,
+  onChange,
+  currency,
+  label,
+}: {
+  value: Amounts;
+  onChange: (next: Amounts) => void;
+  currency: string;
+  label: string;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      {PARTS.map((p) => {
+        const v = value[p.key];
+        const bad = !AMOUNT_RE.test(v.trim());
+        return (
+          <label key={p.key} className="flex min-w-0 flex-col gap-1 text-xs font-medium">
+            <span className="truncate">{p.label}</span>
+            <div className="relative">
+              <input
+                inputMode="decimal"
+                value={v}
+                placeholder="—"
+                onChange={(e) => onChange({ ...value, [p.key]: e.target.value })}
+                aria-label={`${p.label} — ${label}`}
+                title={p.hint}
+                className={
+                  "h-10 w-full min-w-0 rounded-[var(--radius-md)] border bg-[var(--surface)] ps-2 pe-12 text-end text-sm font-normal outline-none focus:border-primary-500 " +
+                  (bad ? "border-danger" : "border-[var(--border)]")
+                }
+              />
+              <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-[10px] text-[var(--text-muted)]">
+                {currency}
+              </span>
+            </div>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
 
 /**
  * Affiliate (099) — left: the per-country commission records; right: the one
@@ -41,13 +115,13 @@ function AffiliateView({ userId }: { userId: string }) {
   const [error, setError] = React.useState<string | null>(null);
   const [code, setCode] = React.useState("");
   const [generating, setGenerating] = React.useState(false);
-  // countryId → edited text, for records that already exist.
-  const [draft, setDraft] = React.useState<Record<number, string>>({});
+  // countryId → edited amounts, for records that already exist.
+  const [draft, setDraft] = React.useState<Record<number, Amounts>>({});
   const [saving, setSaving] = React.useState(false);
   // "Add new record" form.
   const [adding, setAdding] = React.useState(false);
   const [newCountry, setNewCountry] = React.useState("");
-  const [newAmount, setNewAmount] = React.useState("");
+  const [newAmounts, setNewAmounts] = React.useState<Amounts>(EMPTY);
 
   const load = React.useCallback(async () => {
     try {
@@ -56,7 +130,9 @@ function AffiliateView({ userId }: { userId: string }) {
       setCode(p.code ?? "");
       setDraft(
         Object.fromEntries(
-          p.rates.filter((r) => r.amount).map((r) => [r.countryId, r.amount ?? ""]),
+          p.rates
+            .filter((r) => r.amount || r.upsellAmount || r.crossAmount)
+            .map((r) => [r.countryId, toAmounts(r)]),
         ),
       );
       setError(null);
@@ -99,7 +175,7 @@ function AffiliateView({ userId }: { userId: string }) {
   };
 
   const persist = async (
-    rows: { countryId: number; amount: string | null }[],
+    rows: AffiliateRateInput[],
     ok: string,
   ): Promise<boolean> => {
     setSaving(true);
@@ -131,28 +207,32 @@ function AffiliateView({ userId }: { userId: string }) {
     return <div className="p-6 text-sm text-[var(--text-muted)]">Loading…</div>;
   }
 
-  const records = profile.rates.filter((r) => r.amount);
-  const available = profile.rates.filter((r) => !r.amount);
-  const changed = records.filter(
-    (r) => (draft[r.countryId] ?? "").trim() !== (r.amount ?? ""),
-  );
-  const invalid = changed.some(
-    (r) => !AMOUNT_RE.test((draft[r.countryId] ?? "").trim()),
+  const hasRecord = (r: AffiliateProfile["rates"][number]): boolean =>
+    Boolean(r.amount || r.upsellAmount || r.crossAmount);
+  const records = profile.rates.filter(hasRecord);
+  const available = profile.rates.filter((r) => !hasRecord(r));
+  const draftOf = (r: AffiliateProfile["rates"][number]): Amounts =>
+    draft[r.countryId] ?? toAmounts(r);
+  const changed = records.filter((r) => !sameAmounts(draftOf(r), toAmounts(r)));
+  const invalid = changed.some((r) =>
+    PARTS.some((p) => !AMOUNT_RE.test(draftOf(r)[p.key].trim())),
   );
   const newValid =
-    newCountry !== "" && AMOUNT_RE.test(newAmount.trim()) && Number(newAmount) > 0;
+    newCountry !== "" &&
+    PARTS.every((p) => AMOUNT_RE.test(newAmounts[p.key].trim())) &&
+    anyPaid(newAmounts);
   const picked = available.find((r) => String(r.countryId) === newCountry);
 
   const addRecord = async (): Promise<void> => {
     if (!newValid || saving) return;
     const done = await persist(
-      [{ countryId: Number(newCountry), amount: newAmount.trim() }],
+      [toInput(Number(newCountry), newAmounts)],
       "Commission added",
     );
     if (done) {
       setAdding(false);
       setNewCountry("");
-      setNewAmount("");
+      setNewAmounts(EMPTY);
     }
   };
 
@@ -175,53 +255,38 @@ function AffiliateView({ userId }: { userId: string }) {
         {/* LEFT — commission records */}
         <Card solid className="flex h-full flex-col">
           <CardHeader>
-            <CardTitle>Commission per delivered order</CardTitle>
+            <CardTitle>Commission</CardTitle>
           </CardHeader>
           <CardBody className="flex flex-1 flex-col gap-4">
             <p className="text-xs text-[var(--text-muted)]">
               Paid into this user&apos;s wallet when an order of a merchant he
               referred is delivered (or marked paid, for Payment ON orders), in
-              the country&apos;s currency. A reset order rejects it; refunds and
-              returns do not take it back.
+              the country&apos;s currency. Set any mix of the three types per
+              country; leave a box empty to not pay that type. Up-sell and
+              cross-sell pay for every unit of that kind on the order. A reset
+              or refunded order rejects it; returns do not take it back.
             </p>
 
-            <div className="flex min-h-[18rem] flex-1 flex-col divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)]">
-              {records.map((r) => {
-                const v = draft[r.countryId] ?? "";
-                const bad = !AMOUNT_RE.test(v.trim());
-                return (
-                  <div key={r.countryId} className="flex items-center gap-3 px-3 py-2">
+            <div className="flex min-h-[12rem] flex-1 flex-col gap-3 overflow-y-auto">
+              {records.map((r) => (
+                <div
+                  key={r.countryId}
+                  className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--border)] p-3"
+                >
+                  <div className="flex items-center gap-2">
                     <CountryFlag
                       code={r.countryCode}
                       size={18}
                       className="shrink-0 rounded-[2px] ring-1 ring-black/10 dark:ring-white/15"
                     />
-                    <span className="min-w-0 flex-1 truncate text-sm">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
                       {r.countryName}
-                    </span>
-                    <input
-                      inputMode="decimal"
-                      value={v}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, [r.countryId]: e.target.value }))
-                      }
-                      aria-label={`Commission for ${r.countryName}`}
-                      className={
-                        "h-9 w-28 rounded-[var(--radius-md)] border bg-[var(--surface)] px-2 text-end text-sm outline-none focus:border-primary-500 " +
-                        (bad ? "border-danger" : "border-[var(--border)]")
-                      }
-                    />
-                    <span className="w-10 text-xs text-[var(--text-muted)]">
-                      {r.currencyCode}
                     </span>
                     <button
                       type="button"
                       disabled={saving}
                       onClick={() =>
-                        void persist(
-                          [{ countryId: r.countryId, amount: null }],
-                          "Record removed",
-                        )
+                        void persist([toInput(r.countryId, EMPTY)], "Record removed")
                       }
                       aria-label={`Remove ${r.countryName}`}
                       className="h-8 w-8 shrink-0 rounded-[var(--radius-md)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-danger"
@@ -229,23 +294,31 @@ function AffiliateView({ userId }: { userId: string }) {
                       ✕
                     </button>
                   </div>
-                );
-              })}
+                  <AmountFields
+                    value={draftOf(r)}
+                    onChange={(next) =>
+                      setDraft((d) => ({ ...d, [r.countryId]: next }))
+                    }
+                    currency={r.currencyCode}
+                    label={r.countryName}
+                  />
+                </div>
+              ))}
               {records.length === 0 && !adding && (
-                <div className="flex flex-1 items-center justify-center p-6 text-sm text-[var(--text-muted)]">
+                <div className="flex flex-1 items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--border)] p-6 text-sm text-[var(--text-muted)]">
                   No commission records yet.
                 </div>
               )}
             </div>
 
             {adding && (
-              <div className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 sm:flex-row sm:items-end">
-                <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium">
+              <div className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3">
+                <label className="flex min-w-0 flex-col gap-1 text-xs font-medium">
                   Country
                   <select
                     value={newCountry}
                     onChange={(e) => setNewCountry(e.target.value)}
-                    className="h-10 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm font-normal outline-none focus:border-primary-500"
+                    className="h-10 w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm font-normal outline-none focus:border-primary-500"
                   >
                     <option value="">Select a country…</option>
                     {available.map((r) => (
@@ -255,17 +328,13 @@ function AffiliateView({ userId }: { userId: string }) {
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 text-xs font-medium sm:w-40">
-                  Commission{picked ? ` (${picked.currencyCode})` : ""}
-                  <input
-                    inputMode="decimal"
-                    value={newAmount}
-                    onChange={(e) => setNewAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="h-10 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-end text-sm font-normal outline-none focus:border-primary-500"
-                  />
-                </label>
-                <div className="flex gap-2">
+                <AmountFields
+                  value={newAmounts}
+                  onChange={setNewAmounts}
+                  currency={picked?.currencyCode ?? ""}
+                  label="new record"
+                />
+                <div className="flex flex-wrap gap-2">
                   <Button
                     onClick={() => void addRecord()}
                     loading={saving}
@@ -278,7 +347,7 @@ function AffiliateView({ userId }: { userId: string }) {
                     onClick={() => {
                       setAdding(false);
                       setNewCountry("");
-                      setNewAmount("");
+                      setNewAmounts(EMPTY);
                     }}
                   >
                     Cancel
@@ -287,7 +356,7 @@ function AffiliateView({ userId }: { userId: string }) {
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Button
                 variant="outline"
                 onClick={() => setAdding(true)}
@@ -298,10 +367,7 @@ function AffiliateView({ userId }: { userId: string }) {
               <Button
                 onClick={() =>
                   void persist(
-                    changed.map((r) => ({
-                      countryId: r.countryId,
-                      amount: (draft[r.countryId] ?? "").trim(),
-                    })),
+                    changed.map((r) => toInput(r.countryId, draftOf(r))),
                     "Commission rates saved",
                   )
                 }

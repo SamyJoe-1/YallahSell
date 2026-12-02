@@ -641,6 +641,8 @@ type AffiliateProfileModel {
 input AffiliateRateInput {
   amount: String
   countryId: Int!
+  crossAmount: String
+  upsellAmount: String
 }
 
 type AffiliateRateModel {
@@ -648,7 +650,9 @@ type AffiliateRateModel {
   countryCode: String!
   countryId: Int!
   countryName: String!
+  crossAmount: String
   currencyCode: String!
+  upsellAmount: String
 }
 
 input AffiliateSetRatesInput {
@@ -3907,6 +3911,7 @@ type Mutation {
   """
   requestWithdrawal(input: RequestInvoicePaymentInput!): InvoicePaymentModel!
   resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
+  resetIntegrationSheet(cleanup: Boolean!, id: ID!, row: Int!): SheetResetResult!
 
   """
   Unwind the order completely: stock returned, money reversed, epoch bumped, status back to the type’s starting point. Available from any status.
@@ -3924,7 +3929,6 @@ type Mutation {
   """
   resetWallets: Int!
   retryIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
-  resetIntegrationSheet(cleanup: Boolean!, id: ID!, row: Int!): SheetResetResult!
   retryIntegrationSheetRows(id: ID!): SheetRetryResult!
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!

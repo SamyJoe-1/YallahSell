@@ -18,8 +18,12 @@ export class AffiliateRateModel {
   @Field() countryCode!: string;
   @Field() countryName!: string;
   @Field() currencyCode!: string;
-  /** Per delivered order, in `currencyCode`. NULL = no commission here. */
+  /** Per delivered order, in `currencyCode`. NULL = this type is not paid. */
   @Field(() => String, { nullable: true }) amount!: string | null;
+  /** Per up-sell unit on a delivered order. NULL = not paid. */
+  @Field(() => String, { nullable: true }) upsellAmount!: string | null;
+  /** Per cross-sell unit on a delivered order. NULL = not paid. */
+  @Field(() => String, { nullable: true }) crossAmount!: string | null;
 }
 
 @ObjectType()
@@ -43,10 +47,30 @@ export class AffiliateRateInput {
   @IsOptional()
   @IsString()
   @MaxLength(12)
-  @Matches(/^\d{1,9}(\.\d{1,2})?$/, {
+  @Matches(/^(\d{1,9}(\.\d{1,2})?)?$/, {
     message: 'Amount must be a number with up to 2 decimals.',
   })
   amount?: string | null;
+
+  /** Per up-sell unit. Empty / "0" = not paid. */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(12)
+  @Matches(/^(\d{1,9}(\.\d{1,2})?)?$/, {
+    message: 'Amount must be a number with up to 2 decimals.',
+  })
+  upsellAmount?: string | null;
+
+  /** Per cross-sell unit. Empty / "0" = not paid. */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(12)
+  @Matches(/^(\d{1,9}(\.\d{1,2})?)?$/, {
+    message: 'Amount must be a number with up to 2 decimals.',
+  })
+  crossAmount?: string | null;
 }
 
 @InputType()

@@ -3733,7 +3733,12 @@ model SkuList {
 model AffiliateCommissionRate {
   affiliateUserId BigInt   @map("affiliate_user_id")
   countryId       Int      @map("country_id") @db.UnsignedInt
-  amount          Decimal  @db.Decimal(12, 2)
+  /// Per delivered order. NULL = this type is not paid (132).
+  amount          Decimal? @db.Decimal(12, 2)
+  /// Per up-sell UNIT on a delivered order (132). NULL = not paid.
+  upsellAmount    Decimal? @map("upsell_amount") @db.Decimal(12, 2)
+  /// Per cross-sell UNIT on a delivered order (132). NULL = not paid.
+  crossAmount     Decimal? @map("cross_amount") @db.Decimal(12, 2)
   updatedBy       BigInt?  @map("updated_by")
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 

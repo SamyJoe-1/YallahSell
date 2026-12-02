@@ -49,10 +49,15 @@ export class AffiliateService {
       }),
       this.catalog.affiliateCommissionRate.findMany({
         where: { affiliateUserId: userId },
-        select: { countryId: true, amount: true },
+        select: {
+          countryId: true,
+          amount: true,
+          upsellAmount: true,
+          crossAmount: true,
+        },
       }),
     ]);
-    const byCountry = new Map(rates.map((r) => [r.countryId, r.amount]));
+    const byCountry = new Map(rates.map((r) => [r.countryId, r]));
     return {
       userId: userId.toString(),
       code: codeRow?.code ?? null,
@@ -62,7 +67,9 @@ export class AffiliateService {
         countryCode: c.code,
         countryName: c.nameEn,
         currencyCode: c.currencyCode,
-        amount: byCountry.get(c.id)?.toFixed(2) ?? null,
+        amount: byCountry.get(c.id)?.amount?.toFixed(2) ?? null,
+        upsellAmount: byCountry.get(c.id)?.upsellAmount?.toFixed(2) ?? null,
+        crossAmount: byCountry.get(c.id)?.crossAmount?.toFixed(2) ?? null,
       })),
     };
   }
@@ -123,7 +130,11 @@ export class AffiliateService {
     return code;
   }
 
-  /** Upsert positive amounts, delete blank/zero ones — in one transaction. */
+  /**
+   * Replace a country's three amounts (per order / per up-sell unit / per
+   * cross-sell unit). Blank or zero = that type is not paid; all three blank
+   * removes the row. One transaction.
+   */
   async setRates(
     userId: bigint,
     rates: AffiliateRateInput[],
@@ -147,8 +158,14 @@ export class AffiliateService {
 
     await this.catalog.$transaction(async (tx) => {
       for (const r of rates) {
-        const amount = r.amount ? new Prisma.Decimal(r.amount) : null;
-        if (!amount || amount.lte(0)) {
+        const pos = (v?: string | null): Prisma.Decimal | null => {
+          const d = v ? new Prisma.Decimal(v) : null;
+          return d && d.gt(0) ? d : null;
+        };
+        const amount = pos(r.amount);
+        const upsellAmount = pos(r.upsellAmount);
+        const crossAmount = pos(r.crossAmount);
+        if (!amount && !upsellAmount && !crossAmount) {
           await tx.affiliateCommissionRate.deleteMany({
             where: { affiliateUserId: userId, countryId: r.countryId },
           });
@@ -164,9 +181,11 @@ export class AffiliateService {
               affiliateUserId: userId,
               countryId: r.countryId,
               amount,
+              upsellAmount,
+              crossAmount,
               updatedBy: actorId,
             },
-            update: { amount, updatedBy: actorId },
+            update: { amount, upsellAmount, crossAmount, updatedBy: actorId },
           });
         }
       }

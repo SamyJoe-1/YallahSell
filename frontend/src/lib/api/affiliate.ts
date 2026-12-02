@@ -5,8 +5,19 @@ export interface AffiliateRate {
   countryCode: string;
   countryName: string;
   currencyCode: string;
-  /** Per delivered order, in `currencyCode`. null = no commission. */
+  /** Per delivered order, in `currencyCode`. null = not paid. */
   amount: string | null;
+  /** Per up-sell unit. null = not paid. */
+  upsellAmount: string | null;
+  /** Per cross-sell unit. null = not paid. */
+  crossAmount: string | null;
+}
+
+export interface AffiliateRateInput {
+  countryId: number;
+  amount: string | null;
+  upsellAmount: string | null;
+  crossAmount: string | null;
 }
 
 export interface AffiliateProfile {
@@ -23,7 +34,7 @@ export async function fetchAffiliateProfile(
     `query AffiliateProfile($userId: ID!) {
        affiliateProfile(userId: $userId) {
          userId code referredCount
-         rates { countryId countryCode countryName currencyCode amount }
+         rates { countryId countryCode countryName currencyCode amount upsellAmount crossAmount }
        }
      }`,
     { userId },
@@ -48,7 +59,7 @@ export async function generateAffiliateCode(
 
 export async function saveAffiliateRates(
   userId: string,
-  rates: Array<{ countryId: number; amount: string | null }>,
+  rates: AffiliateRateInput[],
 ): Promise<number> {
   const res = await gql<{ affiliateSetRates: number }>(
     `mutation AffiliateSetRates($input: AffiliateSetRatesInput!) {

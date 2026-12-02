@@ -396,7 +396,7 @@ export class SheetResetInfoModel {
   @Field() lastRowCapped!: boolean;
   @Field(() => [SheetResetSampleCellModel]) sample!: SheetResetSampleCellModel[];
   /** Set when the live sheet could not be read (cursor is still accurate). */
-  @Field({ nullable: true }) note?: string | null;
+  @Field(() => String, { nullable: true }) note?: string | null;
 }
 
 @ObjectType('SheetResetResult')

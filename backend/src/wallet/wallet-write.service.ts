@@ -283,11 +283,32 @@ export class WalletWriteService {
           countryId: order.countryId,
         },
       },
-      select: { amount: true },
+      select: { amount: true, upsellAmount: true, crossAmount: true },
     });
-    if (!rate || rate.amount.lte(0)) return;
+    if (!rate) return;
 
-    const grossSrc = rate.amount;
+    // 132 — up to three parts, any combination: per delivered order, plus a
+    // per-UNIT amount for each up-sell / cross-sell unit on this order. Units
+    // are counted by the line's kind, never the order's total quantity. Rows
+    // that predate 132 have only `amount` and run no extra query.
+    let grossSrc = new Prisma.Decimal(0);
+    if (rate.amount && rate.amount.gt(0)) grossSrc = grossSrc.plus(rate.amount);
+    if (rate.upsellAmount || rate.crossAmount) {
+      const units = await tx.orderItem.groupBy({
+        by: ['kind'],
+        where: { orderId: order.id, kind: { in: ['up_sell', 'cross_sell'] } },
+        _sum: { qty: true },
+      });
+      const qty = (k: 'up_sell' | 'cross_sell'): number =>
+        units.find((u) => u.kind === k)?._sum.qty ?? 0;
+      if (rate.upsellAmount) {
+        grossSrc = grossSrc.plus(rate.upsellAmount.mul(qty('up_sell')));
+      }
+      if (rate.crossAmount) {
+        grossSrc = grossSrc.plus(rate.crossAmount.mul(qty('cross_sell')));
+      }
+    }
+    if (grossSrc.lte(0)) return;
     const grossBase = grossSrc
       .div(order.exchangeRate)
       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);

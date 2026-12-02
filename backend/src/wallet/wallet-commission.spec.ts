@@ -13,7 +13,13 @@ const order = {
 };
 
 /** A tx double that records writes. `rate` drives the rate lookup. */
-function makeTx(opts: { rate: string | null }) {
+function makeTx(opts: {
+  rate: string | null;
+  upsell?: string;
+  cross?: string;
+  upQty?: number;
+  crossQty?: number;
+}) {
   const created: Array<Record<string, unknown>> = [];
   const journal: Array<Record<string, unknown>> = [];
   const rollups: Array<Record<string, unknown>> = [];
@@ -22,8 +28,20 @@ function makeTx(opts: { rate: string | null }) {
     $queryRaw: jest.fn(async () => [{ withdrawn_base: '10.00' }]),
     affiliateCommissionRate: {
       findUnique: jest.fn(async () =>
-        opts.rate == null ? null : { amount: D(opts.rate) },
+        opts.rate == null && !opts.upsell && !opts.cross
+          ? null
+          : {
+              amount: opts.rate == null ? null : D(opts.rate),
+              upsellAmount: opts.upsell ? D(opts.upsell) : null,
+              crossAmount: opts.cross ? D(opts.cross) : null,
+            },
       ),
+    },
+    orderItem: {
+      groupBy: jest.fn(async () => [
+        { kind: 'up_sell', _sum: { qty: opts.upQty ?? 0 } },
+        { kind: 'cross_sell', _sum: { qty: opts.crossQty ?? 0 } },
+      ]),
     },
     walletTxn: {
       create: jest.fn(async (a: { data: Record<string, unknown> }) => {
@@ -104,6 +122,43 @@ describe('WalletWriteService.onCommission (099)', () => {
   it('never pays a merchant for his own orders', async () => {
     const { tx, created } = makeTx({ rate: '100' });
     given(20n);
+    await run(tx);
+    expect(created).toHaveLength(0);
+  });
+
+  it('per-order only: no item query, same total as before 132', async () => {
+    const { tx, created } = makeTx({ rate: '100' });
+    given(10n);
+    await run(tx);
+    expect(tx.orderItem.groupBy).not.toHaveBeenCalled();
+    expect((created[0].grossSrc as Prisma.Decimal).toFixed(2)).toBe('100.00');
+  });
+
+  it('all three types add up: order + up-sell units + cross-sell units', async () => {
+    const { tx, created } = makeTx({
+      rate: '100',
+      upsell: '10',
+      cross: '5',
+      upQty: 3,
+      crossQty: 2,
+    });
+    given(10n);
+    await run(tx);
+    // 100 + 10×3 + 5×2 = 140 EGP → 2.80 USD at rate 50
+    expect((created[0].grossSrc as Prisma.Decimal).toFixed(2)).toBe('140.00');
+    expect((created[0].grossBase as Prisma.Decimal).toFixed(2)).toBe('2.80');
+  });
+
+  it('up-sell only: pays per up-sell unit, ignores cross-sell units', async () => {
+    const { tx, created } = makeTx({ rate: null, upsell: '10', upQty: 4, crossQty: 9 });
+    given(10n);
+    await run(tx);
+    expect((created[0].grossSrc as Prisma.Decimal).toFixed(2)).toBe('40.00');
+  });
+
+  it('pays nothing when the enabled item types have zero units on the order', async () => {
+    const { tx, created } = makeTx({ rate: null, cross: '5', crossQty: 0, upQty: 3 });
+    given(10n);
     await run(tx);
     expect(created).toHaveLength(0);
   });
