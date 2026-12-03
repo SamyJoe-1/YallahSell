@@ -194,14 +194,14 @@ const ORDER_EXPORT_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
   "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, $types: [OrderType!], " +
-  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], " +
+  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], $agencyId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $ids: [ID!], $columns: [String!]";
 const ORDER_EXPORT_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "status: $status, statuses: $statuses, type: $type, types: $types, countryId: $countryId, " +
-  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, " +
+  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, ids: $ids, columns: $columns";
 

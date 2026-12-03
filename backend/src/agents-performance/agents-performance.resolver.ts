@@ -7,6 +7,7 @@ import { AuthzService } from '../authz/authz.service';
 import { isAgentTeamMember } from '../authz/agent-team';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthContextUser } from '../auth/auth.types';
+import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { AppException } from '../common/errors/app.exception';
 import { ExportJobModel } from '../admin/admin.models';
 import {
@@ -32,6 +33,7 @@ export class AgentsPerformanceResolver {
     private readonly exports: AgentsPerformanceExportService,
     private readonly authz: AuthzService,
     private readonly prisma: PrismaService,
+    private readonly scope: MerchantScopeService,
   ) {}
 
   private async scopeFilter(
@@ -39,7 +41,8 @@ export class AgentsPerformanceResolver {
     me: AuthContextUser,
   ): Promise<ReportFilterInput> {
     const perms = await this.authz.getEffectivePermissions(me.id);
-    if (perms.has('reports.view')) return filter;
+    // Resolves the staff Agency filter into its merchant set.
+    if (perms.has('reports.view')) return this.scope.scopeReportFilter(me, filter);
     // A team lead opening ONE team member's report (Agents page -> Analytics).
     // Only `agents.viewReports` holders, and only for an account the agent-team
     // scope accepts — an Admin, a Merchant or a dual-role account answers

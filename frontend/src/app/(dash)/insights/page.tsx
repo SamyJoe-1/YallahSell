@@ -87,6 +87,7 @@ export default function InsightsPage() {
     df: apiInput.dateField,
     cc: countryIds,
     m: apiInput.merchantId ?? null,
+    ag: apiInput.agencyId ?? null,
     p: apiInput.productId ?? null,
     a: apiInput.agentId ?? null,
     t: apiInput.type ?? null,

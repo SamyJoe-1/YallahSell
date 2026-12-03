@@ -105,7 +105,11 @@ export default function MyAnalyticsPage() {
     to: apiInput.to,
     df: apiInput.dateField,
     cc: countryIds,
+    m: apiInput.merchantId ?? null,
+    ag: apiInput.agencyId ?? null,
     p: apiInput.productId ?? null,
+    t: apiInput.type ?? null,
+    ts: apiInput.types ?? null,
     me: myId ?? null,
   });
 
@@ -123,6 +127,8 @@ export default function MyAnalyticsPage() {
       to: apiInput.to,
       dateField: apiInput.dateField,
       countryIds: countryIds.length ? countryIds : undefined,
+      merchantId: apiInput.merchantId,
+      agencyId: apiInput.agencyId,
       productId: apiInput.productId,
       type: apiInput.type,
       types: apiInput.types,
@@ -158,7 +164,11 @@ export default function MyAnalyticsPage() {
       to: apiInput.to,
       dateField: apiInput.dateField,
       countryIds: countryIds.length ? countryIds : undefined,
+      merchantId: apiInput.merchantId,
+      agencyId: apiInput.agencyId,
       productId: apiInput.productId,
+      type: apiInput.type,
+      types: apiInput.types,
       // Forced to the caller — this page never shows an Agent filter.
       agentId: myId,
     })

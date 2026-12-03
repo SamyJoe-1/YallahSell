@@ -161,6 +161,7 @@ export class AgentsPerformanceService {
           ? [...input.countryIds].sort((a, b) => a - b)
           : undefined,
       merchantId: input.merchantId ? BigInt(input.merchantId) : undefined,
+      agencyScope: input.agencyScope,
       agentId: input.agentId ? BigInt(input.agentId) : undefined,
       productId: input.productId ? BigInt(input.productId) : undefined,
       orderTypes: mergeOrderTypes(input.type, input.types),
@@ -174,6 +175,7 @@ export class AgentsPerformanceService {
           df: input.dateField,
           cc: scope.countryIds ?? null,
           m: scope.merchantId?.toString() ?? null,
+          ag: scope.agencyScope?.token ?? null,
           p: scope.productId?.toString() ?? null,
           a: scope.agentId?.toString() ?? null,
           ot: scope.orderTypes ?? null,

@@ -48,6 +48,7 @@ const OWNED_KEYS = [
   "df",
   "cc",
   "merchant",
+  "agency",
   "product",
   "agent",
   "type",
