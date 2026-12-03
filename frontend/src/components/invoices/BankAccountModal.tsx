@@ -99,11 +99,14 @@ export function BankAccountModal({
     Promise.resolve().then(() => {
       setUserId(row?.userId ?? "");
       setBankName(row?.bankName ?? "");
+      // Add AND edit always offer both default rows; a missing one comes empty,
+      // after the saved ones so the headline detail doesn't change.
+      const saved = row?.fields ?? [];
+      const missing = ["Account number", "IBAN"]
+        .filter((k) => !saved.some((x) => x.key.toLowerCase() === k.toLowerCase()))
+        .map((key) => ({ key, value: "" }));
       setFields(
-        (row?.fields ?? [{ key: "Account number", value: "" }]).map((x) => ({
-          ...x,
-          id: nextId.current++,
-        })),
+        [...saved, ...missing].map((x) => ({ ...x, id: nextId.current++ })),
       );
       setHolderName(row?.holderName ?? "");
       setCountryCode(row?.countryCode ?? "");
@@ -133,15 +136,18 @@ export function BankAccountModal({
   }, [open, isEdit, owner, scope]);
   const forcePrimary = !isEdit && noneFor === owner;
 
+  // A row left without a value is not saved, so an unused default never blocks.
+  const filled = fields.filter((f) => f.value.trim());
+
   const error =
     scope !== "self" && !isEdit && !userId
       ? "Pick the merchant this account belongs to."
       : bankName.trim() === ""
         ? "Bank name is required."
-        : fields.length === 0
+        : filled.length === 0
           ? "Add at least one account detail."
-          : fields.some((f) => !f.key.trim() || !f.value.trim())
-            ? "Every detail needs both a name and a value."
+          : filled.some((f) => !f.key.trim())
+            ? "Every detail needs a name."
             : null;
 
   async function save(): Promise<void> {
@@ -153,7 +159,7 @@ export function BankAccountModal({
         // Sent on edit too: the staff door requires the owner (it can't change).
         ...(scope !== "self" ? { userId } : {}),
         bankName: bankName.trim(),
-        fields: fields.map((f) => ({ key: f.key.trim(), value: f.value.trim() })),
+        fields: filled.map((f) => ({ key: f.key.trim(), value: f.value.trim() })),
         holderName: holderName.trim() || null,
         countryCode: countryCode || null,
         isPrimary: forcePrimary || isPrimary,
@@ -276,7 +282,7 @@ function FieldsEditor({
   return (
     <div className="space-y-2 sm:col-span-2">
       <div className="text-xs font-medium text-[var(--text-heading)]">
-        Account details * — the first one is shown everywhere
+        Account details *
       </div>
       {fields.map((f, i) => (
         <div key={f.id} className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
