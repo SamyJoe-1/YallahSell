@@ -300,6 +300,8 @@ export interface OrderListFilter {
   perPage?: number | null;
   sort?: string | null;
   dir?: SortDir | 'asc' | 'desc' | null;
+  /** Only WFD orders whose LATEST WFD → DIP attempt failed (Failed Shipping). */
+  failedShipping?: boolean | null;
   /** Which timestamp `datePreset` / `dateFrom` / `dateTo` filter on. */
   dateField?: OrderDateField | null;
   datePreset?: DatePreset | null;
@@ -317,6 +319,12 @@ export interface OrderListFilter {
 export interface ColdScope {
   mode: 'only' | 'exclude';
   ids: bigint[];
+}
+
+export interface ShipFailure {
+  m: string;
+  at: string;
+  s: string;
 }
 
 export interface Viewer {
@@ -446,6 +454,9 @@ export class OrdersService {
           ? [{ payment: f.payment as 'paid' | 'refunded' }]
           : []),
     ];
+    if (f.failedShipping) {
+      and.push({ status: 'wfd', id: { in: await this.failedShippingIds() } });
+    }
     // Agency scope rides the AND list: the Marketer filter below also writes
     // `merchantId`, and a spread would let a picked merchant override the
     // scope — the two must INTERSECT, never replace.
@@ -616,6 +627,80 @@ export class OrdersService {
       this.log.error(`AWB search lookup failed: ${e instanceof Error ? e.message : String(e)}`);
       return [];
     }
+  }
+
+  /**
+   * WFD orders whose latest dispatch attempt failed. Starts from the (small) WFD
+   * set on the status index, one `idx_qs_att_order` probe each. No cache of its
+   * own: it only runs inside the cached list loader.
+   */
+  private async failedShippingIds(): Promise<bigint[]> {
+    const rows = await this.db.$queryRaw<{ id: bigint }[]>`
+      SELECT o.id FROM orders o
+        JOIN qs_move_attempts a
+          ON a.id = (SELECT MAX(x.id) FROM qs_move_attempts x WHERE x.order_id = o.id)
+       WHERE o.status = 'wfd' AND o.deleted_at IS NULL AND a.ok = 0`;
+    return rows.map((r) => BigInt(r.id));
+  }
+
+  /**
+   * Why the latest dispatch attempt of each order failed; absent = it did not.
+   * Callers only show it while the order is WFD (decided from the live status).
+   *
+   *   Key   qs:fail:{orderId}   {"m","at","s"} or null (negatives cached too)
+   *   TTL   30d — reclaim only.
+   *   Fresh `invalidateShipFail()` on every recorded attempt.
+   *   Cold  one batched query for the page's misses. Redis down → DB.
+   */
+  async shipFailuresFor(orderIds: bigint[]): Promise<Map<string, ShipFailure>> {
+    const out = new Map<string, ShipFailure>();
+    if (orderIds.length === 0) return out;
+    const hits = await this.cache.mgetStrings(orderIds.map((id) => `qs:fail:${id}`));
+    const missing: bigint[] = [];
+    orderIds.forEach((id, i) => {
+      const raw = hits[i];
+      if (raw === null) return void missing.push(id);
+      try {
+        const v = JSON.parse(raw) as ShipFailure | null;
+        if (v) out.set(id.toString(), v);
+      } catch {
+        missing.push(id);
+      }
+    });
+    if (missing.length === 0) return out;
+    try {
+      const rows = await this.db.$queryRaw<
+        { order_id: bigint; ok: number | bigint; message: string | null; source: string; created_at: Date }[]
+      >(Prisma.sql`
+        SELECT a.order_id, a.ok, a.message, a.source, a.created_at FROM qs_move_attempts a
+         WHERE a.id IN (SELECT MAX(id) FROM qs_move_attempts
+                         WHERE order_id IN (${Prisma.join(missing)}) GROUP BY order_id)`);
+      for (const r of rows) {
+        if (Number(r.ok) === 1) continue;
+        out.set(r.order_id.toString(), {
+          m: r.message ?? 'Unknown error',
+          at: r.created_at.toISOString(),
+          s: r.source,
+        });
+      }
+    } catch (e) {
+      this.log.error(`Shipping-failure lookup failed: ${e instanceof Error ? e.message : String(e)}`);
+      return out;
+    }
+    await this.cache.msetEx(
+      missing.map((id): [string, string] => [
+        `qs:fail:${id}`,
+        JSON.stringify(out.get(id.toString()) ?? null),
+      ]),
+      30 * 24 * 3600,
+    );
+    return out;
+  }
+
+  /** Call after a dispatch attempt is recorded: the mark and the failed list change. */
+  async invalidateShipFail(orderId: bigint): Promise<void> {
+    await this.cache.del(`qs:fail:${orderId}`);
+    await this.cache.bumpVersion(ORDER_LIST_NS);
   }
 
   /**
@@ -889,6 +974,7 @@ export class OrdersService {
       f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
       f.callCount ?? '-',
       f.payment ?? '-',
+      f.failedShipping ? 'shipfail' : '-',
       f.search?.trim() || '-',
       `p${f.page ?? 1}`,
       `n${f.perPage ?? 25}`,
@@ -905,6 +991,25 @@ export class OrdersService {
    * rides idx_orders_queue). The 30s list cache and the separately-cached
    * status strip keep the hot path off MySQL between writes.
    */
+  /**
+   * The sidebar number beside Failed Shipping — the same predicate as the page.
+   *
+   * Key `ord:shipfail:count:{scope}`, stamped with ORDER_LIST_NS (bumped by
+   * every recorded attempt and every order change); TTL = the list tier.
+   */
+  async failedShippingCount(viewer: Viewer): Promise<number> {
+    return getOrLoadStamped(
+      this.cache,
+      `ord:shipfail:count:${viewer.canViewAll ? 'all' : viewer.id}`,
+      ORDER_LIST_TTL,
+      nsStamp(this.cache, [ORDER_LIST_NS]),
+      async () =>
+        this.db.order.count({
+          where: await this.whereFor(viewer, { failedShipping: true }),
+        }),
+    );
+  }
+
   async list(viewer: Viewer, f: OrderListFilter) {
     // One fixed key per filter, overwritten in place; the list version AND the
     // foreign-data namespaces its rows embed (product titles, currency glyphs,

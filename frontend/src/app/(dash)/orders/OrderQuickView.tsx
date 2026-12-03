@@ -25,6 +25,7 @@ import {
   TYPE_LABEL,
   type OrderDetail,
 } from "@/lib/api/orders";
+import { ShipFailMark } from "@/components/orders/ShipFailMark";
 
 /**
  * The quick look at an order — opened by the queue's "View" action.
@@ -120,6 +121,7 @@ export function OrderQuickView({ open, orderId, onClose, onChanged }: Props) {
           <span className="flex items-center gap-2">
             <span>#{order.idPrefix ?? ""}{order.id}{order.idSuffix ?? ""}</span>
             <Pill tone="neutral">{TYPE_LABEL[order.type]}</Pill>
+            <ShipFailMark message={order.shipFailMessage} at={order.shipFailAt} source={order.shipFailSource} />
           </span>
         ) : (
           t("common.loading")

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import type { DispatchSource } from '../orders/dispatch-gate';
+import { OrdersService } from '../orders/orders.service';
 
 export interface QsAttemptRow {
   id: bigint;
@@ -32,7 +33,8 @@ export interface QsAttemptFilter {
 /**
  * The WFD → DIP attempt log.
  *
- * Cache policy: none — a staff diagnostic that must show the truth now. Writes
+ * Cache policy: this log is not cached — a staff diagnostic that must show the
+ * truth now (each write drops the order's `qs:fail` entry). Writes
  * are best-effort and OUTSIDE any order transaction. Reads hit
  * `idx_qs_att_created` (date) or `idx_qs_att_order` / `idx_qs_att_awb` (search).
  */
@@ -40,7 +42,10 @@ export interface QsAttemptFilter {
 export class QsAttemptService {
   private readonly logger = new Logger(QsAttemptService.name);
 
-  constructor(private readonly db: CatalogPrismaService) {}
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly orders: OrdersService,
+  ) {}
 
   async record(
     orderId: bigint,
@@ -60,6 +65,7 @@ export class QsAttemptService {
         VALUES (${orderId}, ${ship ? Number(ship.epoch) : 1}, ${source}, ${actorId},
                 ${ok ? 1 : 0}, ${awbHint ?? ship?.awb ?? null},
                 ${message ? message.slice(0, 500) : null})`;
+      await this.orders.invalidateShipFail(orderId);
     } catch (e) {
       this.logger.warn(
         `qs_move_attempts write failed: ${(e as Error).message}`,

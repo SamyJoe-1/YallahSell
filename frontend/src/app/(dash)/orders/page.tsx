@@ -47,6 +47,7 @@ import { ErrorState } from "@/components/feedback/ErrorState";
 import type { TableState } from "@/components/table/types";
 import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
 import { OrderStatusBadge } from "./OrderStatusBadge";
+import { ShipFailMark } from "@/components/orders/ShipFailMark";
 import { AssignOrderDialog } from "./AssignOrderDialog";
 import { BulkStatusDialog } from "./BulkStatusDialog";
 import {
@@ -93,7 +94,12 @@ type ViewKey =
   | "delayed"
   | "shipping"
   | "delivered"
-  | "returned";
+  | "returned"
+  | "failed";
+
+/** Failed Shipping keeps only what is needed to read the reason and fix it. */
+const FAILED_COLUMNS = ["id", "client", "product", "merchant", "reason"];
+const FAILED_FILTERS = ["search", "type", "merchantIds", "agencyId", "countryId", "productIds", "skuIds"];
 
 /**
  * Orders lands on the current year, not all-time. The value is shared by the
@@ -153,6 +159,7 @@ const VIEW_TITLE: Record<ViewKey, MessageKey> = {
   shipping: "nav.ordersShipping",
   delivered: "nav.ordersDelivered",
   returned: "nav.ordersReturned",
+  failed: "nav.ordersFailedShipping",
 };
 
 const STATUS_OPTIONS: Array<{ value: OrderStatus; labelKey: MessageKey }> = [
@@ -400,6 +407,7 @@ export default function OrdersPage() {
       .catch(() => setAgencyOptions([]));
   }, [canAssign]);
   const view = (params.get("view") as ViewKey) || "all";
+  const failedView = view === "failed";
   const showStats = view === "all" || view === "mine";
   const meId = user?.id ?? null;
   // The active status-card group, on All / My only. Drives the loader below.
@@ -518,6 +526,7 @@ export default function OrdersPage() {
       if (view === "mine" && meId) q.set("agentId", meId);
       if (view === "unassigned") q.set("unassigned", "1");
       if (cold) q.set("cold", "1");
+      if (view === "failed") q.set("failedShipping", "1");
       return fetchOrders(q);
     },
     [view, cardKey, meId, cold],
@@ -855,6 +864,7 @@ export default function OrdersPage() {
                 {TYPE_LABEL[o.type]}
                 {o.type === "call_center" && <FinishedMark at={o.finishedAt} />}
               </span>
+              <ShipFailMark message={o.shipFailMessage} at={o.shipFailAt} source={o.shipFailSource} />
               {/* COD (080): on the SAME line, directly AFTER the order type —
                   Paid / Unpaid for a delivered Payment-ON order. Nothing for
                   any other order. */}
@@ -1023,8 +1033,27 @@ export default function OrdersPage() {
         ),
       },
     );
-    return cols;
-  }, [t, locale, canAssign, agentNames, flags, copyReference, isMobile, cold]);
+    if (!failedView) return cols;
+    cols.push({
+      key: "reason",
+      label: t("orders.col.shipFailReason"),
+      render: (o) => (
+        <div className="flex max-w-md flex-col items-start gap-0.5 whitespace-normal">
+          <span className="text-xs font-medium text-danger">{o.shipFailMessage ?? "—"}</span>
+          <span className="text-[11px] text-[var(--text-muted)]" suppressHydrationWarning>
+            {[
+              TYPE_LABEL[o.type],
+              o.shipFailAt ? new Date(o.shipFailAt).toLocaleString() : null,
+              o.shipFailSource,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </div>
+      ),
+    });
+    return cols.filter((c) => FAILED_COLUMNS.includes(c.key));
+  }, [t, locale, canAssign, agentNames, flags, copyReference, isMobile, cold, failedView]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   // Async loaders. Each caches value→label into `asyncLabels` so the chip row
@@ -1301,6 +1330,11 @@ export default function OrdersPage() {
     labelTick,
   ]);
 
+  const shownFilters = React.useMemo(
+    () => (failedView ? filters.filter((f) => FAILED_FILTERS.includes(f.key)) : filters),
+    [filters, failedView],
+  );
+
   // Bulk "Unassign" — the mirror of Assign, so it lives right beside it in the
   // selection bar rather than as a per-row control. Clears `agent_id` in one
   // batch call; no dialog, because there is nothing to pick.
@@ -1532,6 +1566,10 @@ export default function OrdersPage() {
     return <ErrorState code={403} showBack homeHref="/orders" />;
   }
 
+  if (failedView && user && !(user.permissions ?? []).includes("orders.failedShipping.view")) {
+    return <ErrorState code={403} showBack homeHref="/orders" />;
+  }
+
   return (
     <div className="space-y-4">
       {showStats && (
@@ -1550,21 +1588,22 @@ export default function OrdersPage() {
               : `${t(cold ? "nav.coldOrders" : "nav.merchantsOrders")} · ${t(VIEW_TITLE[view])}`
             : t(VIEW_TITLE[view])
         }
-        footer={ordersFooter}
+        footer={failedView ? false : ordersFooter}
         // The totals widgets (price, estimate, actual, fees) were wrapping two to a
         // row inside the narrow Product cell while Status/Agent/Merchant sat empty
         // beside it. Borrow those three empty cells.
         footerSpan={{ product: 4 }}
         columns={columns}
-        filters={filters}
+        filters={shownFilters}
         rowKey={(o) => o.id}
         load={load}
         refreshKey={refreshKey}
-        showDate
+        // Failed Shipping has no date window: an old stuck order must not hide.
+        showDate={!failedView}
         // The queue lands on the current month — the working window for almost
         // every order task. Widen via the date control for history.
-        defaultDatePreset={ORDERS_DATE_PRESET}
-        exportKind="orders"
+        defaultDatePreset={failedView ? undefined : ORDERS_DATE_PRESET}
+        exportKind={failedView ? undefined : "orders"}
         // Orders that arrived from outside the staff in the last 48h. Shown on
         // every `?view=` of this page for the same reason as Users above — the
         // counter is about the section, not the open slice.
@@ -1572,7 +1611,8 @@ export default function OrdersPage() {
         exportArgs={exportArgs}
         exportColumns={ORDER_EXPORT_COLUMNS}
         rowActions={rowActions}
-        bulkActions={bulkActions}
+        // "status" is the retry: move the ticked orders to DIP again.
+        bulkActions={failedView ? bulkActions.filter((a) => a.key === "status") : bulkActions}
         /*
           The two doors into the section, each behind its OWN permission.
           `orders.create` is the ordinary grant — one order, typed by whoever
@@ -1582,7 +1622,7 @@ export default function OrdersPage() {
           <DataTable> hides an action whose permission the caller lacks, so an
           agent simply never sees Import.
         */
-        headerActions={[
+        headerActions={failedView ? [] : [
           {
             key: "import",
             label: t("act.importOrders"),

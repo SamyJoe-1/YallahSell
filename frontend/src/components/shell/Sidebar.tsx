@@ -9,7 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import { BLOG_NAV_SECTIONS, NAV_SECTIONS, isBlogAdminPath, visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
 import { Icon } from "./icons";
 import { ContactWidget } from "./ContactWidget";
-import { fetchOrderCountries } from "@/lib/api/orders";
+import { fetchFailedShippingCount, fetchOrderCountries } from "@/lib/api/orders";
 import { fetchDialCodes, type DialCode } from "@/lib/api/geo";
 
 /**
@@ -82,6 +82,37 @@ function Badge({ count, active }: { count: number; active: boolean }) {
       {count > 99 ? "99+" : count}
     </span>
   );
+}
+
+/**
+ * The red number beside "Failed Shipping". Mounted only with that row (so only
+ * for its permission); re-read on navigation, tab focus and every 90s. A failed
+ * read keeps the last number.
+ */
+function FailedShippingCount() {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const [count, setCount] = React.useState(0);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const read = (): void => {
+      if (document.hidden) return;
+      fetchFailedShippingCount()
+        .then((n) => !cancelled && setCount(n))
+        .catch(() => undefined);
+    };
+    read();
+    const timer = window.setInterval(read, 90_000);
+    window.addEventListener("focus", read);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", read);
+    };
+  }, [pathname, search]);
+
+  return count > 0 ? <Badge count={count} active={false} /> : null;
 }
 
 const itemBase =
@@ -537,13 +568,14 @@ function GroupEntry({
                   href={c.href}
                   onClick={onNavigate}
                   className={cn(
-                    "cs-side-item rounded-[var(--radius-sm)] px-2.5 py-[7px] text-[12.5px] font-semibold",
+                    "cs-side-item flex items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-[7px] text-[12.5px] font-semibold",
                     active
                       ? "bg-[var(--brand-soft)] text-[var(--brand)]"
                       : "text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--surface-card)_55%,transparent)] hover:text-[var(--text-heading)]",
                   )}
                 >
                   <span className="cs-sidebar-label">{t(c.labelKey)}</span>
+                  {c.key === "orders-failed-shipping" && <FailedShippingCount />}
                 </Link>
               );
             })}

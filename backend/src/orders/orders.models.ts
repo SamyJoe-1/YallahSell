@@ -187,6 +187,10 @@ export class OrderListItemModel {
   @Field() hasAwb!: boolean;
   /** Latest carrier sub-status — set ONLY while the order is in DIP. */
   @Field(() => String, { nullable: true }) qsSubstatus!: string | null;
+  /** Why the last WFD → DIP attempt failed — only while WFD, only for `orders.failedShipping.view`. */
+  @Field(() => String, { nullable: true }) shipFailMessage!: string | null;
+  @Field(() => String, { nullable: true }) shipFailAt!: string | null;
+  @Field(() => String, { nullable: true }) shipFailSource!: string | null;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
   @Field(() => Date, {
     nullable: true,
@@ -737,6 +741,10 @@ export class OrderDetailModel {
   @Field(() => String, { nullable: true }) qsAwb!: string | null;
   /** Latest carrier sub-status — set ONLY while the order is in DIP. */
   @Field(() => String, { nullable: true }) qsSubstatus!: string | null;
+  /** Why the last WFD → DIP attempt failed — only while WFD, only for `orders.failedShipping.view`. */
+  @Field(() => String, { nullable: true }) shipFailMessage!: string | null;
+  @Field(() => String, { nullable: true }) shipFailAt!: string | null;
+  @Field(() => String, { nullable: true }) shipFailSource!: string | null;
   @Field(() => ID) merchantId!: string;
   @Field(() => String, {
     nullable: true,
@@ -1109,6 +1117,15 @@ export class OrderListArgs extends AdminListArgs {
   @IsOptional()
   @IsBoolean()
   unassigned?: boolean;
+
+  @Field(() => Boolean, {
+    nullable: true,
+    description:
+      'Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  failedShipping?: boolean;
 
   /**
    * Which timestamp the shared date window (datePreset / dateFrom / dateTo)

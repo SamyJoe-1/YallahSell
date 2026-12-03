@@ -59,6 +59,9 @@ export const PERMISSIONS = [
   //                      wallet transaction mirrors the payout, the order becomes `returned`
   //                      and its stock returns. Reverses money, so its own key (094).
   ['orders.refund', 'orders'],
+  //   failedShipping.view  the "Failed Shipping" page and the red ! mark: carrier /
+  //                        stock refusal reasons are for admins, not merchants.
+  ['orders.failedShipping.view', 'orders'],
   //   items.edit         change the product lines (only while pending/processing).
   ['orders.items.edit', 'orders'],
   //   primaryTotal.edit  change the marketer's declared order total. Split from

@@ -23,6 +23,7 @@ import {
   type OrderDetail,
   type OrderStatus,
 } from "@/lib/api/orders";
+import { ShipFailMark } from "./ShipFailMark";
 
 /**
  * Status management.
@@ -223,6 +224,7 @@ export function StatusCard({
                 ? `DIP - ${order.qsSubstatus}`
                 : t(order.statusLabelKey)}
             </Pill>
+            <ShipFailMark message={order.shipFailMessage} at={order.shipFailAt} source={order.shipFailSource} />
             {/* The reason sits BESIDE the current status, which is where the
                 question "why is this cancelled?" is actually asked. */}
             {order.cancelReason && (

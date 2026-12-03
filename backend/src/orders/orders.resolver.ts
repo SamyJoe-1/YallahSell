@@ -102,6 +102,8 @@ import {
  * An order carries a customer's name, phone and address. There is no anonymous
  * query on this resolver and there must never be one.
  */
+const FAILED_SHIPPING = 'orders.failedShipping.view';
+
 @Resolver()
 @UseGuards(GqlAuthGuard, PermissionsGuard)
 export class OrdersResolver {
@@ -284,10 +286,24 @@ export class OrdersResolver {
     @Args() args: OrderListArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderPageModel> {
-    const page = await this.orders.list(
-      await this.queueViewerFor(me, args),
-      args,
-    );
+    const canSeeFail = await this.authz.hasAll(me.id, [FAILED_SHIPPING]);
+    if (args.failedShipping && !canSeeFail) {
+      throw AppException.forbidden('You cannot view failed shipping orders.');
+    }
+    // Failed Shipping lists EVERY failed order: no in-house ("cold") partition.
+    let viewer: Viewer;
+    if (args.failedShipping) {
+      viewer = await this.viewer(me);
+      await this.applyAgencyFilter(viewer, args);
+    } else {
+      viewer = await this.queueViewerFor(me, args);
+    }
+    const page = await this.orders.list(viewer, args);
+    const fails = canSeeFail
+      ? await this.orders.shipFailuresFor(
+          page.rows.filter((r) => r.status === 'wfd').map((r) => BigInt(r.id as string)),
+        )
+      : null;
 
     // Merchant identity is decorated HERE, not inside the cached list payload:
     // the `#<id> <username>` shape depends on `users.viewPii`, and folding a
@@ -311,11 +327,22 @@ export class OrdersResolver {
         ...r,
         merchantLabel: labels.get(String(r.merchantId)) ?? null,
         hasAwb: !!qs.get(String(r.id))?.awb,
+        shipFailMessage: fails?.get(String(r.id))?.m ?? null,
+        shipFailAt: fails?.get(String(r.id))?.at ?? null,
+        shipFailSource: fails?.get(String(r.id))?.s ?? null,
         // Only while the order is in DIP — anywhere else the sub-status is noise.
         qsSubstatus:
           r.status === 'dip' ? (qs.get(String(r.id))?.sub ?? null) : null,
       })),
     });
+  }
+
+  @Query(() => Int, {
+    description: 'How many WFD orders are currently stuck in Failed Shipping.',
+  })
+  @Permissions(FAILED_SHIPPING)
+  async failedShippingCount(@CurrentUser() me: AuthContextUser): Promise<number> {
+    return this.orders.failedShippingCount(await this.viewer(me));
   }
 
   @Query(() => [OrderStatusCountModel], {
@@ -401,8 +428,15 @@ export class OrdersResolver {
     const qs = (await this.orders.qsInfoFor([detail.order.id as bigint])).get(
       String(detail.order.id),
     );
+    const shipFail =
+      detail.status === 'wfd' && perms.has(FAILED_SHIPPING)
+        ? (await this.orders.shipFailuresFor([detail.order.id as bigint])).get(
+            String(detail.order.id),
+          )
+        : null;
     const out = this.mapper.toDetail({
       ...detail,
+      shipFail,
       can,
       merchantLabel,
       qsAwb: qs?.awb ?? null,

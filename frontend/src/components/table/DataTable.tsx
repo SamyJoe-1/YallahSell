@@ -121,9 +121,10 @@ export interface DataTableProps<Row> {
   /**
    * A footer row (`<tfoot>`) built from the rows currently on screen. Returns a
    * node per column key; columns it omits render empty. Omit the prop for no
-   * footer (the legacy `payableTotal` footer below is unaffected).
+   * footer (the legacy `payableTotal` footer below is unaffected). `false` = no
+   * `<tfoot>` at all, the legacy one included.
    */
-  footer?: (rows: Row[]) => Partial<Record<string, React.ReactNode>>;
+  footer?: false | ((rows: Row[]) => Partial<Record<string, React.ReactNode>>);
   /**
    * Let a footer cell borrow the empty cells to its right: `{ product: 4 }`
    * makes the Product footer cell span itself + the next 3 columns, so a wide
@@ -824,7 +825,7 @@ export function DataTable<Row>({
                 </tfoot>
               );
             })()}
-            {!loading && !error && rows.length > 0 && !footer && (() => {
+            {!loading && !error && rows.length > 0 && footer === undefined && (() => {
               const hasPayableTotal = rows.length > 0 && "payableTotal" in (rows[0] as any);
               if (!hasPayableTotal) return null;
 

@@ -3820,6 +3820,11 @@ type Mutation {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+
+    """
+    Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
+    """
+    failedShipping: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]
@@ -4436,6 +4441,9 @@ type OrderDetail {
   paymentOn: Boolean!
   qsAwb: String
   qsSubstatus: String
+  shipFailAt: String
+  shipFailMessage: String
+  shipFailSource: String
   status: OrderStatus!
   statusLabelKey: String!
   stockAppliedAt: DateTime
@@ -4705,6 +4713,9 @@ type OrderListItem {
   profitKind: String
   qsSubstatus: String
   reference: String
+  shipFailAt: String
+  shipFailMessage: String
+  shipFailSource: String
   status: OrderStatus!
   statusLabelKey: String!
   stockManaged: Boolean!
@@ -5885,6 +5896,9 @@ type Query {
   Countries we operate in, with their dial prefix. The phone field’s country picker.
   """
   dialCodes: [DialCode!]!
+
+  """How many WFD orders are currently stuck in Failed Shipping."""
+  failedShippingCount: Int!
   googleAccounts: [GoogleAccount!]!
 
   """
@@ -6096,6 +6110,11 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+
+    """
+    Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
+    """
+    failedShipping: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]
@@ -6160,6 +6179,11 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+
+    """
+    Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
+    """
+    failedShipping: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]
@@ -6202,6 +6226,11 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+
+    """
+    Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
+    """
+    failedShipping: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]

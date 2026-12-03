@@ -93,6 +93,10 @@ export interface OrderRow {
   hasAwb: boolean;
   /** Latest carrier sub-status — set only while the order is in DIP. */
   qsSubstatus: string | null;
+  /** Why the last move to DIP failed (WFD only, admins only). */
+  shipFailMessage: string | null;
+  shipFailAt: string | null;
+  shipFailSource: string | null;
   agentId: string | null;
   /** When the operator was set. NULL when unassigned / never assigned. */
   assignedAt: string | null;
@@ -337,6 +341,10 @@ export interface OrderDetail {
   qsAwb: string | null;
   /** Latest carrier sub-status — set only while the order is in DIP. */
   qsSubstatus: string | null;
+  /** Why the last move to DIP failed (WFD only, admins only). */
+  shipFailMessage: string | null;
+  shipFailAt: string | null;
+  shipFailSource: string | null;
   currencyCode: string;
   /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
   currencySymbol: string;
@@ -533,7 +541,7 @@ export function formatMoney(value: string, currency?: string): string {
 const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
-  merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
+  merchantId merchantLabel hasAwb qsSubstatus shipFailMessage shipFailAt shipFailSource agentId assignedAt clientName clientPhone clientPhoneCode
   idPrefix idSuffix grandTotal payableTotal finalRequestId profitKind profitAmount integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged payment createdAt updatedAt finishedAt
 `;
@@ -549,12 +557,12 @@ const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, $types: [OrderType!], " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], $agencyId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
+  "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $failedShipping: Boolean";
 const ORDER_FILTER_ARGS =
   "status: $status, statuses: $statuses, type: $type, types: $types, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
+  "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, failedShipping: $failedShipping";
 
 const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
@@ -595,12 +603,22 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     payment: q.get("payment") || undefined,
     // Cold Orders (`/orders/cold`): the page injects this; it is never typed in.
     cold: q.get("cold") === "1" ? true : undefined,
+    // The Failed Shipping view (`?view=failed`) — injected by the page too.
+    failedShipping: q.get("failedShipping") === "1" ? true : undefined,
     // `created` is the server default — omit it so it never bloats the URL.
     dateField:
       q.get("dateField") && q.get("dateField") !== "created"
         ? q.get("dateField")
         : undefined,
   };
+}
+
+export function fetchFailedShippingCount(): Promise<number> {
+  return gql<{ failedShippingCount: number }>(
+    `query FailedShippingCount { failedShippingCount }`,
+    {},
+    { auth: true },
+  ).then((r) => r.failedShippingCount);
 }
 
 export function fetchOrders(
@@ -759,7 +777,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
     `query Order($id: ID!) {
        order(id: $id) {
          id type status statusLabelKey dispatchStage dispatchStageLabelKey
-         epoch countryId countryName qsAwb qsSubstatus currencyCode currencySymbol
+         epoch countryId countryName qsAwb qsSubstatus shipFailMessage shipFailAt shipFailSource currencyCode currencySymbol
          merchantId merchantLabel agentId feeProfileId idPrefix idSuffix stockManaged financeManaged payment awaitingPayment
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng

@@ -250,6 +250,7 @@ export class OrdersMapper {
     merchantLabel: string | null;
     qsAwb?: string | null;
     qsSubstatus?: string | null;
+    shipFail?: { m: string; at: string; s: string } | null;
   }): OrderDetailModel {
     const o = d.order;
     const finalTotal: string | null = o.finalTotal ? o.finalTotal.toFixed(2) : null;
@@ -295,6 +296,9 @@ export class OrdersMapper {
       countryName: (o as { countryName?: string | null }).countryName ?? null,
       qsAwb: d.qsAwb ?? null,
       qsSubstatus: d.qsSubstatus ?? null,
+      shipFailMessage: d.shipFail?.m ?? null,
+      shipFailAt: d.shipFail?.at ?? null,
+      shipFailSource: d.shipFail?.s ?? null,
       merchantId: o.merchantId.toString(),
       merchantLabel: d.merchantLabel,
       agentId: o.agentId?.toString() ?? null,
