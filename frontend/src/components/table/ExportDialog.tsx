@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
+import { DateRangeInputs } from "./DateRangeInputs";
 import {
   startExport,
   pollExportJob,
@@ -356,28 +357,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
                     </div>
                   )}
                   {preset === "custom" && (
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      <DatePicker
-                        mode="datetime"
-                        value={from}
-                        onChange={(v) => setFrom(v ?? "")}
-                        max={to || undefined}
-                        defaultHour={0}
-                        defaultMinute={0}
-                        placeholder={t("table.dateFrom")}
-                        aria-label={t("table.dateFrom")}
-                      />
-                      <DatePicker
-                        mode="datetime"
-                        value={to}
-                        onChange={(v) => setTo(v ?? "")}
-                        min={from || undefined}
-                        defaultHour={23}
-                        defaultMinute={59}
-                        placeholder={t("table.dateTo")}
-                        aria-label={t("table.dateTo")}
-                      />
-                    </div>
+                    <DateRangeInputs from={from} to={to} onFrom={setFrom} onTo={setTo} t={t} />
                   )}
                   {/* The resolved dates, always spelled out. "This month" is
                       not the same month for everyone reading the sheet later,

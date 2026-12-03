@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
+import { DateRangeInputs } from "./DateRangeInputs";
 import { matchOption } from "@/lib/option-match";
 
 /** Options carrying a `group` render under that heading; the rest stay flat, first. */
@@ -240,11 +241,7 @@ export function FilterPanel({
                   </div>
                 )}
               </div>
-              {/* Custom reveals two datetime inputs. Picking just a date
-                  (leaving the time untouched) defaults "from" to the start of
-                  that day and "to" to the end of it, so a bare date still
-                  behaves like a whole-day range — but either side accepts an
-                  explicit time when the user needs finer precision.
+              {/* Custom reveals From/To (date-only unless the clock is ticked).
                   Custom Date is ONE field, ONE day — from and to are both set
                   to the picked date, so the existing whole-day window
                   resolution (see resolveDateWindow) does the rest. */}
@@ -263,28 +260,7 @@ export function FilterPanel({
                 </div>
               )}
               {preset === "custom" && (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <DatePicker
-                    mode="datetime"
-                    value={from}
-                    onChange={(v) => setFrom(v ?? "")}
-                    max={to || undefined}
-                    defaultHour={0}
-                    defaultMinute={0}
-                    placeholder={t("table.dateFrom")}
-                    aria-label={t("table.dateFrom")}
-                  />
-                  <DatePicker
-                    mode="datetime"
-                    value={to}
-                    onChange={(v) => setTo(v ?? "")}
-                    min={from || undefined}
-                    defaultHour={23}
-                    defaultMinute={59}
-                    placeholder={t("table.dateTo")}
-                    aria-label={t("table.dateTo")}
-                  />
-                </div>
+                <DateRangeInputs from={from} to={to} onFrom={setFrom} onTo={setTo} t={t} />
               )}
             </div>
           )}
