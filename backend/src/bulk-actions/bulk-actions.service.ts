@@ -128,7 +128,7 @@ export class BulkActionsService {
     const rows = await this.db.users.findMany({
       where: {
         deleted_at: null,
-        user_roles: { some: { roles: { key: 'merchant' } } },
+        user_roles: { some: { roles: { key: { in: ['merchant', 'agency'] } } } },
         ...(or.length ? { OR: or } : {}),
       },
       select: { id: true, username: true },

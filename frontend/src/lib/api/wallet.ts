@@ -386,6 +386,14 @@ export interface WalletDispatchedTotal {
   fees: string;
 }
 
+export function fetchWalletDispatchedCount(userId?: string | null): Promise<number> {
+  return gql<{ walletDispatchedCount: number }>(
+    `query WalletDispatchedCount($userId: ID) { walletDispatchedCount(userId: $userId) }`,
+    { userId: userId ?? null },
+    { auth: true },
+  ).then((r) => r.walletDispatchedCount);
+}
+
 /** Orders currently in DIP for one wallet (own, or `userId` for staff/agency). */
 export function fetchWalletDispatched(
   userId?: string | null,

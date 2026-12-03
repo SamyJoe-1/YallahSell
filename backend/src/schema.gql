@@ -3799,6 +3799,8 @@ type Mutation {
   Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
   """
   ordersStartExport(
+    agencyId: ID
+
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
     callCount: String
@@ -6078,6 +6080,8 @@ type Query {
   Revenue / Earnings / Returns cards above the queue. Same filters as orderStatusCounts, cached with them.
   """
   orderMoneySummary(
+    agencyId: ID
+
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
     callCount: String
@@ -6140,6 +6144,8 @@ type Query {
   Per-status counts for the tab bar. Cached apart from the list at 5m — they are the expensive half and tolerate lag.
   """
   orderStatusCounts(
+    agencyId: ID
+
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
     callCount: String
@@ -6180,6 +6186,8 @@ type Query {
 
   """The order queue. Cursor-paginated; never returns an unbounded list."""
   orders(
+    agencyId: ID
+
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
     callCount: String
@@ -6306,6 +6314,12 @@ type Query {
   Countries that have wallet rows — the Source filter options. Scoped like the grid.
   """
   walletCountries(userId: ID): [WalletCountry!]!
+
+  """
+  Orders currently in DIP for one wallet (COD, fees) + per-currency totals. Scoped like the grid.
+  """
+  walletDispatched(userId: ID): WalletDispatched!
+  walletDispatchedCount(userId: ID): Int!
 
   """The three wallet cards: Pending, Withdrawn, Estimated Revenue. USD."""
   walletOverview(userId: ID): WalletOverview!
@@ -6436,6 +6450,7 @@ enum ReportExportFormat {
 }
 
 input ReportFilterInput {
+  agencyId: ID
   agentId: ID
   countryIds: [Int!]
   dateField: ReportDateField! = CREATION
@@ -7100,6 +7115,7 @@ type StockProductOptionModel {
 }
 
 input StockReportFilterInput {
+  agencyId: ID
   countryIds: [Int!]
   from: String!
   merchantId: ID
@@ -7828,6 +7844,25 @@ type WalletCountry {
   id: Int!
   nameAr: String!
   nameEn: String!
+}
+
+type WalletDispatched {
+  rows: [WalletDispatchedRow!]!
+  totals: [WalletDispatchedTotal!]!
+}
+
+type WalletDispatchedRow {
+  cod: String!
+  currencyCode: String!
+  fees: String!
+  orderId: ID!
+}
+
+type WalletDispatchedTotal {
+  cod: String!
+  count: Int!
+  currencyCode: String!
+  fees: String!
 }
 
 """

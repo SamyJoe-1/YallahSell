@@ -29,6 +29,7 @@ export interface StockFilters {
   /** ISO-3166 alpha-2 codes. Empty = every market. */
   countries: string[];
   merchantId?: string;
+  agencyId?: string;
   productId?: string;
   /** SKU ids. */
   skuIds: string[];
@@ -46,6 +47,7 @@ const OWNED_KEYS = [
   "to",
   "cc",
   "merchant",
+  "agency",
   "product",
   "sku",
   "oid",
@@ -88,6 +90,7 @@ function parseFilters(params: URLSearchParams): StockFilters {
     to: params.get("to") ?? "",
     countries,
     merchantId: params.get("merchant") ?? undefined,
+    agencyId: params.get("agency") ?? undefined,
     productId: params.get("product") ?? undefined,
     skuIds,
     orderIds,
@@ -106,6 +109,7 @@ function toQuery(f: StockFilters, current: URLSearchParams): string {
   }
   if (f.countries.length) params.set("cc", f.countries.join(","));
   if (f.merchantId) params.set("merchant", f.merchantId);
+  if (f.agencyId) params.set("agency", f.agencyId);
   if (f.productId) params.set("product", f.productId);
   if (f.skuIds.length) params.set("sku", f.skuIds.join(","));
   if (f.orderIds.length) params.set("oid", f.orderIds.join(","));
@@ -183,6 +187,7 @@ export function useStockFilters(): StockFilterData {
     filters.preset !== DEFAULT_PRESET ||
     filters.countries.length > 0 ||
     !!filters.merchantId ||
+    !!filters.agencyId ||
     !!filters.productId ||
     filters.skuIds.length > 0 ||
     filters.orderIds.length > 0 ||
@@ -193,6 +198,7 @@ export function useStockFilters(): StockFilterData {
     (filters.preset !== DEFAULT_PRESET ? 1 : 0) +
     (filters.countries.length > 0 ? 1 : 0) +
     (filters.merchantId ? 1 : 0) +
+    (filters.agencyId ? 1 : 0) +
     (filters.productId ? 1 : 0) +
     (filters.skuIds.length > 0 ? 1 : 0) +
     (filters.orderIds.length > 0 ? 1 : 0) +
@@ -211,6 +217,7 @@ export function useStockFilters(): StockFilterData {
         t: range.to,
         cc: filters.countries,
         m: filters.merchantId ?? null,
+        ag: filters.agencyId ?? null,
         p: filters.productId ?? null,
         sk: filters.skuIds,
         oid: filters.orderIds,
@@ -230,6 +237,7 @@ export function useStockFilters(): StockFilterData {
         to: range.to,
         countryIds: ids.length ? ids : undefined,
         merchantId: filters.merchantId,
+        agencyId: filters.agencyId,
         productId: filters.productId,
         skuIds: filters.skuIds.length ? filters.skuIds : undefined,
         orderIds: filters.orderIds.length ? filters.orderIds : undefined,

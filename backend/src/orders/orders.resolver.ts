@@ -158,6 +158,38 @@ export class OrdersResolver {
    * an ordinary merchant, so it gets the plain viewer too. By-id reads (detail,
    * activity, delete preview) use `viewer()` and so work from either list.
    */
+  /**
+   * STAFF "Agency" filter on the order queue: rewrite `agencyId` into the
+   * merchant set (members + the agency itself), intersected with any merchants
+   * already picked. Non-staff callers: the field is dropped (an agency is already
+   * scoped, a merchant is already himself).
+   */
+  private async applyAgencyFilter(
+    viewer: Viewer,
+    args: { agencyId?: string; merchantId?: string; merchantIds?: string[] },
+  ): Promise<void> {
+    const want = args.agencyId;
+    args.agencyId = undefined;
+    if (!want || !viewer.canViewAll || !/^\d{1,18}$/.test(want)) return;
+    const { ids } = await this.scope.idsOfAgency(BigInt(want));
+    const set = new Set(ids.map(String));
+    const picked = [...(args.merchantIds ?? []), ...(args.merchantId ? [args.merchantId] : [])];
+    const next = picked.length ? picked.filter((p) => set.has(p)) : [...set];
+    // Nothing in common → match nothing (id 0 never exists), never "everything".
+    args.merchantId = undefined;
+    args.merchantIds = (next.length ? next : ['0']);
+  }
+
+  /** queueViewer + the staff Agency filter folded into `args`. */
+  private async queueViewerFor(
+    me: AuthContextUser,
+    args: { cold?: boolean | null; agencyId?: string; merchantId?: string; merchantIds?: string[] },
+  ): Promise<Viewer> {
+    const v = await this.queueViewer(me, args.cold);
+    await this.applyAgencyFilter(v, args);
+    return v;
+  }
+
   private async queueViewer(
     me: AuthContextUser,
     cold?: boolean | null,
@@ -253,7 +285,7 @@ export class OrdersResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderPageModel> {
     const page = await this.orders.list(
-      await this.queueViewer(me, args.cold),
+      await this.queueViewerFor(me, args),
       args,
     );
 
@@ -296,7 +328,7 @@ export class OrdersResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderStatusCountModel[]> {
     return (await this.orders.counts(
-      await this.queueViewer(me, args.cold),
+      await this.queueViewerFor(me, args),
       args,
     )) as OrderStatusCountModel[];
   }
@@ -310,7 +342,7 @@ export class OrdersResolver {
     @Args() args: OrderListArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderMoneySummaryModel> {
-    return this.orders.moneySummary(await this.queueViewer(me, args.cold), args);
+    return this.orders.moneySummary(await this.queueViewerFor(me, args), args);
   }
 
   /**
@@ -1139,7 +1171,7 @@ export class OrdersResolver {
       wanted.has(c.key),
     );
     const sheetColumns = picked.length ? picked : OrdersResolver.EXPORT_COLUMNS;
-    const viewer = await this.queueViewer(me, args.cold);
+    const viewer = await this.queueViewerFor(me, args);
     // The exported merchant column follows the same gate as the on-screen chip:
     // `#<id>` for everyone, `<username>` only for a `users.viewPii` holder. The
     // operator column is an ACTOR reference and keeps its plain-name resolution.

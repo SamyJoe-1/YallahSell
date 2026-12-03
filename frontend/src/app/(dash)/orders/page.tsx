@@ -20,6 +20,7 @@ import type {
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { fetchAgencyOptions } from "@/lib/api/agency";
 import {
   fetchOrders,
   fetchOrderAgents,
@@ -390,6 +391,14 @@ export default function OrdersPage() {
   // An agency picks among ITS merchants (orderMarketers is scoped server-side).
   const canFilterMerchant =
     canAssign || (user?.permissions ?? []).includes("orders.viewAgency");
+  // STAFF only: "Agency" = that agency's merchants + itself (server resolves the set).
+  const [agencyOptions, setAgencyOptions] = React.useState<Array<{ value: string; label: string }>>([]);
+  React.useEffect(() => {
+    if (!canAssign) return;
+    fetchAgencyOptions()
+      .then((r) => setAgencyOptions(r.map((a) => ({ value: a.id, label: a.label }))))
+      .catch(() => setAgencyOptions([]));
+  }, [canAssign]);
   const view = (params.get("view") as ViewKey) || "all";
   const showStats = view === "all" || view === "mine";
   const meId = user?.id ?? null;
@@ -535,6 +544,7 @@ export default function OrdersPage() {
         countryId: num(v.countryId),
         cityId: (v.cityId as string) || undefined,
         merchantIds: arr(v.merchantIds).length ? arr(v.merchantIds) : undefined,
+        agencyId: (v.agencyId as string) || undefined,
         agentId: (v.agentId as string) || undefined,
         cancelReasonId: num(v.cancelReasonId),
         productIds: arr(v.productIds).length ? arr(v.productIds).map(Number) : undefined,
@@ -1159,6 +1169,17 @@ export default function OrdersPage() {
             },
           ]
         : []),
+      ...(canAssign && agencyOptions.length > 0
+        ? [
+            {
+              key: "agencyId",
+              label: "Agency",
+              kind: "select" as const,
+              searchable: true,
+              options: agencyOptions,
+            },
+          ]
+        : []),
       ...(canAssign
         ? [
             {
@@ -1270,6 +1291,7 @@ export default function OrdersPage() {
     canAssign,
     canFilterMerchant,
     agentOptions,
+    agencyOptions,
     countries,
     cancelReasons,
     loadMarketers,

@@ -51,6 +51,8 @@ export interface ReportFilters {
   dateField: ReportDateFieldKey;
   /** Numeric user id, as a string. `/reports` only — the mock pages ignore it. */
   merchantId?: string;
+  /** Agency user id (STAFF filter): that agency's merchants + itself. */
+  agencyId?: string;
   /** Numeric product id, as a string. */
   productId?: string;
   /** Numeric user id, as a string. */

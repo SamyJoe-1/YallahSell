@@ -1900,7 +1900,7 @@ export class OrdersService {
                   AND: [{ OR: [{ agency_id: agency.id }, { id: agency.id }] }, ...(found ? [found] : [])],
                 }
               : {
-                  user_roles: { some: { roles: { key: 'merchant' } } },
+                  user_roles: { some: { roles: { key: { in: ['merchant', 'agency'] } } } },
                   ...(found ?? {}),
                 }),
           },

@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAgencyOptions } from "@/lib/api/agency";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
@@ -219,6 +220,13 @@ function buildPills(
       text: `Merchant: ${labelCache.get(`m:${f.merchantId}`) ?? `#${f.merchantId}`}`,
     });
   }
+  if (f.agencyId && staffScope) {
+    out.push({
+      key: "agency",
+      filterKey: "agencyId",
+      text: `Agency: ${labelCache.get(`ag:${f.agencyId}`) ?? `#${f.agencyId}`}`,
+    });
+  }
   if (f.productId) {
     out.push({
       key: "product",
@@ -283,6 +291,23 @@ const ENTITY_DEFS: FilterDef[] = [
       });
     },
     resolveLabel: (v) => labelCache.get(`m:${v}`),
+  },
+  {
+    key: "agencyId",
+    label: "Agency",
+    kind: "asyncselect",
+    loadOptions: async (q) => {
+      const ql = q.trim().toLowerCase();
+      const rows = await fetchAgencyOptions();
+      return rows
+        .filter((a) => !ql || a.label.toLowerCase().includes(ql))
+        .slice(0, 50)
+        .map((a) => {
+          remember(`ag:${a.id}`, a.label);
+          return { value: a.id, label: a.label };
+        });
+    },
+    resolveLabel: (v) => labelCache.get(`ag:${v}`),
   },
   {
     key: "productId",
@@ -353,6 +378,7 @@ function FilterPopup({
   const entityDraft: Record<string, string | string[] | undefined> = {
     countries: draft.countries,
     merchantId: draft.merchantId,
+    agencyId: draft.agencyId,
     productId: draft.productId,
     agentId: draft.agentId,
   };
@@ -475,14 +501,15 @@ function FilterPopup({
 
           {(
             [
-              ["productId", 2],
+              ["productId", 3],
               ["merchantId", 1],
-              ["agentId", 3],
+              ["agencyId", 2],
+              ["agentId", 4],
             ] as const
           )
             .filter(
               ([key]) =>
-                staffScope || (key !== "merchantId" && key !== "agentId"),
+                staffScope || (key !== "merchantId" && key !== "agentId" && key !== "agencyId"),
             )
             .map(([key, defIdx]) => (
               <div key={key}>
@@ -540,6 +567,7 @@ function FilterPopup({
                 dateField: "CREATION",
                 countries: [],
                 merchantId: undefined,
+                agencyId: undefined,
                 productId: undefined,
                 agentId: undefined,
                 type: undefined,
@@ -565,6 +593,7 @@ function FilterPopup({
                   dateField: draft.dateField,
                   countries: draft.countries,
                   merchantId: draft.merchantId,
+                  agencyId: draft.agencyId,
                   productId: draft.productId,
                   agentId: draft.agentId,
                   type: draft.type,

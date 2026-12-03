@@ -54,7 +54,7 @@ export class AgencyAdminResolver {
   @Query(() => [AgencyOptionModel])
   @UseGuards(GqlAuthGuard)
   async agencyOptions(@CurrentUser() me: AuthContextUser): Promise<AgencyOptionModel[]> {
-    const ok = await this.authz.hasAny(me.id, ['profile-fees.manage', 'margin-profiles.manage', 'agencies.manage']);
+    const ok = await this.authz.hasAny(me.id, ['profile-fees.manage', 'margin-profiles.manage', 'agencies.manage', 'orders.viewAll', 'reports.view']);
     if (!ok) throw AppException.forbidden();
     return this.admin.options();
   }

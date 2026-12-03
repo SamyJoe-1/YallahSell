@@ -113,6 +113,8 @@ export interface HeaderAction {
   variant?: "primary" | "accent" | "outline" | "ghost" | "danger";
   icon?: React.ReactNode;
   permission?: string;
+  /** Red count bubble on the button's outer corner; hidden at 0. */
+  badge?: number;
 }
 
 // ── Filters ──────────────────────────────────────────────────────────────────

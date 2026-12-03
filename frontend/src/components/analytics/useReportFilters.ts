@@ -92,6 +92,7 @@ function parseFilters(
     dateField: DATE_FIELDS.includes(dfRaw) ? dfRaw : DEFAULT_DATE_FIELD,
     countries,
     merchantId: params.get("merchant") ?? undefined,
+    agencyId: params.get("agency") ?? undefined,
     productId: params.get("product") ?? undefined,
     agentId: params.get("agent") ?? undefined,
     type: ORDER_TYPES.find((t) => t === params.get("type")),
@@ -118,6 +119,7 @@ function toQuery(
   if (f.dateField !== DEFAULT_DATE_FIELD) params.set("df", f.dateField);
   if (f.countries.length > 0) params.set("cc", f.countries.join(","));
   if (f.merchantId) params.set("merchant", f.merchantId);
+  if (f.agencyId) params.set("agency", f.agencyId);
   if (f.productId) params.set("product", f.productId);
   if (f.agentId) params.set("agent", f.agentId);
   if (f.type) params.set("type", f.type);
@@ -215,6 +217,7 @@ export function useReportFilters(
     filters.dateField !== DEFAULT_DATE_FIELD ||
     filters.countries.length > 0 ||
     !!filters.merchantId ||
+    !!filters.agencyId ||
     !!filters.productId ||
     !!filters.agentId ||
     !!filters.type ||
@@ -225,6 +228,7 @@ export function useReportFilters(
     (filters.dateField !== DEFAULT_DATE_FIELD ? 1 : 0) +
     (filters.countries.length > 0 ? 1 : 0) +
     (filters.merchantId ? 1 : 0) +
+    (filters.agencyId ? 1 : 0) +
     (filters.productId ? 1 : 0) +
     (filters.agentId ? 1 : 0) +
     (filters.type ? 1 : 0) +
@@ -244,6 +248,7 @@ export function useReportFilters(
       dateField: filters.dateField,
       countryCodes: filters.countries,
       merchantId: filters.merchantId,
+      agencyId: filters.agencyId,
       productId: filters.productId,
       agentId: filters.agentId,
       ...(filters.type === "services"
@@ -251,7 +256,7 @@ export function useReportFilters(
         : { type: filters.type }),
       orderIds: filters.orderIds,
     }),
-    [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.productId, filters.agentId, filters.type, filters.orderIds],
+    [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.agencyId, filters.productId, filters.agentId, filters.type, filters.orderIds],
   );
 
   // ── mock series, kept for the sibling prototype pages ──

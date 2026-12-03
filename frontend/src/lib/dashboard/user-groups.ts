@@ -31,7 +31,7 @@ export const USER_GROUPS: UserGroup[] = [
     slug: "merchants",
     titleKey: "page.merchants",
     navLabelKey: "nav.merchants",
-    roleKeys: ["seller", "merchant"],
+    roleKeys: ["seller", "merchant", "agency"],
   },
   {
     slug: "operations",

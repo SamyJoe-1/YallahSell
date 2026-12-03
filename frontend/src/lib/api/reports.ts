@@ -38,6 +38,8 @@ export interface ReportFilterInput {
   /** Country ids. Empty = all markets. */
   countryIds?: number[];
   merchantId?: string;
+  /** STAFF only: that agency's numbers (its merchants + itself). */
+  agencyId?: string;
   productId?: string;
   agentId?: string;
   /** Order service type. Omitted = all. */

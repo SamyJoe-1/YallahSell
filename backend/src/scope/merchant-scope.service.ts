@@ -89,13 +89,22 @@ export class MerchantScopeService {
    *   else               → 403
    * A client-supplied `agencyScope` is always discarded first.
    */
-  async scopeReportFilter<F extends { merchantId?: string | null; agencyScope?: AgencyScopeArg }>(
+  async scopeReportFilter<F extends { merchantId?: string | null; agencyId?: string | null; agencyScope?: AgencyScopeArg }>(
     me: AuthContextUser,
     filter: F,
   ): Promise<F> {
     const clean: F = { ...filter, agencyScope: undefined };
     const perms = await this.authz.getEffectivePermissions(me.id);
-    if (perms.has('reports.view')) return clean;
+    if (perms.has('reports.view')) {
+      // STAFF "Agency" filter: that agency's merchants + itself, ANDed with any
+      // single-merchant filter in SQL. An unknown/inactive id yields an empty set.
+      if (filter.agencyId && /^\d{1,18}$/.test(filter.agencyId)) {
+        const m = await this.members(BigInt(filter.agencyId));
+        const ids = m.ids.map((i) => BigInt(i));
+        return { ...clean, agencyScope: { ids, token: `sf${filter.agencyId}v${m.ver}` } };
+      }
+      return clean;
+    }
     if (perms.has('reports.viewAgency')) {
       const m = await this.members(me.id);
       if (m.active) {
@@ -110,6 +119,12 @@ export class MerchantScopeService {
     }
     if (perms.has('reports.viewOwn')) return { ...clean, merchantId: String(me.id) };
     throw AppException.forbidden();
+  }
+
+  /** Members + the agency itself, for the staff Agency filter. */
+  async idsOfAgency(agencyId: bigint): Promise<{ ids: bigint[]; token: string }> {
+    const m = await this.members(agencyId);
+    return { ids: m.ids.map((i) => BigInt(i)), token: `sf${agencyId}v${m.ver}` };
   }
 
   /**

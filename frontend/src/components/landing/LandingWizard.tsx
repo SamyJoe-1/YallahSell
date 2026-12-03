@@ -170,6 +170,7 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
     if (!isStaff) return;
     const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
     q.append("roleKeys", "merchant");
+        q.append("roleKeys", "agency");
     fetchUsers(q).then((p) => setMerchants(p.rows)).catch(() => setMerchants([]));
   }, [isStaff]);
 

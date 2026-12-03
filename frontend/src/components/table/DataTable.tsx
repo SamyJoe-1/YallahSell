@@ -501,10 +501,13 @@ export function DataTable<Row>({
           )}
 
           {visibleToolbarActions.map((a) => (
-            <Button key={a.key} size="sm" variant={a.variant ?? "outline"} onClick={a.onSelect}>
-              {a.icon}
-              {a.label}
-            </Button>
+            <span key={a.key} className="relative inline-flex">
+              <Button size="sm" variant={a.variant ?? "outline"} onClick={a.onSelect}>
+                {a.icon}
+                {a.label}
+              </Button>
+              {a.badge ? <ActionBadge count={a.badge} /> : null}
+            </span>
           ))}
 
           {exportKind && (
@@ -1021,5 +1024,13 @@ function ExportIcon() {
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
       <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function ActionBadge({ count }: { count: number }) {
+  return (
+    <span className="pointer-events-none absolute -end-1.5 -top-1.5 min-w-[18px] rounded-full bg-[var(--color-danger)] px-1 text-center text-[11px] font-bold leading-[18px] tabular-nums text-white">
+      {count > 99 ? "99+" : count}
+    </span>
   );
 }

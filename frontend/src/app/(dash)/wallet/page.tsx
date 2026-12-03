@@ -10,6 +10,7 @@ import {
   PrinterIcon,
   openWalletTxnPrint,
 } from "@/components/table/cells";
+import { Icon } from "@/components/shell/icons";
 import { StatementDialog } from "./StatementDialog";
 import type { Column, FilterDef } from "@/components/table/types";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -17,6 +18,7 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import {
   fetchWalletCountries,
+  fetchWalletDispatchedCount,
   fetchWalletTotals,
   fetchWalletTransactions,
   formatMoney,
@@ -28,7 +30,6 @@ import {
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
 import { useI18n } from "@/lib/i18n";
-import { Button } from "@/components/ui/Button";
 import { DispatchedOrdersDialog } from "./DispatchedOrdersDialog";
 import { WalletCards } from "./WalletCards";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
@@ -60,6 +61,17 @@ export default function WalletPage() {
   const drawer = useRowDialog<WalletTxnRow>();
   const [dispatchOpen, setDispatchOpen] = React.useState(false);
   const { locale } = useI18n();
+
+  const [dispatchCount, setDispatchCount] = React.useState(0);
+  React.useEffect(() => {
+    let cancelled = false;
+    fetchWalletDispatchedCount(userId)
+      .then((n) => !cancelled && setDispatchCount(n))
+      .catch(() => !cancelled && setDispatchCount(0));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, refreshKey]);
 
   // "Source" filter options: only countries that actually have wallet rows.
   // Footer totals over the WHOLE filtered set (all pages) — null until loaded.
@@ -384,11 +396,6 @@ export default function WalletPage() {
     <div className="space-y-4">
       <WalletCards key={userId ?? "me"} userId={userId} refreshKey={refreshKey} />
 
-      <div className="flex justify-end">
-        <Button variant="secondary" size="sm" onClick={() => setDispatchOpen(true)}>
-          Dispatching
-        </Button>
-      </div>
       <DispatchedOrdersDialog
         open={dispatchOpen}
         userId={userId}
@@ -428,6 +435,13 @@ export default function WalletPage() {
               }
               setStatement({ query: new URLSearchParams(lastQuery.current), tab });
             },
+          },
+          {
+            key: "dispatching",
+            label: "Dispatching",
+            badge: dispatchCount,
+            icon: <Icon name="delivery" size={15} />,
+            onSelect: () => setDispatchOpen(true),
           },
         ]}
         rowActions={[

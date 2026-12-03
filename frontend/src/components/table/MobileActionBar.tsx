@@ -518,12 +518,17 @@ function PrimaryAction({ action }: { action: HeaderAction }) {
  */
 function InlineAction({ action }: { action: HeaderAction }) {
   const cls =
-    "inline-flex h-11 w-11 items-center justify-center rounded-[14px] text-accent-400 active:bg-primary-500/15 " + ICON_BTN;
+    "relative inline-flex h-11 w-11 items-center justify-center rounded-[14px] text-accent-400 active:bg-primary-500/15 " + ICON_BTN;
   const icon = action.icon ?? <StoreIcon />;
   const body = (
     <>
       {icon}
       <BarLabel>{action.label}</BarLabel>
+      {action.badge ? (
+        <span className="absolute -end-1 -top-1 min-w-[16px] rounded-full bg-[var(--color-danger)] px-1 text-center text-[10px] font-bold leading-4 text-white">
+          {action.badge > 99 ? "99+" : action.badge}
+        </span>
+      ) : null}
     </>
   );
   return action.href ? (
@@ -540,7 +545,7 @@ function InlineAction({ action }: { action: HeaderAction }) {
 /** A secondary action flanking the primary — accent tone, smaller, not raised. */
 function MiniAction({ action }: { action: HeaderAction }) {
   const cls = cn(
-    "inline-flex h-9 w-9 items-center justify-center rounded-[12px] min-[360px]:h-10 min-[360px]:w-10 min-[360px]:rounded-[14px]",
+    "relative inline-flex h-9 w-9 items-center justify-center rounded-[12px] min-[360px]:h-10 min-[360px]:w-10 min-[360px]:rounded-[14px]",
     ICON_BAR,
     "bg-accent-400 text-primary-950 transition-transform active:scale-95",
   );

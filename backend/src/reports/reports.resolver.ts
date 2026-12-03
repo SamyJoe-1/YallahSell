@@ -51,7 +51,7 @@ export class ReportsResolver {
     me: AuthContextUser,
   ): Promise<ReportFilterInput> {
     const perms = await this.authz.getEffectivePermissions(me.id);
-    if (perms.has('reports.view')) return filter;
+    if (perms.has('reports.view')) return this.scope.scopeReportFilter(me, filter);
     // 127 — an active agency is AND-scoped to its merchant set.
     if (perms.has('reports.viewAgency')) return this.scope.scopeReportFilter(me, filter);
     if (perms.has('reports.viewOwn')) {

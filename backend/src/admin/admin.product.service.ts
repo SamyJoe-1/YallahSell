@@ -265,7 +265,7 @@ export class AdminProductService {
           where: {
             deletedAt: null,
             status: 'active',
-            roles: { some: { role: { key: 'merchant' } } },
+            roles: { some: { role: { key: { in: ['merchant', 'agency'] } } } },
             ...(found ?? {}),
           },
           select: { id: true, username: true },
@@ -348,7 +348,7 @@ export class AdminProductService {
             where: {
               deletedAt: null,
               status: 'active',
-              roles: { some: { role: { key: 'merchant' } } },
+              roles: { some: { role: { key: { in: ['merchant', 'agency'] } } } },
             },
             select: { id: true, username: true },
             orderBy: [{ firstName: 'asc' }, { username: 'asc' }],

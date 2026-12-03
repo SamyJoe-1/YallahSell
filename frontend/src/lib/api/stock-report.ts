@@ -49,6 +49,8 @@ export interface StockReportFilterInput {
   to: string;
   countryIds?: number[];
   merchantId?: string;
+  /** STAFF only: that agency's numbers (its merchants + itself). */
+  agencyId?: string;
   productId?: string;
   skuIds?: string[];
   orderIds?: number[];

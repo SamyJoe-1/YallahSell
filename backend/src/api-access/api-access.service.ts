@@ -212,7 +212,7 @@ export class ApiAccessService implements OnModuleInit, OnModuleDestroy {
       where: {
         id: merchantId,
         deleted_at: null,
-        user_roles: { some: { roles: { key: 'merchant' } } },
+        user_roles: { some: { roles: { key: { in: ['merchant', 'agency'] } } } },
       },
       select: { id: true },
     });

@@ -93,6 +93,7 @@ export default function ReportsPage() {
       dateField: apiInput.dateField,
       countryIds: countryIds.length ? countryIds : undefined,
       merchantId: apiInput.merchantId,
+      agencyId: apiInput.agencyId,
       productId: apiInput.productId,
       agentId: apiInput.agentId,
 

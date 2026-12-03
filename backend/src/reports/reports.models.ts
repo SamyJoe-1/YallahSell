@@ -101,6 +101,16 @@ export class ReportFilterInput {
   @IsString()
   merchantId?: string;
 
+  /**
+   * STAFF filter (agency): only this agency's numbers = its merchants + itself.
+   * Resolved server-side to a merchant set; ignored for non-staff callers.
+   */
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,18}$/)
+  agencyId?: string;
+
   @Field(() => ID, { nullable: true })
   @IsOptional()
   @IsString()

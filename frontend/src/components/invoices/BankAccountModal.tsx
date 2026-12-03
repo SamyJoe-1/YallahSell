@@ -66,6 +66,7 @@ export function BankAccountModal({
       for (let page = 1; page <= MAX_PAGES; page++) {
         const q = new URLSearchParams({ page: String(page), perPage: String(PER_PAGE), date: "all" });
         q.append("roleKeys", "merchant");
+        q.append("roleKeys", "agency");
         const p = await fetchUsers(q);
         for (const u of p.rows) {
           rows.push({

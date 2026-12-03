@@ -1226,6 +1226,19 @@ export class WalletService {
   }
 
   /**
+   * Badge on the "Dispatching" button. Cache policy: none — a single COUNT on
+   * the (merchant_id, status) index, and the set moves on every status change.
+   */
+  async dispatchedCount(
+    viewer: WalletViewer,
+    forUserId?: string | null,
+  ): Promise<number> {
+    return this.db.order.count({
+      where: { merchantId: this.resolveTarget(viewer, forUserId), status: 'dip' },
+    });
+  }
+
+  /**
    * The "Dispatching" popup: this wallet's orders in DIP, with COD and Fees
    * (same Fees definition as the grid: fee profile + delivery + call-center; no
    * product cost until delivered). Rows are capped at DISPATCHED_MAX, newest

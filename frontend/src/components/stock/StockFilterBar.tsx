@@ -13,6 +13,7 @@ import type { FilterDef } from "@/components/table/types";
 import { PRESET_LABELS } from "@/lib/analytics/range";
 import { fetchDialCodes } from "@/lib/api/geo";
 import { fetchOrderMarketers } from "@/lib/api/orders";
+import { fetchAgencyOptions } from "@/lib/api/agency";
 import { searchStockProducts, searchStockSkus } from "@/lib/api/stock-report";
 import type { DatePresetKey, ResolvedRange } from "@/lib/analytics/types";
 import type {
@@ -175,6 +176,13 @@ function buildPills(f: StockFilters, staffScope: boolean): Pill[] {
       .join(", ");
     out.push({ key: "cc", filterKey: "countries", text: `Markets: ${names}` });
   }
+  if (f.agencyId && staffScope) {
+    out.push({
+      key: "agency",
+      filterKey: "agencyId",
+      text: `Agency: ${labelCache.get(`ag:${f.agencyId}`) ?? `#${f.agencyId}`}`,
+    });
+  }
   if (f.merchantId && staffScope) {
     out.push({
       key: "merchant",
@@ -243,6 +251,23 @@ const ENTITY_DEFS: Record<string, FilterDef> = {
         });
     },
     resolveLabel: (v: string) => labelCache.get(`cc:${v}`),
+  },
+  agencyId: {
+    key: "agencyId",
+    label: "Agency",
+    kind: "asyncselect",
+    loadOptions: async (q: string) => {
+      const ql = q.trim().toLowerCase();
+      const rows = await fetchAgencyOptions();
+      return rows
+        .filter((a) => !ql || a.label.toLowerCase().includes(ql))
+        .slice(0, 50)
+        .map((a) => {
+          remember(`ag:${a.id}`, a.label);
+          return { value: a.id, label: a.label };
+        });
+    },
+    resolveLabel: (v: string) => labelCache.get(`ag:${v}`),
   },
   merchantId: {
     key: "merchantId",
@@ -317,6 +342,7 @@ function FilterPopup({
   const entityDraft: Record<string, string | string[] | undefined> = {
     countries: draft.countries,
     merchantId: draft.merchantId,
+    agencyId: draft.agencyId,
     productId: draft.productId,
     skuIds: draft.skuIds,
   };
@@ -341,6 +367,7 @@ function FilterPopup({
       to: draft.to,
       countries: draft.countries,
       merchantId: draft.merchantId,
+      agencyId: draft.agencyId,
       productId: draft.productId,
       skuIds: draft.skuIds,
       orderIds: parsedOrderIds,
@@ -357,6 +384,7 @@ function FilterPopup({
       to: "",
       countries: [],
       merchantId: undefined,
+      agencyId: undefined,
       productId: undefined,
       skuIds: [],
       orderIds: [],
@@ -494,6 +522,20 @@ function FilterPopup({
             />
           </div>
 
+          {staffScope && (
+            <div>
+              <FieldLabel>Agency</FieldLabel>
+              <AsyncField
+                filter={ENTITY_DEFS.agencyId}
+                multi={false}
+                value={draft.agencyId}
+                onChange={(v) => set("agencyId", (v as string) || undefined)}
+                draft={entityDraft}
+                depValue={undefined}
+                t={t}
+              />
+            </div>
+          )}
           {staffScope && (
             <div>
               <FieldLabel>Merchant</FieldLabel>

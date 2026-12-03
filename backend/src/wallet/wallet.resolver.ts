@@ -1,6 +1,6 @@
 import { AppException } from '../common/errors/app.exception';
 import { MerchantScopeService } from '../scope/merchant-scope.service';
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
@@ -142,6 +142,15 @@ export class WalletResolver {
     @Args('userId', { type: () => ID, nullable: true }) userId?: string,
   ): Promise<WalletCountryModel[]> {
     return this.wallet.countries(await this.viewer(me), userId ?? null);
+  }
+
+  @Query(() => Int, { name: 'walletDispatchedCount' })
+  @Permissions('wallet.view')
+  async walletDispatchedCount(
+    @CurrentUser() me: AuthContextUser,
+    @Args('userId', { type: () => ID, nullable: true }) userId?: string,
+  ): Promise<number> {
+    return this.wallet.dispatchedCount(await this.viewer(me), userId ?? null);
   }
 
   @Query(() => WalletDispatchedModel, {
