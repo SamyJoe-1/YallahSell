@@ -2,6 +2,8 @@ import { AppException } from '../common/errors/app.exception';
 import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { OrdersService } from '../orders/orders.service';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
 import { Permissions } from '../authz/permissions.decorator';
@@ -55,6 +57,7 @@ export class WalletResolver {
     private readonly statements: WalletStatementService,
     private readonly corrections: WalletCorrectionService,
     private readonly scope: MerchantScopeService,
+    private readonly modules: ModuleRef,
   ) {}
 
   /**
@@ -163,7 +166,11 @@ export class WalletResolver {
     @CurrentUser() me: AuthContextUser,
     @Args('userId', { type: () => ID, nullable: true }) userId?: string,
   ): Promise<WalletDispatchedModel> {
-    return this.wallet.dispatched(await this.viewer(me), userId ?? null);
+    // Looked up at call time: OrdersModule imports WalletModule, not the reverse.
+    const orders = this.modules.get(OrdersService, { strict: false });
+    return this.wallet.dispatched(await this.viewer(me), userId ?? null, (ids) =>
+      orders.finBadgesFor(ids),
+    );
   }
 
   @Query(() => WalletTxnPageModel, {

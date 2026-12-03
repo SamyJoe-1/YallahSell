@@ -44,8 +44,8 @@ interface RowPayment {
 
 const D = Prisma.Decimal;
 const ZERO = new D(0);
-/** Cap on rows returned for the Dispatching popup (totals still cover all). */
-const DISPATCHED_MAX = 2000;
+/** Orders priced per round trip for the Dispatching popup. */
+const DISPATCHED_BATCH = 500;
 
 /** Whitelisted sort keys → Prisma orderBy. A raw column never reaches orderBy. */
 const SORT_MAP: Record<
@@ -1239,72 +1239,68 @@ export class WalletService {
   }
 
   /**
-   * The "Dispatching" popup: this wallet's orders in DIP, with COD and Fees
-   * (same Fees definition as the grid: fee profile + delivery + call-center; no
-   * product cost until delivered). Rows are capped at DISPATCHED_MAX, newest
-   * first; totals come from a groupBy over ALL of them.
+   * The "Dispatching" popup: every order of this wallet in DIP, with COD (final
+   * price) and the Fees delivery WILL charge. Nothing is booked before delivery,
+   * so the figure comes from `badgesFor` (OrdersService.finBadgesFor — the
+   * Orders list's estimate): its amount is COD − fees − product cost, or the
+   * fees themselves when the profile has Payment off.
    *
-   * Cache policy: none — DIP membership changes on every status move and the
-   * popup is opened on demand; both queries ride the (merchant_id, status) index.
+   * Cache policy: the list is not cached (DIP membership moves on every status
+   * change); the per-order estimate is, inside finBadgesFor.
    */
   async dispatched(
     viewer: WalletViewer,
-    forUserId?: string | null,
+    forUserId: string | null,
+    badgesFor: (
+      ids: bigint[],
+    ) => Promise<Map<string, { kind: string; amount: string } | null>>,
   ): Promise<{
     rows: { orderId: string; currencyCode: string; cod: string; fees: string }[];
     totals: { currencyCode: string; count: number; cod: string; fees: string }[];
   }> {
-    const where: Prisma.OrderWhereInput = {
-      merchantId: this.resolveTarget(viewer, forUserId),
-      status: 'dip',
-    };
-    const [rows, groups] = await Promise.all([
-      this.db.order.findMany({
-        where,
-        orderBy: { id: 'desc' },
-        take: DISPATCHED_MAX,
-        select: {
-          id: true,
-          currencyCode: true,
-          grandTotal: true,
-          feesTotal: true,
-          deliveryFee: true,
-          callcenterFee: true,
-        },
-      }),
-      this.db.order.groupBy({
-        by: ['currencyCode'],
-        where,
-        _count: { _all: true },
-        _sum: {
-          grandTotal: true,
-          feesTotal: true,
-          deliveryFee: true,
-          callcenterFee: true,
-        },
-      }),
-    ]);
+    const orders = await this.db.order.findMany({
+      where: { merchantId: this.resolveTarget(viewer, forUserId), status: 'dip' },
+      orderBy: { id: 'desc' },
+      select: { id: true, currencyCode: true, grandTotal: true, finalTotal: true },
+    });
+    const rows: { orderId: string; currencyCode: string; cod: string; fees: string }[] = [];
+    const sums = new Map<string, { count: number; cod: Prisma.Decimal; fees: Prisma.Decimal }>();
+    // Batched so one large wallet never becomes one huge IN (...) read.
+    for (let i = 0; i < orders.length; i += DISPATCHED_BATCH) {
+      const batch = orders.slice(i, i + DISPATCHED_BATCH);
+      const badges = await badgesFor(batch.map((o) => o.id));
+      for (const o of batch) {
+        const cod = o.finalTotal ?? o.grandTotal;
+        const badge = badges.get(o.id.toString());
+        const fees = !badge
+          ? ZERO
+          : badge.kind === 'fees'
+            ? new D(badge.amount)
+            : cod.sub(badge.amount);
+        rows.push({
+          orderId: o.id.toString(),
+          currencyCode: o.currencyCode,
+          cod: cod.toFixed(2),
+          fees: fees.toFixed(2),
+        });
+        const t = sums.get(o.currencyCode) ?? { count: 0, cod: ZERO, fees: ZERO };
+        sums.set(o.currencyCode, {
+          count: t.count + 1,
+          cod: t.cod.add(cod),
+          fees: t.fees.add(fees),
+        });
+      }
+    }
     return {
-      rows: rows.map((o) => ({
-        orderId: o.id.toString(),
-        currencyCode: o.currencyCode,
-        cod: o.grandTotal.toFixed(2),
-        fees: (o.feesTotal ?? ZERO)
-          .add(o.deliveryFee)
-          .add(o.callcenterFee)
-          .toFixed(2),
-      })),
-      totals: groups
-        .map((g) => ({
-          currencyCode: g.currencyCode,
-          count: g._count._all,
-          cod: (g._sum.grandTotal ?? ZERO).toFixed(2),
-          fees: (g._sum.feesTotal ?? ZERO)
-            .add(g._sum.deliveryFee ?? ZERO)
-            .add(g._sum.callcenterFee ?? ZERO)
-            .toFixed(2),
+      rows,
+      totals: [...sums]
+        .map(([currencyCode, t]) => ({
+          currencyCode,
+          count: t.count,
+          cod: t.cod.toFixed(2),
+          fees: t.fees.toFixed(2),
         }))
-        .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode)),
+        .sort((x, y) => x.currencyCode.localeCompare(y.currencyCode)),
     };
   }
 
