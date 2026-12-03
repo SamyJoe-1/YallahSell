@@ -1,4 +1,5 @@
 import { worldCountryName } from './world-countries';
+import { bankFields, bankLabel } from './bank-fields';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -148,7 +149,7 @@ export class InvoicesService {
 
     const page = await getOrLoadStamped(
       this.cache,
-      `inv:list2:${sig}`,
+      `inv:list3:${sig}`,
       InvoicesService.LIST_TTL,
       nsStamp(this.cache, [InvoicesService.NS, 'admincount']),
       async () => {
@@ -227,7 +228,7 @@ export class InvoicesService {
             direction,
             bankAccountId: bank ? bank.id.toString() : null,
             bankLabel: bank
-              ? this.bankLabel(bank.bankName, bank.accountNumber)
+              ? bankLabel(bank.bankName, bank.fields)
               : null,
             amountSrc: magnitudeSrc.toFixed(2),
             currencyCode: cur.currency,
@@ -438,7 +439,7 @@ export class InvoicesService {
     });
     return rows.map((r) => ({
       id: r.id.toString(),
-      label: this.bankLabel(r.bankName, r.accountNumber),
+      label: bankLabel(r.bankName, r.fields),
       isPrimary: r.isPrimary,
     }));
   }
@@ -453,11 +454,6 @@ export class InvoicesService {
 
   // ── internals ────────────────────────────────────────────────────────────
 
-  private bankLabel(bankName: string, accountNumber: string): string {
-    const tail = accountNumber.slice(-4);
-    return `${bankName} ····${tail}`;
-  }
-
   private toPaymentRow(
     r: Prisma.WalletInvoicePaymentGetPayload<Record<string, never>>,
     userLabel: string | null,
@@ -470,10 +466,9 @@ export class InvoicesService {
       direction: (r.direction ??
         'invoice') as unknown as InvoicePaymentModel['direction'],
       bankAccountId: r.bankAccountId?.toString() ?? null,
-      bankLabel:
-        r.bankNameSnap && r.accountNumberSnap
-          ? this.bankLabel(r.bankNameSnap, r.accountNumberSnap)
-          : (r.bankNameSnap ?? null),
+      bankLabel: r.bankNameSnap
+        ? bankLabel(r.bankNameSnap, r.fieldsSnap)
+        : null,
       amountSrc: r.amountSrc.toFixed(2),
       currencyCode: r.currencyCode,
       amountBase: r.amountBase.toFixed(2),
@@ -496,7 +491,7 @@ export class InvoicesService {
       userId: r.userId.toString(),
       userLabel,
       bankName: r.bankName,
-      accountNumber: r.accountNumber,
+      fields: bankFields(r.fields),
       holderName: r.holderName ?? null,
       countryName: worldCountryName(r.countryCode),
       countryCode: r.countryCode ?? null,

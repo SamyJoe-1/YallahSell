@@ -353,6 +353,8 @@ export class WalletTxnPaymentModel {
   /** The invoice-payment row behind this txn (the id the edit mutation takes). */
   @Field(() => ID) paymentId!: string;
   @Field(() => ID, { nullable: true }) bankAccountId!: string | null;
+  /** Frozen at create: bank name + the first account detail (133). */
+  @Field(() => String, { nullable: true }) bankLabel!: string | null;
   /** True for a caller who may edit it: approved, inside the window, settle grant. */
   @Field() canEdit!: boolean;
   /** When the edit window closes; null once the payment is not live. */

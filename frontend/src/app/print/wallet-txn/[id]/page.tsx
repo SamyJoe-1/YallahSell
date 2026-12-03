@@ -132,6 +132,7 @@ export default function WalletTxnPrintPage() {
           <Line k="Decided" v={when(p.decidedAt)} />
           <Line k="Decided by" v={p.decidedByLabel ?? "—"} />
           <Line k="Source" v={p.source} />
+          <Line k="Bank account" v={p.bankLabel ?? "—"} />
           <Line k="Note" v={p.note ?? "—"} />
           <Line k="Proof" v={p.proofUrl ? (proofHref(p.proofUrl) ?? p.proofUrl) : "—"} />
         </Section>

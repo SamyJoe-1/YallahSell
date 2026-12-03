@@ -9,7 +9,11 @@ import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchUsers } from "@/lib/api/admin";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
-import { saveBankAccount, type BankAccountRow } from "@/lib/api/invoices";
+import {
+  fetchBankAccountOptions,
+  saveBankAccount,
+  type BankAccountRow,
+} from "@/lib/api/invoices";
 import { useI18n } from "@/lib/i18n";
 
 /**
@@ -40,7 +44,8 @@ export function BankAccountModal({
 
   const [userId, setUserId] = React.useState("");
   const [bankName, setBankName] = React.useState("");
-  const [accountNumber, setAccountNumber] = React.useState("");
+  const [fields, setFields] = React.useState<DraftField[]>([]);
+  const nextId = React.useRef(0);
   const [holderName, setHolderName] = React.useState("");
   const [countryCode, setCountryCode] = React.useState("");
   const [isPrimary, setIsPrimary] = React.useState(false);
@@ -94,7 +99,12 @@ export function BankAccountModal({
     Promise.resolve().then(() => {
       setUserId(row?.userId ?? "");
       setBankName(row?.bankName ?? "");
-      setAccountNumber(row?.accountNumber ?? "");
+      setFields(
+        (row?.fields ?? [{ key: "Account number", value: "" }]).map((x) => ({
+          ...x,
+          id: nextId.current++,
+        })),
+      );
       setHolderName(row?.holderName ?? "");
       setCountryCode(row?.countryCode ?? "");
       setIsPrimary(row?.isPrimary ?? false);
@@ -102,14 +112,37 @@ export function BankAccountModal({
     });
   }, [open, row]);
 
+  // A merchant with no account yet: this one is primary, no choice (the server
+  // promotes a first account anyway). `noneFor` = the owner known to have none.
+  const owner = scope === "self" ? "self" : userId;
+  const [noneFor, setNoneFor] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!open || isEdit || !owner || scope === "agency") return;
+    let off = false;
+    fetchBankAccountOptions(scope === "self" ? null : owner)
+      .then((o) => {
+        if (!off) setNoneFor(o.length === 0 ? owner : null);
+      })
+      .catch(() => {
+        if (!off) setNoneFor(null);
+      });
+    return () => {
+      off = true;
+      setNoneFor(null);
+    };
+  }, [open, isEdit, owner, scope]);
+  const forcePrimary = !isEdit && noneFor === owner;
+
   const error =
     scope !== "self" && !isEdit && !userId
       ? "Pick the merchant this account belongs to."
       : bankName.trim() === ""
         ? "Bank name is required."
-        : accountNumber.trim() === ""
-          ? "Account number is required."
-          : null;
+        : fields.length === 0
+          ? "Add at least one account detail."
+          : fields.some((f) => !f.key.trim() || !f.value.trim())
+            ? "Every detail needs both a name and a value."
+            : null;
 
   async function save(): Promise<void> {
     if (error) return;
@@ -117,12 +150,13 @@ export function BankAccountModal({
     try {
       await saveBankAccount({
         ...(row ? { id: row.id } : {}),
-        ...(scope !== "self" && !isEdit ? { userId } : {}),
+        // Sent on edit too: the staff door requires the owner (it can't change).
+        ...(scope !== "self" ? { userId } : {}),
         bankName: bankName.trim(),
-        accountNumber: accountNumber.trim(),
+        fields: fields.map((f) => ({ key: f.key.trim(), value: f.value.trim() })),
         holderName: holderName.trim() || null,
         countryCode: countryCode || null,
-        isPrimary,
+        isPrimary: forcePrimary || isPrimary,
       });
       notify.success(isEdit ? "Account updated." : "Account added.");
       onDone();
@@ -172,11 +206,6 @@ export function BankAccountModal({
         )}
 
         <Text label="Bank name *" value={bankName} onChange={setBankName} />
-        <Text
-          label="Account number *"
-          value={accountNumber}
-          onChange={setAccountNumber}
-        />
         <Text label="Holder name" value={holderName} onChange={setHolderName} />
         <SearchSelectField
           label="Country"
@@ -190,15 +219,24 @@ export function BankAccountModal({
           placeholder="—"
         />
 
+        <FieldsEditor
+          fields={fields}
+          onChange={setFields}
+          onAdd={() =>
+            setFields([...fields, { id: nextId.current++, key: "", value: "" }])
+          }
+        />
+
         {scope !== "agency" && (
         <label className="flex items-center gap-2 sm:col-span-2 text-sm">
           <input
             type="checkbox"
-            checked={isPrimary}
+            checked={forcePrimary || isPrimary}
+            disabled={forcePrimary}
             onChange={(e) => setIsPrimary(e.target.checked)}
             className="h-4 w-4 accent-[var(--color-primary)]"
           />
-          Set as the primary account (payments are recorded against it)
+          Set as primary
         </label>
         )}
       </div>
@@ -207,6 +245,82 @@ export function BankAccountModal({
         <p className="mt-3 text-xs text-[var(--color-danger)]">{error}</p>
       )}
     </Modal>
+  );
+}
+
+type DraftField = { id: number; key: string; value: string };
+
+const INPUT =
+  "h-9 min-w-0 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm outline-none focus:border-[var(--color-primary)]";
+const ROW_BTN =
+  "h-9 w-8 shrink-0 rounded-[var(--radius-md)] border border-[var(--border)] text-sm disabled:opacity-30";
+
+/** 133 — user-named key/value details: add, edit, reorder, remove. */
+function FieldsEditor({
+  fields,
+  onChange,
+  onAdd,
+}: {
+  fields: DraftField[];
+  onChange: (next: DraftField[]) => void;
+  onAdd: () => void;
+}) {
+  const patch = (i: number, p: Partial<DraftField>) =>
+    onChange(fields.map((f, n) => (n === i ? { ...f, ...p } : f)));
+  const move = (i: number, by: -1 | 1) => {
+    const next = [...fields];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    onChange(next);
+  };
+
+  return (
+    <div className="space-y-2 sm:col-span-2">
+      <div className="text-xs font-medium text-[var(--text-heading)]">
+        Account details * — the first one is shown everywhere
+      </div>
+      {fields.map((f, i) => (
+        <div key={f.id} className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+          <input
+            aria-label={`Detail ${i + 1} name`}
+            placeholder="Name (e.g. IBAN)"
+            maxLength={80}
+            dir="auto"
+            value={f.key}
+            onChange={(e) => patch(i, { key: e.target.value })}
+            className={`${INPUT} w-full sm:w-2/5`}
+          />
+          <input
+            aria-label={`Detail ${i + 1} value`}
+            placeholder="Value"
+            maxLength={500}
+            dir="auto"
+            value={f.value}
+            onChange={(e) => patch(i, { value: e.target.value })}
+            className={`${INPUT} flex-1`}
+          />
+          <div className="flex gap-1">
+            <button type="button" className={ROW_BTN} aria-label={`Move detail ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>
+              ↑
+            </button>
+            <button type="button" className={ROW_BTN} aria-label={`Move detail ${i + 1} down`} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>
+              ↓
+            </button>
+            <button
+              type="button"
+              className={`${ROW_BTN} text-[var(--color-danger)]`}
+              aria-label={`Remove detail ${i + 1}`}
+              disabled={fields.length === 1}
+              onClick={() => onChange(fields.filter((_, n) => n !== i))}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ))}
+      <Button variant="ghost" onClick={onAdd} disabled={fields.length >= 100}>
+        + Add detail
+      </Button>
+    </div>
   );
 }
 

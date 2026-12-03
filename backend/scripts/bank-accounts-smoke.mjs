@@ -49,7 +49,7 @@ const created = [];
 console.log('\nadmin door');
 {
   // Iceland is in the world list; it is not one of our shipping markets.
-  let r = await gql(admin, SAVE, { input: { userId: ownerId, bankName: 'Smoke Bank IS', accountNumber: 'IS-0001', countryCode: 'IS', isPrimary: false } });
+  let r = await gql(admin, SAVE, { input: { userId: ownerId, bankName: 'Smoke Bank IS', fields: [{ key: 'Account number', value: 'IS-0001' }], countryCode: 'IS', isPrimary: false } });
   check('add with a non-market country (IS)', !r.errors && r.data?.saveMerchantBankAccount, JSON.stringify(r.errors));
   const id = r.data?.saveMerchantBankAccount;
   if (id) created.push(id);
@@ -58,34 +58,63 @@ console.log('\nadmin door');
   let row = l.data?.merchantBankAccounts.rows.find((x) => x.id === id);
   check('list returns code + name from the world list', row?.countryCode === 'IS' && row?.countryName === 'Iceland', JSON.stringify(row));
 
-  r = await gql(admin, SAVE, { input: { id, userId: ownerId, bankName: 'Smoke Bank IS', accountNumber: 'IS-0001', countryCode: 'EG', isPrimary: false } });
+  r = await gql(admin, SAVE, { input: { id, userId: ownerId, bankName: 'Smoke Bank IS', fields: [{ key: 'Account number', value: 'IS-0001' }], countryCode: 'EG', isPrimary: false } });
   check('edit country', !r.errors, JSON.stringify(r.errors));
   l = await gql(admin, LIST, { u: ownerId });
   row = l.data.merchantBankAccounts.rows.find((x) => x.id === id);
   check('edit persisted (EG / Egypt)', row?.countryCode === 'EG' && row?.countryName === 'Egypt', JSON.stringify(row));
 
-  r = await gql(admin, SAVE, { input: { id, userId: ownerId, bankName: 'Smoke Bank IS', accountNumber: 'IS-0001', countryCode: null, isPrimary: false } });
+  r = await gql(admin, SAVE, { input: { id, userId: ownerId, bankName: 'Smoke Bank IS', fields: [{ key: 'Account number', value: 'IS-0001' }], countryCode: null, isPrimary: false } });
   l = await gql(admin, LIST, { u: ownerId });
   row = l.data.merchantBankAccounts.rows.find((x) => x.id === id);
   check('clearing the country stores NULL', row?.countryCode === null && row?.countryName === null, JSON.stringify(row));
 
   for (const bad of ['ZZ', 'sa', 'SAU', '1']) {
-    r = await gql(admin, SAVE, { input: { userId: ownerId, bankName: 'Bad', accountNumber: 'X', countryCode: bad, isPrimary: false } });
+    r = await gql(admin, SAVE, { input: { userId: ownerId, bankName: 'Bad', fields: [{ key: 'Account number', value: 'X' }], countryCode: bad, isPrimary: false } });
     check(`rejects bad code "${bad}"`, Boolean(r.errors) && !r.data?.saveMerchantBankAccount);
   }
 
-  r = await gql(admin, SAVE, { input: { userId: ownerId, bankName: 'Old shape', accountNumber: 'X', countryId: 1, isPrimary: false } });
+  r = await gql(admin, SAVE, { input: { userId: ownerId, bankName: 'Old shape', fields: [{ key: 'Account number', value: 'X' }], countryId: 1, isPrimary: false } });
   check('old `countryId` input is gone', Boolean(r.errors));
 }
 
 if (merchant) {
   console.log('\nmerchant self door');
-  const r = await gql(merchant, SAVE, { input: { bankName: 'Smoke Self FR', accountNumber: 'FR-0001', countryCode: 'FR', isPrimary: false } });
+  const r = await gql(merchant, SAVE, { input: { bankName: 'Smoke Self FR', fields: [{ key: 'Account number', value: 'FR-0001' }], countryCode: 'FR', isPrimary: false } });
   check('merchant adds own account with a country', !r.errors && r.data?.saveMerchantBankAccount, JSON.stringify(r.errors));
   if (r.data?.saveMerchantBankAccount) created.push(r.data.saveMerchantBankAccount);
   const l = await gql(merchant, LIST);
   const row = l.data?.merchantBankAccounts.rows.find((x) => x.id === r.data?.saveMerchantBankAccount);
   check('merchant list shows France', row?.countryName === 'France', JSON.stringify(row));
+}
+
+console.log('\ndynamic fields (133)');
+{
+  const Q = `query($u:ID){merchantBankAccounts(page:1,perPage:100,userId:$u){rows{id fields{key value}}} bankAccountOptions(userId:$u){id label}}`;
+  const save = (extra) => gql(admin, SAVE, { input: { userId: ownerId, bankName: 'Smoke Fields', isPrimary: false, ...extra } });
+  const read = async (id) => {
+    const d = (await gql(admin, Q, { u: ownerId })).data;
+    return { fields: d.merchantBankAccounts.rows.find((x) => x.id === id)?.fields, label: d.bankAccountOptions.find((x) => x.id === id)?.label };
+  };
+  const three = [{ key: 'IBAN', value: ' EG990001 ' }, { key: 'SWIFT', value: 'CIBEEGCX' }, { key: 'رقم الحساب', value: '123' }];
+  let r = await save({ fields: three });
+  const id = r.data?.saveMerchantBankAccount;
+  check('add with three custom fields', Boolean(id), JSON.stringify(r.errors));
+  if (id) created.push(id);
+  let got = await read(id);
+  check('order kept, values trimmed, Arabic key intact', got.fields?.map((f) => f.key + '=' + f.value).join() === 'IBAN=EG990001,SWIFT=CIBEEGCX,رقم الحساب=123', JSON.stringify(got));
+  check('picker label shows the FIRST pair', got.label === 'Smoke Fields · IBAN: EG990001', got.label);
+
+  r = await save({ id, fields: [three[1], three[0]] });
+  got = await read(id);
+  check('reorder + delete persisted; label follows', got.fields?.length === 2 && got.label === 'Smoke Fields · SWIFT: CIBEEGCX', JSON.stringify(got));
+
+  for (const [name, fields] of [['empty list', []], ['blank key', [{ key: ' ', value: 'x' }]], ['blank value', [{ key: 'x', value: '' }]], ['101 fields', Array(101).fill({ key: 'a', value: 'b' })]]) {
+    r = await save({ id, fields });
+    check('rejects ' + name, Boolean(r.errors));
+  }
+  r = await save({ id, accountNumber: 'X', fields: three });
+  check('old `accountNumber` input is gone', Boolean(r.errors));
 }
 
 console.log('\nexport');

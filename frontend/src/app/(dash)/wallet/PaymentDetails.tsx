@@ -216,6 +216,14 @@ export function PaymentDetails({ payment: p }: { payment: WalletTxnPayment }) {
     ["Decided by", p.decidedByLabel ?? "—"],
     ["Source", p.source],
     [
+      "Bank account",
+      p.bankLabel ? (
+        <span className="break-words">{p.bankLabel}</span>
+      ) : (
+        <span className="text-[var(--text-faint)]">—</span>
+      ),
+    ],
+    [
       "Note",
       p.note ? (
         <span className="whitespace-pre-wrap break-words">{p.note}</span>

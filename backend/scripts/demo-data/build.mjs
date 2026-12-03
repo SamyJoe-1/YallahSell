@@ -238,11 +238,11 @@ for (const m of merchants) {
   for (let k = 0; k < n; k++) {
     const id = bankRows.length + 1;
     const digits = (len) => Array.from({ length: len }, () => rng.int(0, 9)).join('');
-    bankRows.push([id, m.id, list[(k + id) % list.length], `${cc}${digits(2)}${digits(20)}`, `${m.user.first} ${m.user.last}`, cc, k === 0 ? 1 : 0, adminId, m.createdAt, m.createdAt]);
-    if (k === 0) bankByMerchant.set(m.id, { id, name: list[(k + id) % list.length], number: bankRows[bankRows.length - 1][3] });
+    bankRows.push([id, m.id, list[(k + id) % list.length], JSON.stringify([{ key: 'IBAN', value: `${cc}${digits(2)}${digits(20)}` }]), `${m.user.first} ${m.user.last}`, cc, k === 0 ? 1 : 0, adminId, m.createdAt, m.createdAt]);
+    if (k === 0) bankByMerchant.set(m.id, { id, name: list[(k + id) % list.length], fields: bankRows[bankRows.length - 1][3] });
   }
 }
-await insertMany(conn, 'merchant_bank_account', ['id', 'user_id', 'bank_name', 'account_number', 'holder_name', 'country_code', 'is_primary', 'created_by', 'created_at', 'updated_at'], bankRows);
+await insertMany(conn, 'merchant_bank_account', ['id', 'user_id', 'bank_name', 'fields', 'holder_name', 'country_code', 'is_primary', 'created_by', 'created_at', 'updated_at'], bankRows);
 
 // ── fees, margins, profiles, traders ─────────────────────────────────────────
 await insertMany(conn, 'country_fees', ['country_id', 'delivery_fee', 'rto_fee', 'callcenter_fee', 'markup_min_bp', 'markup_max_bp', 'active'], COUNTRIES.map((c) => [c.id, c.fees.del, c.fees.rto, c.fees.cc, 22000, 27000, 1]));
@@ -482,7 +482,7 @@ log('wallet…');
 
   await insertMany(conn, 'wallet_txn', ['id', 'user_id', 'kind', 'order_id', 'epoch', 'gross_base', 'currency_code', 'gross_src', 'status', 'note', 'decided_by', 'decided_at', 'created_at'], txns, 500);
   await insertMany(conn, 'wallet_journal', ['user_id', 'event', 'delta_base', 'balance_after_base', 'delta_src', 'balance_after_src', 'currency_code', 'wallet_txn_id', 'order_id', 'epoch', 'note', 'actor_id', 'created_at'], journal, 500);
-  await insertMany(conn, 'wallet_invoice_payment', ['id', 'user_id', 'direction', 'bank_account_id', 'bank_name_snap', 'account_number_snap', 'amount_src', 'currency_code', 'amount_base', 'blended_rate', 'balance_before_base', 'balance_after_base', 'status', 'source', 'wallet_txn_id', 'note', 'created_by', 'decided_by', 'decided_at', 'created_at'], payments);
+  await insertMany(conn, 'wallet_invoice_payment', ['id', 'user_id', 'direction', 'bank_account_id', 'bank_name_snap', 'fields_snap', 'amount_src', 'currency_code', 'amount_base', 'blended_rate', 'balance_before_base', 'balance_after_base', 'status', 'source', 'wallet_txn_id', 'note', 'created_by', 'decided_by', 'decided_at', 'created_at'], payments);
   await insertMany(conn, 'wallet_rollup', ['user_id', 'pending_base', 'withdrawn_base', 'ver'], [...state].map(([u, s]) => [u, 0, s.bal, s.ver]));
 }
 

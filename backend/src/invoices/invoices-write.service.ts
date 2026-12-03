@@ -20,6 +20,7 @@ import {
   RecordInvoicePaymentInput,
   RequestInvoicePaymentInput,
 } from './invoices.models';
+import { bankFields } from './bank-fields';
 
 const D = Prisma.Decimal;
 const DUPLICATE_KEY = 'P2002';
@@ -40,7 +41,7 @@ interface Prepared {
   blendedRate: Prisma.Decimal;
   bankAccountId: bigint | null;
   bankNameSnap: string | null;
-  accountNumberSnap: string | null;
+  fieldsSnap: Prisma.InputJsonValue | undefined;
   proofPath: string | null;
   note: string | null;
 }
@@ -140,7 +141,7 @@ export class InvoicesWriteService {
           direction,
           bankAccountId: prepared.bankAccountId,
           bankNameSnap: prepared.bankNameSnap,
-          accountNumberSnap: prepared.accountNumberSnap,
+          fieldsSnap: prepared.fieldsSnap,
           amountSrc: prepared.amountSrc,
           currencyCode: prepared.currencyCode,
           amountBase: prepared.amountBase,
@@ -269,7 +270,7 @@ export class InvoicesWriteService {
         blendedRate: row.blendedRate,
         bankAccountId: row.bankAccountId,
         bankNameSnap: row.bankNameSnap,
-        accountNumberSnap: row.accountNumberSnap,
+        fieldsSnap: row.fieldsSnap ?? undefined,
         // Sender's receipt: the merchant's own on an invoice payment; the
         // platform's (optional, given now) on a withdrawal it is about to pay.
         proofPath: input.proofPath ?? row.proofPath,
@@ -558,13 +559,20 @@ export class InvoicesWriteService {
     const data = {
       userId: effectiveUserId,
       bankName: input.bankName.trim(),
-      accountNumber: input.accountNumber.trim(),
+      fields: input.fields.map((f) => ({
+        key: f.key.trim(),
+        value: f.value.trim(),
+      })),
       holderName: input.holderName?.trim() || null,
       countryCode: input.countryCode?.trim().toUpperCase() || null,
     };
-    if (!data.bankName || !data.accountNumber) {
+    if (
+      !data.bankName ||
+      data.fields.length === 0 ||
+      data.fields.some((f) => !f.key || !f.value)
+    ) {
       throw AppException.validation(
-        'Bank name and account number are required.',
+        'Bank name and at least one account detail are required.',
       );
     }
 
@@ -767,12 +775,15 @@ export class InvoicesWriteService {
       p.bankAccountId != null && p.bankAccountId !== ''
         ? BigInt(p.bankAccountId)
         : null;
-    let bank: { id: bigint; bankName: string; accountNumber: string } | null =
-      null;
+    let bank: {
+      id: bigint;
+      bankName: string;
+      fields: Prisma.JsonValue;
+    } | null = null;
     if (bankId) {
       bank = await this.db.merchantBankAccount.findFirst({
         where: { id: bankId, userId, deletedAt: null },
-        select: { id: true, bankName: true, accountNumber: true },
+        select: { id: true, bankName: true, fields: true },
       });
       if (!bank) {
         throw AppException.validation('That bank account is not valid.');
@@ -780,7 +791,7 @@ export class InvoicesWriteService {
     } else {
       bank = await this.db.merchantBankAccount.findFirst({
         where: { userId, isPrimary: true, deletedAt: null },
-        select: { id: true, bankName: true, accountNumber: true },
+        select: { id: true, bankName: true, fields: true },
       });
     }
 
@@ -793,7 +804,10 @@ export class InvoicesWriteService {
       blendedRate: cur.blendedRate,
       bankAccountId: bank?.id ?? null,
       bankNameSnap: bank?.bankName ?? null,
-      accountNumberSnap: bank?.accountNumber ?? null,
+      // A Json column takes `undefined` (not `null`) for SQL NULL.
+      fieldsSnap: bank
+        ? bankFields(bank.fields).map(({ key, value }) => ({ key, value }))
+        : undefined,
       proofPath: p.proofPath,
       note: p.note,
     };
@@ -909,7 +923,7 @@ export class InvoicesWriteService {
           direction: prepared.direction,
           bankAccountId: prepared.bankAccountId,
           bankNameSnap: prepared.bankNameSnap,
-          accountNumberSnap: prepared.accountNumberSnap,
+          fieldsSnap: prepared.fieldsSnap,
           amountSrc: prepared.amountSrc,
           currencyCode: prepared.currencyCode,
           amountBase,

@@ -2669,13 +2669,14 @@ enum WalletTxnStatus {
 /// 045 — a merchant's bank account. `userId` is a soft reference to users(id)
 /// (resolver-layer DataLoader, like every other user id here). One live
 /// `isPrimary` row per merchant, enforced by `uq_mba_primary` on the generated
-/// `primaryKey` column. Soft-deleted (008). `accountNumber` is staff-facing and
-/// stored in the clear — a bank account number, not a credential.
+/// `primaryKey` column. Soft-deleted (008). `fields` is staff-facing and
+/// stored in the clear — banking details, not a credential.
 model MerchantBankAccount {
   id            BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
   userId        BigInt    @map("user_id")
   bankName      String    @map("bank_name") @db.VarChar(160)
-  accountNumber String    @map("account_number") @db.VarChar(64)
+  /// 133 — ordered `[{key, value}]`; the first pair is the headline (bank-fields.ts).
+  fields        Json
   holderName    String?   @map("holder_name") @db.VarChar(160)
   /// 075 — ISO-3166 alpha-2, a plain code: NOT a reference to `countries` (those are shipping markets).
   countryCode   String?   @map("country_code") @db.Char(2)
@@ -2722,7 +2723,7 @@ model WalletInvoicePayment {
 
   bankAccountId     BigInt?              @map("bank_account_id") @db.UnsignedBigInt
   bankNameSnap      String?              @map("bank_name_snap") @db.VarChar(160)
-  accountNumberSnap String?              @map("account_number_snap") @db.VarChar(64)
+  fieldsSnap        Json?                @map("fields_snap")
 
   /// What was entered / what the proof shows, in `currencyCode`.
   amountSrc         Decimal              @map("amount_src") @db.Decimal(14, 2)

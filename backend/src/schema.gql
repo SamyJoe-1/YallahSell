@@ -1074,9 +1074,9 @@ type BadgeFacet {
 }
 
 input BankAccountInput {
-  accountNumber: String!
   bankName: String!
   countryCode: String
+  fields: [BankFieldInput!]!
   holderName: String
   id: ID
   isPrimary: Boolean! = false
@@ -1084,11 +1084,11 @@ input BankAccountInput {
 }
 
 type BankAccountModel {
-  accountNumber: String!
   bankName: String!
   countryCode: String
   countryName: String
   createdAt: DateTime!
+  fields: [BankFieldModel!]!
   holderName: String
   id: ID!
   isPrimary: Boolean!
@@ -1105,6 +1105,16 @@ type BankAccountOptionModel {
 type BankAccountPageModel {
   pageInfo: AdminPageInfo!
   rows: [BankAccountModel!]!
+}
+
+input BankFieldInput {
+  key: String!
+  value: String!
+}
+
+type BankFieldModel {
+  key: String!
+  value: String!
 }
 
 type Banner {
@@ -8090,6 +8100,7 @@ type WalletTxnPayment {
   amountBase: String!
   amountSrc: String!
   bankAccountId: ID
+  bankLabel: String
   canEdit: Boolean!
   currencyCode: String!
   decidedAt: DateTime

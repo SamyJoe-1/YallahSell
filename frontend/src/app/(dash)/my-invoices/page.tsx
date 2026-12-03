@@ -85,6 +85,16 @@ export default function MyInvoicesPage() {
         ),
       },
       {
+        key: "bank",
+        label: "Bank account",
+        width: "18rem",
+        render: (r) => (
+          <span className="break-words text-[13px]">
+            {r.bankLabel ?? "—"}
+          </span>
+        ),
+      },
+      {
         key: "proof",
         label: "Proof",
         width: "7rem",

@@ -65,11 +65,28 @@ export function BankAccountsTable({ scope }: { scope: "admin" | "self" | "agency
         render: (r) => <span className="text-[13px]">{r.bankName}</span>,
       },
       {
-        key: "accountNumber",
-        label: "Account number",
-        render: (r) => (
-          <span className="text-[13px] tabular-nums">{r.accountNumber}</span>
-        ),
+        key: "fields",
+        label: "Account detail",
+        width: "18rem",
+        render: (r) => {
+          const first = r.fields[0];
+          if (!first)
+            return <span className="text-[13px] text-[var(--text-faint)]">—</span>;
+          return (
+            <span
+              className="break-words text-[13px] tabular-nums"
+              title={r.fields.map((f) => `${f.key}: ${f.value}`).join("\n")}
+            >
+              <span className="text-[var(--text-muted)]" dir="auto">{first.key}: </span>
+              <bdi>{first.value}</bdi>
+              {r.fields.length > 1 && (
+                <span className="ms-1.5 text-[11px] text-[var(--text-faint)]">
+                  +{r.fields.length - 1}
+                </span>
+              )}
+            </span>
+          );
+        },
       },
       {
         key: "country",
@@ -231,9 +248,14 @@ function DeleteDialog({
     >
       {row && (
         <p className="text-sm">
-          Delete <strong>{row.bankName}</strong> ····
-          {row.accountNumber.slice(-4)}? Past payments keep their record — only
-          the account is removed.
+          Delete <strong>{row.bankName}</strong>
+          {row.fields[0] && (
+            <span className="break-all" dir="auto">
+              {" "}
+              ({row.fields[0].key}: {row.fields[0].value})
+            </span>
+          )}
+          ? Past payments keep their record — only the account is removed.
         </p>
       )}
     </Modal>

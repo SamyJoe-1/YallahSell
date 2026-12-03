@@ -64,12 +64,18 @@ export interface MyInvoice {
   openRequest: InvoicePaymentRow | null;
 }
 
+/** 133 — one user-named account detail. The first one is the headline. */
+export interface BankField {
+  key: string;
+  value: string;
+}
+
 export interface BankAccountRow {
   id: string;
   userId: string;
   userLabel: string | null;
   bankName: string;
-  accountNumber: string;
+  fields: BankField[];
   holderName: string | null;
   countryName: string | null;
   countryCode: string | null;
@@ -214,7 +220,7 @@ export function fetchBankAccounts(
     `query MerchantBankAccounts($page: Int, $perPage: Int, $search: String, $dir: SortDir, $userId: ID) {
        merchantBankAccounts(page: $page, perPage: $perPage, search: $search, dir: $dir, userId: $userId) {
          rows {
-           id userId userLabel bankName accountNumber holderName
+           id userId userLabel bankName fields { key value } holderName
            countryName countryCode isPrimary createdAt
          }
          pageInfo { page perPage total totalPages from to clamped }
@@ -362,7 +368,7 @@ export function saveBankAccount(input: {
   id?: string;
   userId?: string;
   bankName: string;
-  accountNumber: string;
+  fields: BankField[];
   holderName?: string | null;
   /** ISO-3166 alpha-2 from the world list — not a `countries` id. */
   countryCode?: string | null;

@@ -45,7 +45,7 @@ async function commit(
       blendedRate: D(1),
       bankAccountId: null,
       bankNameSnap: null,
-      accountNumberSnap: null,
+      fieldsSnap: null,
       proofPath: null,
       note: 'my own note',
     },

@@ -8,6 +8,9 @@ import {
   registerEnumType,
 } from '@nestjs/graphql';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -16,7 +19,15 @@ import {
   Matches,
   MaxLength,
   Min,
+  MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  BANK_FIELDS_MAX,
+  BANK_FIELD_KEY_MAX,
+  BANK_FIELD_VALUE_MAX,
+} from './bank-fields';
 import { WORLD_COUNTRIES } from './world-countries';
 import { AdminListArgs } from '../admin/admin.args';
 import { PageInfoModel } from '../admin/admin.models';
@@ -140,14 +151,41 @@ export class MyInvoiceModel {
   openRequest!: InvoicePaymentModel | null;
 }
 
+/** 133 — one user-named detail of a bank account. */
+@ObjectType()
+export class BankFieldModel {
+  @Field() key!: string;
+  @Field() value!: string;
+}
+
+const trim = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.trim() : value;
+
+@InputType()
+export class BankFieldInput {
+  @Field()
+  @Transform(trim)
+  @IsString()
+  @MinLength(1, { message: 'Every detail needs a name.' })
+  @MaxLength(BANK_FIELD_KEY_MAX)
+  key!: string;
+
+  @Field()
+  @Transform(trim)
+  @IsString()
+  @MinLength(1, { message: 'Every detail needs a value.' })
+  @MaxLength(BANK_FIELD_VALUE_MAX)
+  value!: string;
+}
+
 @ObjectType()
 export class BankAccountModel {
   @Field(() => ID) id!: string;
   @Field(() => ID) userId!: string;
   @Field(() => String, { nullable: true }) userLabel!: string | null;
   @Field() bankName!: string;
-  /** Staff-facing. Redacted from a merchant-facing export. */
-  @Field() accountNumber!: string;
+  /** 133 — ordered details; the first one is the headline. */
+  @Field(() => [BankFieldModel]) fields!: BankFieldModel[];
   @Field(() => String, { nullable: true }) holderName!: string | null;
   @Field(() => String, { nullable: true }) countryName!: string | null;
   @Field(() => String, { nullable: true }) countryCode!: string | null;
@@ -376,7 +414,14 @@ export class BankAccountInput {
   userId?: string;
 
   @Field() @IsString() @MaxLength(160) bankName!: string;
-  @Field() @IsString() @MaxLength(64) accountNumber!: string;
+  /** 133 — ordered details, saved exactly in this order. */
+  @Field(() => [BankFieldInput])
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Add at least one account detail.' })
+  @ArrayMaxSize(BANK_FIELDS_MAX)
+  @ValidateNested({ each: true })
+  @Type(() => BankFieldInput)
+  fields!: BankFieldInput[];
   @Field({ nullable: true })
   @IsOptional()
   @IsString()

@@ -46,6 +46,7 @@ interface Ctx {
   amountSrc: string;
   currencyCode: string;
   amountBase: string;
+  bankLabel?: string | null;
   /** Local-per-USD rate the server divides by. Absent ⇒ derived from the balance. */
   blendedRate?: string | null;
 }
@@ -304,6 +305,14 @@ export function PayInvoiceModal({
           </div>
         ) : (
           <>
+            {mode === "record" && ctx?.bankLabel && (
+              <p className="break-all text-[var(--text-muted)]">
+                Bank:{" "}
+                <span className="font-semibold text-[var(--text-heading)]">
+                  {ctx.bankLabel}
+                </span>
+              </p>
+            )}
             <p className="text-[var(--text-muted)]">
               {isWithdraw ? "Available" : "Outstanding"}:{" "}
               <span className="font-semibold text-[var(--text-heading)] tabular-nums">

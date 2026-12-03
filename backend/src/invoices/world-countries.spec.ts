@@ -31,7 +31,7 @@ describe('bank account country (075 — world list, no `countries` link)', () =>
   const input = (countryCode?: string | null) =>
     plainToInstance(BankAccountInput, {
       bankName: 'Test Bank',
-      accountNumber: '123456',
+      fields: [{ key: 'Account number', value: '123456' }],
       isPrimary: false,
       countryCode,
     });

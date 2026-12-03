@@ -64,7 +64,7 @@ const page: DocPage = {
         src: "money/bank-accounts.png",
         width: W,
         height: H,
-        alt: { en: "The Bank accounts table with bank name, account number and a primary flag.", ar: "جدول الحسابات البنكية باسم البنك ورقم الحساب وعلامة الحساب الأساسي." },
+        alt: { en: "The Bank accounts table with bank name, account detail and a primary flag.", ar: "جدول الحسابات البنكية باسم البنك وبيانات الحساب وعلامة الحساب الأساسي." },
       },
       body: [
         {

@@ -1541,7 +1541,8 @@ export class AdminResolver {
       { key: 'userId', label: 'Merchant ID', type: 'int', width: 12 },
       { key: 'userLabel', label: 'Merchant', width: 26 },
       { key: 'bankName', label: 'Bank', width: 24 },
-      { key: 'accountNumber', label: 'Account number', width: 26 },
+      { key: 'firstDetail', label: 'Account detail', width: 34 },
+      { key: 'allDetails', label: 'All details', width: 60 },
       { key: 'holderName', label: 'Holder', width: 22 },
       { key: 'countryName', label: 'Country', width: 18 },
       { key: 'isPrimary', label: 'Primary', type: 'bool', width: 10 },
@@ -1942,7 +1943,17 @@ export class AdminResolver {
             withPage(base as BankAccountListArgs, page, perPage),
             { id: me.id, canManageAll: true },
           );
-          return { total: r.pageInfo.total, rows: r.rows };
+          return {
+            total: r.pageInfo.total,
+            rows: r.rows.map((row) => {
+              const lines = row.fields.map((x) => `${x.key}: ${x.value}`);
+              return {
+                ...row,
+                firstDetail: lines[0] ?? null,
+                allDetails: lines.join(' | '),
+              };
+            }),
+          };
         };
       default:
         return undefined;

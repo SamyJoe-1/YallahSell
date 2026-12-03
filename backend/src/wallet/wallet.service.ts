@@ -33,6 +33,7 @@ import {
   type WalletTxnCorrectionDraftModel,
 } from './wallet.models';
 import { buildOrderDraft } from './wallet-correction.calc';
+import { bankLabel } from '../invoices/bank-fields';
 import { paymentEditDeadline } from '../invoices/payment-edit';
 
 /** The slice of a withdrawal / invoice payment the GRID needs per row. */
@@ -975,6 +976,9 @@ export class WalletService {
     return {
       paymentId: p.id.toString(),
       bankAccountId: p.bankAccountId?.toString() ?? null,
+      bankLabel: p.bankNameSnap
+        ? bankLabel(p.bankNameSnap, p.fieldsSnap)
+        : null,
       canEdit,
       editableUntil: deadline,
       direction: p.direction,

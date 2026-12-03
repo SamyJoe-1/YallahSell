@@ -76,9 +76,10 @@ export default function WalletsPage() {
       {
         key: "bank",
         label: "Bank account",
+        width: "18rem",
         render: (r) =>
           r.bankLabel ? (
-            <span className="text-[13px]">{r.bankLabel}</span>
+            <span className="break-words text-[13px]">{r.bankLabel}</span>
           ) : (
             <span className="text-[13px] text-[var(--text-faint)]">
               no primary account
@@ -234,6 +235,7 @@ export default function WalletsPage() {
                 amountSrc: target.row.amountSrc,
                 currencyCode: target.row.currencyCode,
                 amountBase: target.row.amountBase,
+                bankLabel: target.row.bankLabel,
               }
             : null
         }
