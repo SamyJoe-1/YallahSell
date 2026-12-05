@@ -550,10 +550,10 @@ export function IntegrationWizard({
         </Link>
       </header>
 
-      {/* Once per device per video, for every role. */}
+      {/* Once per device for the whole page, whichever type is picked. */}
       <VideoPopup
         videoId={!editing && step === 1 ? TYPE_VIDEO[type] : undefined}
-        onceKey={`integration-${type}`}
+        onceKey="integration"
       />
 
       <Stepper steps={steps} current={step} onStepClick={editing ? setStep : undefined} />
