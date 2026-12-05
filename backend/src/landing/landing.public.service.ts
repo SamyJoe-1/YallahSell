@@ -159,7 +159,11 @@ export class LandingPublicService {
       // 083 — the seller's live store, so the page can link back to it. Part
       // of this cached document: a store write bumps `lp` like a page write.
       this.db.merchantStore.findFirst({
-        where: { merchantId: row.merchantId, active: true },
+        where: {
+          merchantId: row.merchantId,
+          active: true,
+          OR: [{ countryId: row.countryId }, { countryId: null }],
+        },
         select: { slug: true, name: true },
       }),
     ]);
@@ -279,12 +283,12 @@ export class LandingPublicService {
     // count too. It needs the page's owner (scope + country lock + WhatsApp).
     const owner = await this.db.landingPage.findFirst({
       where: { id: input.landingPageId, deletedAt: null },
-      select: { merchantId: true },
+      select: { merchantId: true, countryId: true },
     });
     let whatsapp: string | null = null;
     if (owner) {
-      const store = await this.db.merchantStore.findUnique({
-        where: { merchantId: owner.merchantId },
+      const store = await this.db.merchantStore.findFirst({
+        where: { merchantId: owner.merchantId, OR: [{ countryId: owner.countryId }, { countryId: null }] },
         select: { allowedCountries: true, whatsapp: true },
       });
       whatsapp = store?.whatsapp ?? null;

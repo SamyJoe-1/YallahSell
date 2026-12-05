@@ -11,5 +11,6 @@ export default async function CreateProductRedirect({
 }) {
   const sp = await searchParams;
   const merchant = typeof sp.merchant === "string" && /^\d+$/.test(sp.merchant) ? sp.merchant : null;
-  redirect(merchant ? `/stores/${merchant}?tab=products&sub=new` : "/my-store?tab=products&sub=new");
+  const store = typeof sp.store === "string" && /^\d+$/.test(sp.store) ? `&store=${sp.store}` : "";
+  redirect(merchant ? `/stores/${merchant}?tab=products&sub=new${store}` : `/my-store?tab=products&sub=new${store}`);
 }

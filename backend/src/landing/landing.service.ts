@@ -182,6 +182,22 @@ export class LandingService {
    * refining the search, and it bounds the query no matter what is typed.
    */
   private static readonly PICKER_LIMIT = 60;
+  /** Products per picker page when the caller paginates. */
+  private static readonly PICKER_PAGE = 12;
+
+  /**
+   * A product the admin set to Hidden (`availability = false`) exists only for
+   * its owner. Drop-shipping only: wholesale is already limited to the
+   * merchant's own SKU rows.
+   */
+  private static visibleTo(
+    owner: bigint,
+    market: LandingMarket,
+  ): Prisma.ProductWhereInput {
+    return market === LandingMarket.dropshipping
+      ? { AND: [{ OR: [{ availability: true }, { ownerSellerId: owner }] }] }
+      : {};
+  }
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -793,9 +809,8 @@ export class LandingService {
    * only the server can be trusted to compute it. Bounded by `PICKER_LIMIT`
    * because it feeds a card wall, not an export.
    *
-   * NO COUNT AND NO PAGINATION, by the owner's ruling — so nothing here issues
-   * the `COUNT(*)` that a total would need, which is also the expensive half of
-   * a paged query on a table with a fulltext predicate.
+   * Optional pagination by PRODUCT (one product may yield several country
+   * cards). One extra row tells `hasMore`, so there is still no `COUNT(*)`.
    */
   async productSearch(
     args: LandingProductSearchArgs,
@@ -821,8 +836,12 @@ export class LandingService {
       ...(args.countryId ? { countryId: args.countryId } : {}),
     };
 
-    const products = await this.db.product.findMany({
+    const size = args.page
+      ? LandingService.PICKER_PAGE
+      : LandingService.PICKER_LIMIT;
+    const rows = await this.db.product.findMany({
       where: {
+        ...LandingService.visibleTo(owner, args.market),
         deletedAt: null,
         // The approval gate. A page may only be built on a product that is
         // itself cleared for sale — otherwise approving the page would publish
@@ -848,8 +867,9 @@ export class LandingService {
       // Newest first, which is what the owner asked for when nothing is typed —
       // and staying on one ordering means the search result and the idle list
       // are the same query with one predicate more.
-      orderBy: { createdAt: 'desc' },
-      take: LandingService.PICKER_LIMIT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: ((args.page ?? 1) - 1) * size,
+      take: size + 1,
       select: {
         id: true,
         slug: true,
@@ -870,6 +890,9 @@ export class LandingService {
         },
       },
     });
+
+    const hasMore = rows.length > size;
+    const products = rows.slice(0, size);
 
     const [fees, rules, countries] = await Promise.all([
       this.countryFees(),
@@ -971,11 +994,12 @@ export class LandingService {
           suggestedPrice: suggested,
           commission,
           priceOnRequest: hidden,
+          hasMore,
         });
       }
     }
 
-    return cards.slice(0, LandingService.PICKER_LIMIT);
+    return args.page ? cards : cards.slice(0, LandingService.PICKER_LIMIT);
   }
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -997,7 +1021,12 @@ export class LandingService {
     const locale = args.locale as LandingLocaleValue;
 
     const product = await this.db.product.findFirst({
-      where: { id: args.productId, deletedAt: null, status: 'accepted_admin' },
+      where: {
+        id: args.productId,
+        deletedAt: null,
+        status: 'accepted_admin',
+        ...LandingService.visibleTo(owner, args.market),
+      },
       select: {
         id: true,
         slug: true,
@@ -1441,7 +1470,12 @@ export class LandingService {
 
     // ── The product, the country, the pool ───────────────────────────────
     const product = await this.db.product.findFirst({
-      where: { id: input.productId, deletedAt: null, status: 'accepted_admin' },
+      where: {
+        id: input.productId,
+        deletedAt: null,
+        status: 'accepted_admin',
+        ...LandingService.visibleTo(owner, input.market),
+      },
       select: { id: true, titleEn: true, titleAr: true },
     });
     if (!product) {
@@ -1530,8 +1564,8 @@ export class LandingService {
     // 114 — a store marked "full access" publishes its own merchant's saves
     // without review. Read fresh on every save (one PK-unique lookup), so a
     // revoke applies to the very next save.
-    const store = await this.db.merchantStore.findUnique({
-      where: { merchantId: owner },
+    const store = await this.db.merchantStore.findFirst({
+      where: { merchantId: owner, OR: [{ countryId: input.countryId }, { countryId: null }] },
       select: { trusted: true, active: true },
     });
     const mayPublish =

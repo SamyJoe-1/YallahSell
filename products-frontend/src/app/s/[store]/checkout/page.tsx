@@ -30,8 +30,6 @@ export default async function StoreCheckout({ params }: { params: Promise<{ stor
   const { store: slug } = await params;
   const store = await fetchStore(slug);
   if (!store) notFound();
-  // 104 — landing-page mode has no cart: each product is ordered on its own page.
-  if (store.landingMode) notFound();
   const copy = storeCopy(store.locale);
   return (
     <>

@@ -1921,6 +1921,7 @@ input CompleteProfileInput {
 input ConnectStoreDomainInput {
   hostname: String!
   merchantId: String
+  storeId: String
 }
 
 type Country {
@@ -3198,6 +3199,7 @@ type LandingProductCardModel {
   countryId: Int!
   countryName: String!
   flagSvg: String
+  hasMore: Boolean!
   id: Int!
   inStock: Boolean!
   priceOnRequest: Boolean!
@@ -3665,7 +3667,7 @@ type Mutation {
   bulkTransitionOrders(input: BulkTransitionOrdersInput!): BulkTransitionResult!
   captureLandingLead(input: LandingLeadInput!): Boolean!
   changeMyPassword(input: ChangeMyPasswordInput!): OkResult!
-  checkStoreDomain(merchantId: String): StoreDomainInfo!
+  checkStoreDomain(merchantId: String, storeId: String): StoreDomainInfo!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
 
@@ -3727,7 +3729,7 @@ type Mutation {
   deleteMarginProfile(id: ID!): Boolean!
   deleteMerchantBankAccount(id: ID!): Boolean!
   deleteProfileFee(id: ID!): Boolean!
-  deleteStore(merchantId: String): Boolean!
+  deleteStore(merchantId: String, storeId: String): Boolean!
 
   """
   Hard-delete one transaction off the admin Transactions feed. Prunes the row; does NOT move any balance (wallet_rollup is the durable ledger). Same semantics as the 30-day sweep. Gated by `wallet.viewAll` — it moves no money, so seeing every wallet is enough.
@@ -3909,7 +3911,7 @@ type Mutation {
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
   registerIdentity(input: IdentityInput!): OkResult!
   removeOrderItem(itemId: ID!): Boolean!
-  removeStoreDomain(merchantId: String): StoreDomainInfo!
+  removeStoreDomain(merchantId: String, storeId: String): StoreDomainInfo!
   renameClientGroup(id: Int!, input: SaveClientGroupInput!): ClientGroupRef!
   reopenLandingPage(id: ID!): LandingRow!
 
@@ -4007,12 +4009,12 @@ type Mutation {
   """
   setOrderPrimaryTotal(input: SetPrimaryTotalInput!): Boolean!
   setPrimaryBankAccount(id: ID!): Boolean!
-  setStoreActive(active: Boolean!, merchantId: String!): Boolean!
+  setStoreActive(active: Boolean!, merchantId: String!, storeId: String): Boolean!
   setStoreCategories(input: StoreCategoriesInput!): Boolean!
   setStorePages(input: StorePagesInput!): Boolean!
   setStorePlan(input: SetStorePlanInput!): Boolean!
   setStoreProtection(input: StoreProtectionInput!): StoreSettings!
-  setStoreTrusted(merchantId: String!, trusted: Boolean!): Boolean!
+  setStoreTrusted(merchantId: String!, storeId: String, trusted: Boolean!): Boolean!
 
   """
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
@@ -5957,7 +5959,7 @@ type Query {
   landingPageSeed(countryId: Int!, locale: LandingLocale!, market: LandingMarket!, merchantId: String, productId: Int!, template: LandingTemplate!): LandingSeed!
   landingPages(countryId: Int, market: LandingMarket, page: Int! = 1, perPage: Int! = 25, search: String, status: LandingStatus, template: LandingTemplate, userId: String): LandingPageList!
   landingPickerFilters: LandingPickerFiltersModel!
-  landingProductPicker(categoryId: Int, countryId: Int, market: LandingMarket!, merchantId: String, search: String): [LandingProductCardModel!]!
+  landingProductPicker(categoryId: Int, countryId: Int, market: LandingMarket!, merchantId: String, page: Int, search: String): [LandingProductCardModel!]!
   marginProfile(id: ID!): MarginProfile!
   marginProfiles(countryId: Int, search: String): [MarginProfile!]!
   me: AuthUser!
@@ -6349,10 +6351,10 @@ type Query {
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   store(slug: String!): Store
   storeBilling(merchantId: String): StoreBilling!
-  storeDomain(merchantId: String): StoreDomainInfo!
+  storeDomain(merchantId: String, storeId: String): StoreDomainInfo!
   storeHost(host: String!): StoreHost
-  storePreview(merchantId: String): Store!
-  storeSettings(merchantId: String): StoreSettings!
+  storePreview(merchantId: String, storeId: String): Store!
+  storeSettings(merchantId: String, storeId: String): StoreSettings!
   storeSitemap: [StoreSitemapEntry!]!
   storefrontAccess(landing: String, store: String): StorefrontAccess!
   stores(active: Boolean, page: Int! = 1, perPage: Int! = 25, search: String): StoreList!
@@ -6778,6 +6780,7 @@ input SaveStoreInput {
   about: String
   bannerUrl: String
   brandColor: String!
+  countryId: Int
   landingMode: Boolean
   layout: StoreLayoutInput
   locale: LandingLocale!
@@ -6789,6 +6792,7 @@ input SaveStoreInput {
   pixels: [LandingPixelInput!]
   resetLayout: Boolean! = false
   slug: String!
+  storeId: String
   tagline: String
   theme: String
   whatsapp: String
@@ -7287,6 +7291,7 @@ type StoreBillingCharge {
 input StoreCategoriesInput {
   categories: [StoreCategoryPrefInput!]!
   merchantId: String
+  storeId: String
 }
 
 type StoreCategory {
@@ -7304,6 +7309,12 @@ input StoreCategoryPrefInput {
   id: Int!
   name: String
   visible: Boolean!
+}
+
+type StoreCountry {
+  code: String!
+  id: Int!
+  name: String!
 }
 
 type StoreDomain {
@@ -7436,6 +7447,7 @@ type StorePageRow {
 input StorePagesInput {
   merchantId: String
   pages: [StorePageOrderInput!]!
+  storeId: String
 }
 
 type StoreProduct {
@@ -7464,12 +7476,22 @@ input StoreProtectionInput {
   allowedCountries: [String!]!
   landingMode: Boolean!
   merchantId: String
+  storeId: String
+}
+
+type StoreRef {
+  countryName: String
+  id: String!
+  name: String!
+  slug: String!
 }
 
 type StoreRow {
   active: Boolean!
   brandColor: String!
+  countryName: String
   createdAt: String!
+  id: String!
   livePages: Int!
   logoUrl: String
   merchantId: String!
@@ -7536,7 +7558,10 @@ type StoreSettings {
   bannerUrl: String
   brandColor: String!
   categories: [StoreCategory!]!
+  countryId: Int
   exists: Boolean!
+  freeCountries: [StoreCountry!]!
+  id: String
   landingMode: Boolean!
   layout: StoreLayout!
   locale: LandingLocale!
@@ -7548,6 +7573,7 @@ type StoreSettings {
   publicUrl: String
   slug: String
   stats: StoreStats!
+  stores: [StoreRef!]!
   tagline: String
   theme: String!
   trusted: Boolean!

@@ -262,6 +262,7 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
           suggestedPrice: null,
           commission: null,
           priceOnRequest: false,
+          hasMore: false,
         });
         // Straight to the content step — an edit is not a re-run of the
         // wizard. The market, product and template ARE the page; changing
@@ -797,9 +798,9 @@ export function Step2Product({
   t: (k: MessageKey) => string;
   search: string;
   onSearch: (v: string) => void;
-  countryFilter: string;
-  onCountryFilter: (v: string) => void;
-  countries: Array<{ id: number; name: string }>;
+  countryFilter?: string;
+  onCountryFilter?: (v: string) => void;
+  countries?: Array<{ id: number; name: string }>;
   /** Optional category filter (store product form). */
   categories?: Array<{ id: string; name: string }>;
   categoryFilter?: string;
@@ -818,10 +819,11 @@ export function Step2Product({
           placeholder={t("lp.search.placeholder")}
           className={controlClass(false, "flex-1")}
         />
+        {onCountryFilter && countries ? (
         <div className="sm:w-56">
           <SearchSelectField
             label=""
-            value={countryFilter}
+            value={countryFilter ?? ""}
             onChange={onCountryFilter}
             options={[
               { value: "", label: t("lp.allCountries") },
@@ -830,6 +832,7 @@ export function Step2Product({
             placeholder={t("lp.allCountries")}
           />
         </div>
+        ) : null}
         {categories && onCategoryFilter ? (
           <div className="sm:w-56">
             <SearchSelectField

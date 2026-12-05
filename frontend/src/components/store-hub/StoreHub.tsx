@@ -139,7 +139,21 @@ export function StoreHub({
         </div>
       ) : null}
 
-      {s && !s.exists ? <StoreOnboarding settings={s} merchantId={mid} onDone={saved} /> : null}
+      {s && s.stores.length ? <StoreSwitcher s={s} /> : null}
+
+      {s && !s.exists ? (
+        <StoreOnboarding
+          settings={s}
+          merchantId={mid}
+          onDone={(next, nextTab) => {
+            // Stay on the store just created, not the merchant's first one.
+            const q = new URLSearchParams(window.location.search);
+            if (next.id) q.set("store", next.id);
+            window.history.replaceState(null, "", `?${q.toString()}`);
+            saved(next, nextTab);
+          }}
+        />
+      ) : null}
 
       {s && s.exists ? (
         <>
@@ -179,13 +193,43 @@ export function StoreHub({
               isStaff={isStaff}
               mayReview={mayReview}
               onSaved={saved}
-              onDeleted={() => {
-                go("overview");
-                load();
-              }}
+              onDeleted={() => window.location.assign(window.location.pathname)}
             />
           ) : null}
         </>
+      ) : null}
+    </div>
+  );
+}
+
+/** 135 — one store per country: pick which one, or open another. */
+function StoreSwitcher({ s }: { s: StoreSettings }) {
+  const { t } = useI18n();
+  const open = (id: string) => window.location.assign(`${window.location.pathname}?store=${id}`);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select
+        aria-label={t("hub.stores.switch")}
+        value={s.id ?? "new"}
+        onChange={(e) => open(e.target.value)}
+        className="h-9 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+      >
+        {s.stores.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+            {x.countryName ? ` — ${x.countryName}` : ""}
+          </option>
+        ))}
+        {s.id ? null : <option value="new">{t("hub.stores.add")}</option>}
+      </select>
+      {s.id && s.freeCountries.length ? (
+        <button
+          type="button"
+          onClick={() => open("new")}
+          className="inline-flex h-9 items-center rounded-[var(--radius-md)] border border-[var(--border)] px-3 text-sm hover:bg-[var(--surface-muted)]"
+        >
+          + {t("hub.stores.add")}
+        </button>
       ) : null}
     </div>
   );

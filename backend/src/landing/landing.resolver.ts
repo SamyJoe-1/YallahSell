@@ -131,7 +131,7 @@ export class LandingResolver {
     @Args() args: StoreSettingsArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<StoreSettingsModel> {
-    return this.stores.settings(me.id, args.merchantId);
+    return this.stores.settings(me.id, args.merchantId, args.storeId);
   }
 
   /**
@@ -144,7 +144,7 @@ export class LandingResolver {
     @Args() args: StoreSettingsArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<StorePublicModel> {
-    return this.stores.preview(me.id, args.merchantId);
+    return this.stores.preview(me.id, args.merchantId, args.storeId);
   }
 
   @Mutation(() => StoreSettingsModel)
@@ -163,8 +163,8 @@ export class LandingResolver {
     @Args() args: StoreSettingsArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
-    await this.domains.remove(me.id, args.merchantId);
-    return this.stores.deleteStore(me.id, args.merchantId);
+    await this.domains.remove(me.id, args.merchantId, args.storeId);
+    return this.stores.deleteStore(me.id, args.merchantId, args.storeId);
   }
 
   /* ── 090 — My Store → Domain ──────────────────────────────────────────── */
@@ -175,7 +175,7 @@ export class LandingResolver {
     @Args() args: StoreSettingsArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<StoreDomainInfoModel> {
-    return this.domains.info(me.id, args.merchantId);
+    return this.domains.info(me.id, args.merchantId, args.storeId);
   }
 
   @Mutation(() => StoreDomainInfoModel)
@@ -184,7 +184,7 @@ export class LandingResolver {
     @Args('input') input: ConnectStoreDomainInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<StoreDomainInfoModel> {
-    return this.domains.connect(input.hostname, me.id, input.merchantId);
+    return this.domains.connect(input.hostname, me.id, input.merchantId, input.storeId);
   }
 
   /** The Check button. At most one real DNS/Cloudflare check per 10s per store. */
@@ -194,7 +194,7 @@ export class LandingResolver {
     @Args() args: StoreSettingsArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<StoreDomainInfoModel> {
-    return this.domains.check(me.id, args.merchantId);
+    return this.domains.check(me.id, args.merchantId, false, args.storeId);
   }
 
   @Mutation(() => StoreDomainInfoModel)
@@ -203,7 +203,7 @@ export class LandingResolver {
     @Args() args: StoreSettingsArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<StoreDomainInfoModel> {
-    return this.domains.remove(me.id, args.merchantId);
+    return this.domains.remove(me.id, args.merchantId, args.storeId);
   }
 
   /** 085 — show/hide + order products on the store, one click at a time. */
@@ -283,8 +283,9 @@ export class LandingResolver {
     @Args('merchantId') merchantId: string,
     @Args('active') active: boolean,
     @CurrentUser() me: AuthContextUser,
+    @Args('storeId', { nullable: true }) storeId?: string,
   ): Promise<boolean> {
-    return this.stores.setActive(merchantId, active, me.id);
+    return this.stores.setActive(merchantId, active, me.id, storeId);
   }
 
   /** Staff: full access (no review for this merchant's pages) on/off. */
@@ -294,8 +295,9 @@ export class LandingResolver {
     @Args('merchantId') merchantId: string,
     @Args('trusted') trusted: boolean,
     @CurrentUser() me: AuthContextUser,
+    @Args('storeId', { nullable: true }) storeId?: string,
   ): Promise<boolean> {
-    return this.stores.setTrusted(merchantId, trusted, me.id);
+    return this.stores.setTrusted(merchantId, trusted, me.id, storeId);
   }
 
   @Query(() => LandingPageListModel)

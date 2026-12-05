@@ -68,6 +68,17 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,58})[a-z0-9]$/;
  *         rows, so it rides the same invalidation instead of growing a second
  *         one that someone forgets. Store writes bump the same namespace.
  */
+/** 135 — a Hidden drop-shipping product is on its owner's storefront only. */
+export function visibleInStore(merchantId: bigint): Prisma.LandingPageWhereInput {
+  return {
+    OR: [
+      { market: 'wholesale' },
+      { product: { availability: true } },
+      { product: { ownerSellerId: merchantId } },
+    ],
+  };
+}
+
 @Injectable()
 export class LandingStoreService {
   private static readonly logger = new Logger(LandingStoreService.name);
@@ -125,12 +136,13 @@ export class LandingStoreService {
    * back here), and it must reflect the newest saved layout immediately — a
    * cache keyed per owner would buy nothing but a staleness bug.
    */
-  async preview(actorId: bigint, merchantId?: string): Promise<StorePublicModel> {
+  async preview(actorId: bigint, merchantId?: string, storeId?: string): Promise<StorePublicModel> {
     const owner = await this.scopeFor(actorId, merchantId);
-    const row = await this.db.merchantStore.findUnique({ where: { merchantId: owner } });
+    const row = await this.storeOf(owner, storeId);
     return this.composeFrom(
       row ?? {
         merchantId: owner,
+        countryId: null,
         slug: 'store',
         name: '',
         mark: '',
@@ -151,6 +163,7 @@ export class LandingStoreService {
 
   private async composeFrom(store: {
     merchantId: bigint;
+    countryId: number | null;
     slug: string;
     name: string;
     mark: string;
@@ -168,7 +181,7 @@ export class LandingStoreService {
     landingMode?: boolean;
   }): Promise<StorePublicModel> {
     const locale = (store.locale === 'en' ? 'en' : 'ar') as 'ar' | 'en';
-    const catalog = await this.catalogFor(store.merchantId, locale, store.categoryPrefs);
+    const catalog = await this.catalogFor(store.merchantId, store.countryId, locale, store.categoryPrefs);
     const products = catalog.products;
     // 085 — a hidden category leaves the nav, the circles and the home rows;
     // its products stay buyable (under "all products" and by link).
@@ -213,6 +226,7 @@ export class LandingStoreService {
    */
   private async catalogFor(
     merchantId: bigint,
+    countryId: number | null,
     locale: 'ar' | 'en',
     prefsRaw: unknown = null,
   ): Promise<{ products: StoreProductModel[]; categories: StoreCategoryModel[] }> {
@@ -220,6 +234,8 @@ export class LandingStoreService {
     const pages = await this.db.landingPage.findMany({
       where: {
         merchantId,
+        ...(countryId ? { countryId } : {}),
+        ...visibleInStore(merchantId),
         status: 'approved',
         deletedAt: null,
         storeVisible: true,
@@ -383,7 +399,7 @@ export class LandingStoreService {
     return this.cache.getOrLoad(`cat:lp:v${v}:sitemap`, LandingStoreService.TTL, async () => {
       const stores = await this.db.merchantStore.findMany({
         where: { active: true },
-        select: { slug: true, merchantId: true, updatedAt: true },
+        select: { slug: true, merchantId: true, countryId: true, updatedAt: true },
         take: 5_000,
       });
       if (!stores.length) return [];
@@ -397,18 +413,27 @@ export class LandingStoreService {
         select: {
           slug: true,
           merchantId: true,
+          countryId: true,
+          market: true,
           updatedAt: true,
-          product: { select: { category: { select: { slug: true, active: true, deletedAt: true } } } },
+          product: { select: { availability: true, ownerSellerId: true, category: { select: { slug: true, active: true, deletedAt: true } } } },
         },
         take: 20_000,
       });
       // 084 — the store's OWN product and category pages (the URLs a shopper
       // browses and the ones that should rank), not the `/lp/` ad funnels.
-      const storeOf = new Map(stores.map((s) => [s.merchantId.toString(), s.slug]));
+      const slugs = new Map(stores.map((s) => [`${s.merchantId}:${s.countryId ?? ''}`, s.slug]));
+      const slugFor = (p: { merchantId: bigint; countryId: number }) =>
+        slugs.get(`${p.merchantId}:${p.countryId}`) ?? slugs.get(`${p.merchantId}:`);
+      const listed = pages.filter(
+        (p) =>
+          slugFor(p) &&
+          (p.market === 'wholesale' || p.product.availability || p.product.ownerSellerId === p.merchantId),
+      );
       const catPaths = new Map<string, string>();
-      for (const p of pages) {
+      for (const p of listed) {
         const cat = p.product.category;
-        const store = storeOf.get(p.merchantId.toString());
+        const store = slugFor(p);
         if (store && cat && cat.active && !cat.deletedAt) {
           catPaths.set(`/s/${store}/c/${cat.slug}`, p.updatedAt.toISOString());
         }
@@ -419,8 +444,8 @@ export class LandingStoreService {
           { path: `/s/${s.slug}/c/all`, updatedAt: s.updatedAt.toISOString() },
         ]),
         ...[...catPaths].map(([path, updatedAt]) => ({ path, updatedAt })),
-        ...pages.map((p) => ({
-          path: `/s/${storeOf.get(p.merchantId.toString())}/p/${p.slug}`,
+        ...listed.map((p) => ({
+          path: `/s/${slugFor(p)}/p/${p.slug}`,
           updatedAt: p.updatedAt.toISOString(),
         })),
       ];
@@ -436,15 +461,27 @@ export class LandingStoreService {
    * it must show his last save exactly — a stale "visible" toggle here is a
    * product he thinks he hid.
    */
-  async settings(actorId: bigint, merchantId?: string): Promise<StoreSettingsModel> {
+  async settings(actorId: bigint, merchantId?: string, storeId?: string): Promise<StoreSettingsModel> {
     const owner = await this.scopeFor(actorId, merchantId);
-    const [store, pages, catalog] = await Promise.all([
-      this.db.merchantStore.findUnique({
+    const [store, all, countries] = await Promise.all([
+      this.storeOf(owner, storeId),
+      this.db.merchantStore.findMany({
         where: { merchantId: owner },
-        include: { domain: { select: { hostname: true, status: true } } },
+        orderBy: { id: 'asc' },
+        select: { id: true, name: true, slug: true, countryId: true },
       }),
+      this.db.country.findMany({
+        where: { active: true, deletedAt: null },
+        orderBy: { sortOrder: 'asc' },
+        select: { id: true, nameEn: true, code: true },
+      }),
+    ]);
+    const countryId = store?.countryId ?? null;
+    const countryName = new Map(countries.map((c) => [c.id, c.nameEn]));
+    const taken = new Set(all.map((x) => x.countryId));
+    const [pages, catalog] = await Promise.all([
       this.db.landingPage.findMany({
-        where: { merchantId: owner, deletedAt: null },
+        where: { merchantId: owner, deletedAt: null, ...(countryId ? { countryId } : {}) },
         orderBy: [{ storeSort: 'asc' }, { createdAt: 'desc' }],
         take: 500,
         select: {
@@ -459,12 +496,21 @@ export class LandingStoreService {
           country: { select: { code: true, currencyCode: true, currencySymbol: true } },
         },
       }),
-      this.storeCatalog(owner),
+      this.catalogFor(owner, countryId, store?.locale === 'en' ? 'en' : 'ar', store?.categoryPrefs ?? null),
     ]);
     const stats = await this.stats(owner, pages.map((p) => p.id));
     const locale = (store?.locale === 'en' ? 'en' : 'ar') as 'ar' | 'en';
 
     return {
+      id: store ? String(store.id) : null,
+      countryId,
+      stores: all.map((x) => ({
+        id: String(x.id),
+        name: x.name,
+        slug: x.slug,
+        countryName: x.countryId ? (countryName.get(x.countryId) ?? null) : null,
+      })),
+      freeCountries: countries.filter((c) => !taken.has(c.id)).map((c) => ({ id: c.id, name: c.nameEn, code: c.code.toUpperCase() })),
       slug: store?.slug ?? null,
       name: store?.name ?? null,
       mark: store?.mark ?? null,
@@ -540,8 +586,20 @@ export class LandingStoreService {
     if (RESERVED.has(slug)) {
       throw AppException.validation('That store address is reserved. Pick another.');
     }
+    const current = await this.storeOf(owner, input.storeId);
+    // The country is chosen once: at creation, or on a legacy store without one.
+    const countryId = current?.countryId ?? input.countryId;
+    if (!countryId && !current) throw AppException.validation('Choose the country this store sells in.');
+    if (countryId && !current?.countryId) {
+      const [country, other] = await Promise.all([
+        this.db.country.findFirst({ where: { id: countryId, active: true, deletedAt: null }, select: { id: true } }),
+        this.db.merchantStore.findFirst({ where: { merchantId: owner, countryId }, select: { id: true } }),
+      ]);
+      if (!country) throw AppException.validation('That country is not available.');
+      if (other) throw AppException.conflict('You already have a store for that country.');
+    }
     const clash = await this.db.merchantStore.findFirst({
-      where: { slug, NOT: { merchantId: owner } },
+      where: { slug, ...(current ? { NOT: { id: current.id } } : {}) },
       select: { id: true },
     });
     if (clash) throw AppException.conflict('That store address is already taken.');
@@ -570,7 +628,7 @@ export class LandingStoreService {
     if (input.resetLayout) {
       layout = null;
     } else if (input.layout) {
-      const { categories } = await this.catalogFor(owner, input.locale === 'en' ? 'en' : 'ar');
+      const { categories } = await this.catalogFor(owner, countryId ?? null, input.locale === 'en' ? 'en' : 'ar');
       try {
         layout = assertLayout(input.layout, slug, new Set(categories.map((c) => c.id)));
       } catch (e) {
@@ -614,19 +672,22 @@ export class LandingStoreService {
     const order = input.pages.filter((p) => !seen.has(p.id) && seen.add(p.id));
 
     const mayPublish = await this.authz.hasAny(actorId, ['landing-pages.publish']);
+    let savedId = current?.id;
     try {
       await this.db.$transaction(async (tx) => {
-        await tx.merchantStore.upsert({
-          where: { merchantId: owner },
-          // 086 — REVIEW GATE, same as a landing page: a new store starts
-          // "in review" (active = 0, not public) unless whoever creates it may
-          // publish. Approving = switching it on (`setActive`).
-          create: { merchantId: owner, ...data, active: mayPublish },
-          update: data,
-        });
+        // 086 — REVIEW GATE, same as a landing page: a new store starts
+        // "in review" (active = 0, not public) unless whoever creates it may
+        // publish. Approving = switching it on (`setActive`).
+        // `uq_store_merchant_country` is the authority on one per country.
+        const row = current
+          ? await tx.merchantStore.update({ where: { id: current.id }, data: { ...data, countryId } })
+          : await tx.merchantStore.create({
+              data: { merchantId: owner, countryId, ...data, active: mayPublish },
+            });
+        savedId = row.id;
         for (let i = 0; i < order.length; i++) {
           await tx.landingPage.updateMany({
-            where: { id: order[i].id, merchantId: owner, deletedAt: null },
+            where: { id: order[i].id, merchantId: owner, ...(countryId ? { countryId } : {}), deletedAt: null },
             data: { storeVisible: order[i].visible, storeSort: i },
           });
         }
@@ -635,7 +696,11 @@ export class LandingStoreService {
       // `uq_store_slug` is the authority: two sellers claiming one address in
       // the same instant both pass the check above, and one loses here.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw AppException.conflict('That store address is already taken.');
+        throw AppException.conflict(
+          String(JSON.stringify(e.meta)).includes('country')
+            ? 'You already have a store for that country.'
+            : 'That store address is already taken.',
+        );
       }
       throw e;
     }
@@ -649,7 +714,7 @@ export class LandingStoreService {
       summary: `Saved store /s/${slug}`,
       actorId,
     });
-    return this.settings(actorId, owner.toString());
+    return this.settings(actorId, owner.toString(), String(savedId));
   }
 
   /**
@@ -675,12 +740,12 @@ export class LandingStoreService {
       }
       const page = await this.db.landingPage.findFirst({
         where: { slug: l, deletedAt: null },
-        select: { merchantId: true },
+        select: { merchantId: true, countryId: true },
       });
       merchantId = page?.merchantId ?? null;
-      if (!merchantId) return { countries: [] };
-      const row = await this.db.merchantStore.findUnique({
-        where: { merchantId },
+      if (!page || !merchantId) return { countries: [] };
+      const row = await this.db.merchantStore.findFirst({
+        where: { merchantId, OR: [{ countryId: page.countryId }, { countryId: null }] },
         select: { allowedCountries: true },
       });
       return { countries: readCountries(row?.allowedCountries) };
@@ -695,8 +760,9 @@ export class LandingStoreService {
   async setProtection(input: StoreProtectionInput, actorId: bigint): Promise<StoreSettingsModel> {
     const owner = await this.landing.ownerFor(actorId, input.merchantId);
     const countries = [...new Set(input.allowedCountries.map((c) => c.toUpperCase()))].sort();
+    const store = await this.storeOf(owner, input.storeId);
     const res = await this.db.merchantStore.updateMany({
-      where: { merchantId: owner },
+      where: { id: store?.id ?? 0n, merchantId: owner },
       data: {
         landingMode: input.landingMode,
         allowedCountries: countries.length ? countries : Prisma.DbNull,
@@ -712,7 +778,7 @@ export class LandingStoreService {
       summary: `Store protection: landing mode ${input.landingMode ? 'on' : 'off'}, countries ${countries.join(',') || 'all'}`,
       actorId,
     });
-    return this.settings(actorId, owner.toString());
+    return this.settings(actorId, owner.toString(), String(store!.id));
   }
 
   /**
@@ -738,9 +804,12 @@ export class LandingStoreService {
       take: args.perPage,
     });
     const ids = stores.map((s) => s.merchantId);
+    const countries = new Map(
+      (await this.db.country.findMany({ select: { id: true, nameEn: true } })).map((c) => [c.id, c.nameEn]),
+    );
     const [counts, users, canViewPii] = await Promise.all([
       this.db.landingPage.groupBy({
-        by: ['merchantId', 'status'],
+        by: ['merchantId', 'countryId', 'status'],
         where: { merchantId: { in: ids }, deletedAt: null },
         _count: { _all: true },
       }),
@@ -750,11 +819,15 @@ export class LandingStoreService {
       this.authz.hasAll(actorId, ['users.viewPii']),
     ]);
     const name = new Map(users.map((u) => [u.id.toString(), u.username]));
-    const n = (m: bigint, st: string) =>
-      counts.find((c) => c.merchantId === m && c.status === st)?._count._all ?? 0;
+    const n = (m: bigint, country: number | null, st: string) =>
+      counts
+        .filter((c) => c.merchantId === m && c.status === st && (!country || c.countryId === country))
+        .reduce((sum, c) => sum + c._count._all, 0);
     const from = total === 0 ? 0 : (page - 1) * args.perPage + 1;
     return {
       rows: stores.map((s) => ({
+        id: String(s.id),
+        countryName: s.countryId ? (countries.get(s.countryId) ?? null) : null,
         merchantId: s.merchantId.toString(),
         merchantName: merchantRef(s.merchantId, name.get(s.merchantId.toString()), canViewPii),
         slug: s.slug,
@@ -764,8 +837,8 @@ export class LandingStoreService {
         active: s.active,
         trusted: s.trusted,
         publicUrl: s.active ? subdomainUrl(s.slug) ?? (PUBLIC_CATALOG_URL ? `${PUBLIC_CATALOG_URL}/s/${s.slug}` : null) : null,
-        livePages: n(s.merchantId, 'approved'),
-        pendingPages: n(s.merchantId, 'pending'),
+        livePages: n(s.merchantId, s.countryId, 'approved'),
+        pendingPages: n(s.merchantId, s.countryId, 'pending'),
         createdAt: s.createdAt.toISOString(),
       })),
       pageInfo: {
@@ -781,7 +854,7 @@ export class LandingStoreService {
   }
 
   /** Staff kill switch. A switched-off store 404s; its slug stays reserved. */
-  async setActive(merchantId: string, active: boolean, actorId: bigint): Promise<boolean> {
+  async setActive(merchantId: string, active: boolean, actorId: bigint, storeId?: string): Promise<boolean> {
     let id: bigint;
     try {
       id = BigInt(merchantId);
@@ -789,7 +862,7 @@ export class LandingStoreService {
       throw AppException.validation('That merchant id is not valid.');
     }
     const res = await this.db.merchantStore.updateMany({
-      where: { merchantId: id },
+      where: { id: (await this.storeOf(id, storeId))?.id ?? 0n },
       data: { active },
     });
     if (!res.count) throw AppException.notFound('That merchant has no store.');
@@ -814,12 +887,9 @@ export class LandingStoreService {
    * hostname FIRST (LandingStoreDomainService.remove) so none is orphaned.
    * Cache: `afterWrite` bumps the store namespace + republishes the storefront.
    */
-  async deleteStore(actorId: bigint, merchantId?: string): Promise<boolean> {
+  async deleteStore(actorId: bigint, merchantId?: string, storeId?: string): Promise<boolean> {
     const owner = await this.landing.ownerFor(actorId, merchantId);
-    const store = await this.db.merchantStore.findUnique({
-      where: { merchantId: owner },
-      select: { id: true, slug: true },
-    });
+    const store = await this.storeOf(owner, storeId);
     if (!store) throw AppException.notFound('That merchant has no store.');
     await this.db.merchantStore.deleteMany({ where: { id: store.id } });
     await this.afterWrite();
@@ -839,15 +909,16 @@ export class LandingStoreService {
    * without review) or take it back. Permission-gated at the resolver; the
    * landing service re-reads the flag on every save, so a revoke bites at once.
    */
-  async setTrusted(merchantId: string, trusted: boolean, actorId: bigint): Promise<boolean> {
+  async setTrusted(merchantId: string, trusted: boolean, actorId: bigint, storeId?: string): Promise<boolean> {
     let id: bigint;
     try {
       id = BigInt(merchantId);
     } catch {
       throw AppException.validation('That merchant id is not valid.');
     }
+    const target = await this.storeOf(id, storeId);
     const res = await this.db.merchantStore.updateMany({
-      where: { merchantId: id },
+      where: { id: target?.id ?? 0n },
       data: { trusted },
     });
     if (!res.count) throw AppException.notFound('That merchant has no store.');
@@ -858,6 +929,7 @@ export class LandingStoreService {
       const waiting = await this.db.landingPage.findMany({
         where: {
           merchantId: id,
+          ...(target?.countryId ? { countryId: target.countryId } : {}),
           deletedAt: null,
           OR: [{ status: 'pending' }, { status: 'approved', draftJson: { not: Prisma.DbNull } }],
         },
@@ -885,12 +957,19 @@ export class LandingStoreService {
     return true;
   }
 
-  private async storeCatalog(merchantId: bigint) {
-    const s = await this.db.merchantStore.findUnique({
-      where: { merchantId },
-      select: { locale: true, categoryPrefs: true },
+  /**
+   * One of THIS merchant's stores: the asked one, else the oldest. `new` = none.
+   * `merchantId` is always in the filter, so a foreign id finds nothing.
+   */
+  private async storeOf(merchantId: bigint, storeId?: string) {
+    if (storeId === 'new') return null;
+    const store = await this.db.merchantStore.findFirst({
+      where: { merchantId, ...(storeId ? { id: BigInt(storeId) } : {}) },
+      orderBy: { id: 'asc' },
+      include: { domain: { select: { hostname: true, status: true } } },
     });
-    return this.catalogFor(merchantId, s?.locale === 'en' ? 'en' : 'ar', s?.categoryPrefs ?? null);
+    if (!store && storeId) throw AppException.notFound('That store does not exist.');
+    return store;
   }
 
   /**
@@ -966,10 +1045,11 @@ export class LandingStoreService {
     const owner = await this.landing.ownerFor(actorId, input.merchantId);
     const seen = new Set<string>();
     const order = input.pages.filter((p) => !seen.has(p.id) && seen.add(p.id));
+    const countryId = (await this.storeOf(owner, input.storeId))?.countryId;
     await this.db.$transaction(
       order.map((p, i) =>
         this.db.landingPage.updateMany({
-          where: { id: p.id, merchantId: owner, deletedAt: null },
+          where: { id: p.id, merchantId: owner, deletedAt: null, ...(countryId ? { countryId } : {}) },
           data: { storeVisible: p.visible, storeSort: i },
         }),
       ),
@@ -982,7 +1062,7 @@ export class LandingStoreService {
   async setCategories(input: StoreCategoriesInput, actorId: bigint): Promise<boolean> {
     const owner = await this.landing.ownerFor(actorId, input.merchantId);
     const res = await this.db.merchantStore.updateMany({
-      where: { merchantId: owner },
+      where: { id: (await this.storeOf(owner, input.storeId))?.id ?? 0n, merchantId: owner },
       data: {
         categoryPrefs: input.categories.map((c) => {
           const name = c.name?.replace(/\s+/g, ' ').trim();

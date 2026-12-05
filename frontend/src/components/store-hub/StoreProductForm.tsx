@@ -53,8 +53,6 @@ import {
   type LandingContentState,
 } from "@/components/landing/ContentEditor";
 
-const PICKER_SHOWN = 18;
-
 /**
  * Add / edit ONE product of the store, inside the store hub.
  *
@@ -108,12 +106,13 @@ export function StoreProductForm({
 
   const [market, setMarket] = React.useState<LandingMarket>("dropshipping");
   const [search, setSearch] = React.useState("");
-  const [countryFilter, setCountryFilter] = React.useState("");
-  const [countries, setCountries] = React.useState<Array<{ id: number; name: string }>>([]);
   const [categoryFilter, setCategoryFilter] = React.useState("");
   const [categories, setCategories] = React.useState<Array<{ id: string; name: string }>>([]);
   const [cards, setCards] = React.useState<CardData[]>([]);
   const [searching, setSearching] = React.useState(false);
+  const [page, setPage] = React.useState(1);
+  // A new filter starts from page 1.
+  React.useEffect(() => setPage(1), [search, categoryFilter, market]);
   const [picked, setPicked] = React.useState<CardData | null>(null);
   const [seeding, setSeeding] = React.useState(false);
 
@@ -148,12 +147,10 @@ export function StoreProductForm({
     // categories.view, which sellers do not hold → empty dropdowns).
     fetchLandingPickerFilters()
       .then((f) => {
-        setCountries(f.countries);
         setCategories(f.categories.map((c) => ({ id: String(c.id), name: c.name })));
       })
       .catch((e) => {
         console.error("[store-product] picker filters failed", e);
-        setCountries([]);
         setCategories([]);
       });
   }, []);
@@ -242,6 +239,7 @@ export function StoreProductForm({
           suggestedPrice: null,
           commission: null,
           priceOnRequest: false,
+          hasMore: false,
         });
         setLoading(false);
       })
@@ -259,14 +257,15 @@ export function StoreProductForm({
   /* ── new: the product wall ───────────────────────────────────────────────── */
 
   const runSearch = React.useCallback(
-    (term: string, country: string, category: string) => {
+    (term: string, category: string, pageNo: number) => {
       setSearching(true);
       fetchLandingProducts({
         search: term.trim() || undefined,
-        countryId: country ? Number(country) : undefined,
+        countryId: s.countryId ?? undefined,
         categoryId: category ? Number(category) : undefined,
         market,
         merchantId: isStaff ? merchantId : undefined,
+        page: pageNo,
       })
         .then(setCards)
         .catch((e) => {
@@ -275,14 +274,14 @@ export function StoreProductForm({
         })
         .finally(() => setSearching(false));
     },
-    [market, isStaff, merchantId, showError],
+    [market, isStaff, merchantId, showError, s.countryId],
   );
 
   React.useEffect(() => {
     if (editing || seed) return;
-    const id = setTimeout(() => runSearch(search, countryFilter, categoryFilter), 300);
+    const id = setTimeout(() => runSearch(search, categoryFilter, page), 300);
     return () => clearTimeout(id);
-  }, [editing, seed, search, countryFilter, categoryFilter, runSearch]);
+  }, [editing, seed, search, categoryFilter, page, runSearch]);
 
   /** Picking a product composes the whole draft on the server and fills the form. */
   const pickProduct = async (card: CardData): Promise<void> => {
@@ -517,17 +516,37 @@ export function StoreProductForm({
               t={t}
               search={search}
               onSearch={setSearch}
-              countryFilter={countryFilter}
-              onCountryFilter={setCountryFilter}
-              countries={countries}
               categories={categories}
               categoryFilter={categoryFilter}
               onCategoryFilter={setCategoryFilter}
               searching={searching}
-              cards={cards.slice(0, PICKER_SHOWN)}
+              cards={cards}
               picked={picked}
               onPick={(c) => void pickProduct(c)}
             />
+          )}
+          {!seeding && (page > 1 || cards[0]?.hasMore) && (
+            <div className="flex items-center justify-center gap-3 text-sm">
+              <button
+                type="button"
+                disabled={page === 1 || searching}
+                onClick={() => setPage(page - 1)}
+                aria-label="Previous page"
+                className="rounded border px-3 py-1 disabled:opacity-40"
+              >
+                <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
+              </button>
+              <span>{page}</span>
+              <button
+                type="button"
+                disabled={!cards[0]?.hasMore || searching}
+                onClick={() => setPage(page + 1)}
+                aria-label="Next page"
+                className="rounded border px-3 py-1 disabled:opacity-40"
+              >
+                <ArrowLeft className="h-4 w-4 rotate-180 rtl:rotate-0" />
+              </button>
+            </div>
           )}
         </div>
       ) : (

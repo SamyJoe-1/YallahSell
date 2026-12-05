@@ -21,6 +21,7 @@ import { OfferPicker } from "./OfferPicker";
 import { useOrderGuard } from "@/components/security/Turnstile";
 import { defaultPhoneCode, nationalNumber } from "@/lib/order-guard";
 import { CityPicker } from "./CityPicker";
+import { LandingAddToCart } from "./LandingCart";
 
 /**
  * The flyer template's order form — deliberately smaller than `OrderForm`.
@@ -280,6 +281,8 @@ export function FlyerForm({
           {state === "done" ? <CheckIcon /> : null}
           {state === "idle" ? copy.submit : state === "sending" ? copy.submitting : copy.submitted}
         </button>
+
+        <LandingAddToCart page={page} sku={sku} qty={qty} />
 
         <p className="lp-safe">
           <LockIcon />

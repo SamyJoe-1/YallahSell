@@ -60,7 +60,7 @@ export default function StoresPage() {
         key: "merchant",
         label: t("col.merchant"),
         secondary: true,
-        render: (r) => <span className="text-xs text-[var(--text-body)]">{r.merchantName ?? "—"}</span>,
+        render: (r) => <span className="text-xs text-[var(--text-body)]">{r.merchantName ?? "—"}{r.countryName ? ` · ${r.countryName}` : ""}</span>,
       },
       {
         key: "products",
@@ -120,7 +120,7 @@ export default function StoresPage() {
         title={t("nav.allStores")}
         columns={columns}
         filters={filters}
-        rowKey={(r) => r.merchantId}
+        rowKey={(r) => r.id}
         load={fetchStores}
         showDate={false}
         refreshKey={refreshKey}
@@ -149,7 +149,7 @@ export default function StoresPage() {
             hidden: (r) => r.active,
             onSelect: async (r) => {
               try {
-                await setStoreActive(r.merchantId, true);
+                await setStoreActive(r.merchantId, true, r.id);
                 notify.success(t("store.approved"));
                 setRefreshKey((k) => k + 1);
               } catch (e) {
@@ -164,7 +164,7 @@ export default function StoresPage() {
             icon: <StoreIcon className="h-4 w-4" />,
             tone: "primary",
             hidden: (r) => r.active,
-            onSelect: (r) => router.push(`/stores/${r.merchantId}`),
+            onSelect: (r) => router.push(`/stores/${r.merchantId}?store=${r.id}`),
           },
           {
             key: "subscription",
@@ -190,7 +190,7 @@ export default function StoresPage() {
             tone: "primary",
             menu: true,
             hidden: (r) => !r.active,
-            onSelect: (r) => router.push(`/stores/${r.merchantId}`),
+            onSelect: (r) => router.push(`/stores/${r.merchantId}?store=${r.id}`),
           },
           {
             key: "trust",
@@ -201,7 +201,7 @@ export default function StoresPage() {
             hidden: (r) => !r.active || Boolean(r.trusted),
             onSelect: async (r) => {
               try {
-                await setStoreTrusted(r.merchantId, true);
+                await setStoreTrusted(r.merchantId, true, r.id);
                 notify.success(t("store.trust.granted"));
                 setRefreshKey((k) => k + 1);
               } catch (e) {
@@ -219,7 +219,7 @@ export default function StoresPage() {
             hidden: (r) => !r.active || !r.trusted,
             onSelect: async (r) => {
               try {
-                await setStoreTrusted(r.merchantId, false);
+                await setStoreTrusted(r.merchantId, false, r.id);
                 notify.success(t("store.trust.revoked"));
                 setRefreshKey((k) => k + 1);
               } catch (e) {
@@ -259,7 +259,7 @@ export default function StoresPage() {
         t={t}
         onConfirm={async () => {
           if (!toggle.row) return;
-          await setStoreActive(toggle.row.merchantId, false);
+          await setStoreActive(toggle.row.merchantId, false, toggle.row.id);
           notify.success(t("store.saved"));
           setRefreshKey((k) => k + 1);
         }}

@@ -157,16 +157,17 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
    * DASHBOARD
    * ══════════════════════════════════════════════════════════════════════ */
 
-  async info(actorId: bigint, merchantId?: string): Promise<StoreDomainInfoModel> {
+  async info(actorId: bigint, merchantId?: string, storeId?: string): Promise<StoreDomainInfoModel> {
     const owner = await this.scopeFor(actorId, merchantId);
-    const store = await this.db.merchantStore.findUnique({
-      where: { merchantId: owner },
+    const store = await this.db.merchantStore.findFirst({
+      where: { merchantId: owner, ...(storeId ? { id: BigInt(storeId) } : {}) },
+      orderBy: { id: 'asc' },
       select: { slug: true, domain: true },
     });
     return this.toInfo(store?.slug ?? null, (store?.domain as DomainRow | null) ?? null);
   }
 
-  async connect(rawHost: string, actorId: bigint, merchantId?: string): Promise<StoreDomainInfoModel> {
+  async connect(rawHost: string, actorId: bigint, merchantId?: string, storeId?: string): Promise<StoreDomainInfoModel> {
     this.assertEnabled();
     const owner = await this.landing.ownerFor(actorId, merchantId);
     let host: string;
@@ -176,13 +177,14 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
       if (e instanceof HostError) throw AppException.validation(e.message);
       throw e;
     }
-    const store = await this.db.merchantStore.findUnique({
-      where: { merchantId: owner },
+    const store = await this.db.merchantStore.findFirst({
+      where: { merchantId: owner, ...(storeId ? { id: BigInt(storeId) } : {}) },
+      orderBy: { id: 'asc' },
       select: { id: true, slug: true, domain: true },
     });
     if (!store) throw AppException.validation('Set up your store first.');
     if (store.domain) {
-      if (store.domain.hostname === host) return this.check(actorId, merchantId, true);
+      if (store.domain.hostname === host) return this.check(actorId, merchantId, true, storeId);
       throw AppException.conflict('Remove your current domain before connecting another one.');
     }
 
@@ -215,13 +217,14 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
     });
     // First check right away: a seller who added the CNAME BEFORE typing the
     // domain should see "Connected" without pressing anything.
-    return this.check(actorId, merchantId, true);
+    return this.check(actorId, merchantId, true, storeId);
   }
 
-  async check(actorId: bigint, merchantId?: string, force = false): Promise<StoreDomainInfoModel> {
+  async check(actorId: bigint, merchantId?: string, force = false, storeId?: string): Promise<StoreDomainInfoModel> {
     const owner = await this.landing.ownerFor(actorId, merchantId);
-    const store = await this.db.merchantStore.findUnique({
-      where: { merchantId: owner },
+    const store = await this.db.merchantStore.findFirst({
+      where: { merchantId: owner, ...(storeId ? { id: BigInt(storeId) } : {}) },
+      orderBy: { id: 'asc' },
       select: { slug: true, domain: true },
     });
     if (!store?.domain) throw AppException.validation('Connect a domain first.');
@@ -232,10 +235,11 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
     return this.toInfo(store.slug, row);
   }
 
-  async remove(actorId: bigint, merchantId?: string): Promise<StoreDomainInfoModel> {
+  async remove(actorId: bigint, merchantId?: string, storeId?: string): Promise<StoreDomainInfoModel> {
     const owner = await this.landing.ownerFor(actorId, merchantId);
-    const store = await this.db.merchantStore.findUnique({
-      where: { merchantId: owner },
+    const store = await this.db.merchantStore.findFirst({
+      where: { merchantId: owner, ...(storeId ? { id: BigInt(storeId) } : {}) },
+      orderBy: { id: 'asc' },
       select: { slug: true, domain: true },
     });
     if (!store?.domain) return this.toInfo(store?.slug ?? null, null);

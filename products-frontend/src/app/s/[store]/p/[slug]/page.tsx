@@ -10,6 +10,8 @@ import { sanitizeLandingHtml } from "@/components/landing/StaticBlocks";
 import { StarIcon } from "@/components/store/icons";
 import { localeDigits } from "@/lib/text";
 import { LandingView } from "@/components/landing/LandingView";
+import { LandingCartProvider } from "@/components/landing/LandingCart";
+import { CartButton, CartDrawer } from "@/components/store/StoreClient";
 
 /**
  * `/s/[store]/p/[slug]` — the STORE product page for one landing page.
@@ -63,9 +65,19 @@ export default async function StoreProductPage({
   if (!listed) notFound();
 
   // 104 — LANDING-PAGE MODE: the product IS its standalone one-page landing
-  // page (order form on the page, no cart). The store chrome hides itself on
-  // this route (StoreChrome); the only way back is a quiet store link.
-  if (store.landingMode) return <LandingView page={page} storeHref={store.base || "/"} />;
+  // page. The store chrome hides itself on this route (StoreChrome), so the
+  // cart pill and drawer are mounted here.
+  if (store.landingMode) {
+    return (
+      <LandingCartProvider countryCode={listed.countryCode}>
+        <LandingView page={page} storeHref={store.base || "/"} />
+        <div className="st-cartfloat">
+          <CartButton />
+        </div>
+        <CartDrawer />
+      </LandingCartProvider>
+    );
+  }
 
   const copy = storeCopy(store.locale);
   const base = store.base;

@@ -1567,7 +1567,9 @@ model LandingPageStat {
 /// pages as products. See the migration.
 model MerchantStore {
   id          BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
-  merchantId  BigInt        @unique(map: "uq_store_merchant") @map("merchant_id") @db.UnsignedBigInt
+  merchantId  BigInt        @map("merchant_id") @db.UnsignedBigInt
+  /// 135 — the store's market, locked once set. NULL = legacy store with no products.
+  countryId   Int?          @map("country_id") @db.UnsignedInt
   slug        String        @unique(map: "uq_store_slug") @db.VarChar(60)
   name        String        @db.VarChar(120)
   mark        String        @db.VarChar(4)
@@ -1600,6 +1602,7 @@ model MerchantStore {
   domain      StoreDomain?
   abuseReports StoreAbuseReport[]
 
+  @@unique([merchantId, countryId], map: "uq_store_merchant_country")
   @@map("merchant_stores")
 }
 

@@ -325,6 +325,7 @@ export interface LandingProductCard {
   /** Drop-shipping only — what the seller keeps at the suggested price. */
   commission?: Money | null;
   priceOnRequest: boolean;
+  hasMore: boolean;
 }
 
 const ROW_FIELDS = `
@@ -459,17 +460,18 @@ export async function fetchLandingProducts(params: {
   categoryId?: number;
   market: LandingMarket;
   merchantId?: string;
+  page?: number;
 }): Promise<LandingProductCard[]> {
   const res = await gql<{ landingProductPicker: LandingProductCard[] }>(
     `query LandingProductPicker(
-       $search: String, $countryId: Int, $categoryId: Int, $market: LandingMarket!, $merchantId: String
+       $search: String, $countryId: Int, $categoryId: Int, $market: LandingMarket!, $merchantId: String, $page: Int
      ) {
        landingProductPicker(
-         search: $search, countryId: $countryId, categoryId: $categoryId, market: $market, merchantId: $merchantId
+         search: $search, countryId: $countryId, categoryId: $categoryId, market: $market, merchantId: $merchantId, page: $page
        ) {
          id slug title thumbnail badge
          countryId countryCode countryName flagSvg
-         skuCount inStock priceOnRequest
+         skuCount inStock priceOnRequest hasMore
          traderPrice { amount currencyCode currencySymbol }
          suggestedPrice { amount currencyCode currencySymbol }
          commission { amount currencyCode currencySymbol }
@@ -479,6 +481,7 @@ export async function fetchLandingProducts(params: {
       search: params.search || undefined,
       countryId: params.countryId || undefined,
       categoryId: params.categoryId || undefined,
+      page: params.page,
       market: params.market,
       merchantId: params.merchantId || undefined,
     },
@@ -691,6 +694,11 @@ export interface StorePageRow {
 }
 
 export interface StoreSettings {
+  /** 135 — one store per country. Null id = a store being created. */
+  id?: string | null;
+  countryId?: number | null;
+  stores: { id: string; name: string; slug: string; countryName?: string | null }[];
+  freeCountries: { id: number; name: string; code: string }[];
   /** 104 — products open as standalone landing pages (no cart). */
   landingMode?: boolean;
   /** 104 — ISO codes allowed to see the store; empty = everyone. */
@@ -814,7 +822,15 @@ export interface StoreLayout {
   generated: boolean;
 }
 
+/** 135 — which of the merchant's stores the screen is on: `?store=<id|new>`. */
+export function currentStoreId(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const v = new URLSearchParams(window.location.search).get("store");
+  return v && /^(\d+|new)$/.test(v) ? v : undefined;
+}
+
 const STORE_FIELDS = `
+  id countryId stores { id name slug countryName } freeCountries { id name code }
   slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
   active trusted exists publicUrl landingMode allowedCountries
   categories { id slug name originalName customName image count visible }
@@ -838,8 +854,8 @@ const STORE_FIELDS = `
 
 export async function fetchStoreSettings(merchantId?: string): Promise<StoreSettings> {
   const res = await gql<{ storeSettings: StoreSettings }>(
-    `query StoreSettings($merchantId: String) { storeSettings(merchantId: $merchantId) { ${STORE_FIELDS} } }`,
-    { merchantId: merchantId || undefined },
+    `query StoreSettings($merchantId: String, $storeId: String) { storeSettings(merchantId: $merchantId, storeId: $storeId) { ${STORE_FIELDS} } }`,
+    { merchantId: merchantId || undefined, storeId: currentStoreId() },
     { auth: true },
   );
   return res.storeSettings;
@@ -871,7 +887,7 @@ const PREVIEW_SLIDE = "{ image eyebrow title subtitle cta href }";
 
 export async function fetchStorePreview(merchantId?: string): Promise<StorePreviewDoc> {
   const res = await gql<{ storePreview: StorePreviewDoc }>(
-    `query StorePreview($merchantId: String) { storePreview(merchantId: $merchantId) {
+    `query StorePreview($merchantId: String, $storeId: String) { storePreview(merchantId: $merchantId, storeId: $storeId) {
       slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
       products {
         pageId slug title badge countryCode inStock freeShipping offerQty
@@ -891,13 +907,15 @@ export async function fetchStorePreview(merchantId?: string): Promise<StorePrevi
         socials { instagram tiktok snapchat x facebook youtube }
       }
     } }`,
-    { merchantId: merchantId || undefined },
+    { merchantId: merchantId || undefined, storeId: currentStoreId() },
     { auth: true },
   );
   return res.storePreview;
 }
 
 export interface SaveStoreInput {
+  storeId?: string;
+  countryId?: number;
   /** Products open as one-page landing pages. */
   landingMode?: boolean;
   merchantId?: string;
@@ -928,7 +946,7 @@ export async function setStorePages(
 ): Promise<void> {
   await gql<{ setStorePages: boolean }>(
     `mutation SetStorePages($input: StorePagesInput!) { setStorePages(input: $input) }`,
-    { input: { merchantId: merchantId || undefined, pages } },
+    { input: { merchantId: merchantId || undefined, storeId: currentStoreId(), pages } },
     { auth: true },
   );
 }
@@ -940,7 +958,7 @@ export async function setStoreCategories(
 ): Promise<void> {
   await gql<{ setStoreCategories: boolean }>(
     `mutation SetStoreCategories($input: StoreCategoriesInput!) { setStoreCategories(input: $input) }`,
-    { input: { merchantId: merchantId || undefined, categories } },
+    { input: { merchantId: merchantId || undefined, storeId: currentStoreId(), categories } },
     { auth: true },
   );
 }
@@ -954,22 +972,22 @@ export async function saveStore(input: SaveStoreInput): Promise<StoreSettings> {
   return res.saveStore;
 }
 
-export async function setStoreTrusted(merchantId: string, trusted: boolean): Promise<void> {
+export async function setStoreTrusted(merchantId: string, trusted: boolean, storeId?: string): Promise<void> {
   await gql<{ setStoreTrusted: boolean }>(
-    `mutation SetStoreTrusted($merchantId: String!, $trusted: Boolean!) {
-       setStoreTrusted(merchantId: $merchantId, trusted: $trusted)
+    `mutation SetStoreTrusted($merchantId: String!, $trusted: Boolean!, $storeId: String) {
+       setStoreTrusted(merchantId: $merchantId, trusted: $trusted, storeId: $storeId)
      }`,
-    { merchantId, trusted },
+    { merchantId, trusted, storeId: storeId ?? currentStoreId() },
     { auth: true },
   );
 }
 
-export async function setStoreActive(merchantId: string, active: boolean): Promise<void> {
+export async function setStoreActive(merchantId: string, active: boolean, storeId?: string): Promise<void> {
   await gql<{ setStoreActive: boolean }>(
-    `mutation SetStoreActive($merchantId: String!, $active: Boolean!) {
-       setStoreActive(merchantId: $merchantId, active: $active)
+    `mutation SetStoreActive($merchantId: String!, $active: Boolean!, $storeId: String) {
+       setStoreActive(merchantId: $merchantId, active: $active, storeId: $storeId)
      }`,
-    { merchantId, active },
+    { merchantId, active, storeId: storeId ?? currentStoreId() },
     { auth: true },
   );
 }
@@ -977,6 +995,8 @@ export async function setStoreActive(merchantId: string, active: boolean): Promi
 /* ── 086 — staff: every merchant's store ──────────────────────────────────── */
 
 export interface StoreRow {
+  id: string;
+  countryName?: string | null;
   merchantId: string;
   merchantName?: string | null;
   slug: string;
@@ -996,7 +1016,7 @@ export async function fetchStores(q: URLSearchParams): Promise<TablePage<StoreRo
   const res = await gql<{ stores: { rows: StoreRow[]; pageInfo: TablePage<StoreRow>["pageInfo"] } }>(
     `query Stores($page: Int, $perPage: Int, $search: String, $active: Boolean) {
        stores(page: $page, perPage: $perPage, search: $search, active: $active) {
-         rows { merchantId merchantName slug name logoUrl brandColor active trusted publicUrl livePages pendingPages createdAt }
+         rows { id countryName merchantId merchantName slug name logoUrl brandColor active trusted publicUrl livePages pendingPages createdAt }
          pageInfo { page perPage total totalPages from to clamped }
        }
      }`,
@@ -1044,8 +1064,8 @@ const DOMAIN_FIELDS = `enabled subdomainUrl cnameTarget homeUrl
 
 export async function fetchStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
   const res = await gql<{ storeDomain: StoreDomainInfo }>(
-    `query StoreDomain($merchantId: String) { storeDomain(merchantId: $merchantId) { ${DOMAIN_FIELDS} } }`,
-    { merchantId: merchantId || undefined },
+    `query StoreDomain($merchantId: String, $storeId: String) { storeDomain(merchantId: $merchantId, storeId: $storeId) { ${DOMAIN_FIELDS} } }`,
+    { merchantId: merchantId || undefined, storeId: currentStoreId() },
     { auth: true },
   );
   return res.storeDomain;
@@ -1054,7 +1074,7 @@ export async function fetchStoreDomain(merchantId?: string): Promise<StoreDomain
 export async function connectStoreDomain(hostname: string, merchantId?: string): Promise<StoreDomainInfo> {
   const res = await gql<{ connectStoreDomain: StoreDomainInfo }>(
     `mutation ConnectStoreDomain($input: ConnectStoreDomainInput!) { connectStoreDomain(input: $input) { ${DOMAIN_FIELDS} } }`,
-    { input: { hostname, merchantId: merchantId || undefined } },
+    { input: { hostname, merchantId: merchantId || undefined, storeId: currentStoreId() } },
     { auth: true },
   );
   return res.connectStoreDomain;
@@ -1062,8 +1082,8 @@ export async function connectStoreDomain(hostname: string, merchantId?: string):
 
 export async function checkStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
   const res = await gql<{ checkStoreDomain: StoreDomainInfo }>(
-    `mutation CheckStoreDomain($merchantId: String) { checkStoreDomain(merchantId: $merchantId) { ${DOMAIN_FIELDS} } }`,
-    { merchantId: merchantId || undefined },
+    `mutation CheckStoreDomain($merchantId: String, $storeId: String) { checkStoreDomain(merchantId: $merchantId, storeId: $storeId) { ${DOMAIN_FIELDS} } }`,
+    { merchantId: merchantId || undefined, storeId: currentStoreId() },
     { auth: true },
   );
   return res.checkStoreDomain;
@@ -1071,16 +1091,16 @@ export async function checkStoreDomain(merchantId?: string): Promise<StoreDomain
 
 export async function deleteStore(merchantId?: string): Promise<void> {
   await gql<{ deleteStore: boolean }>(
-    `mutation DeleteStore($merchantId: String) { deleteStore(merchantId: $merchantId) }`,
-    { merchantId: merchantId || undefined },
+    `mutation DeleteStore($merchantId: String, $storeId: String) { deleteStore(merchantId: $merchantId, storeId: $storeId) }`,
+    { merchantId: merchantId || undefined, storeId: currentStoreId() },
     { auth: true },
   );
 }
 
 export async function removeStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
   const res = await gql<{ removeStoreDomain: StoreDomainInfo }>(
-    `mutation RemoveStoreDomain($merchantId: String) { removeStoreDomain(merchantId: $merchantId) { ${DOMAIN_FIELDS} } }`,
-    { merchantId: merchantId || undefined },
+    `mutation RemoveStoreDomain($merchantId: String, $storeId: String) { removeStoreDomain(merchantId: $merchantId, storeId: $storeId) { ${DOMAIN_FIELDS} } }`,
+    { merchantId: merchantId || undefined, storeId: currentStoreId() },
     { auth: true },
   );
   return res.removeStoreDomain;
@@ -1155,7 +1175,7 @@ export async function setStoreProtection(input: {
     `mutation SetStoreProtection($input: StoreProtectionInput!) {
        setStoreProtection(input: $input) { ${STORE_FIELDS} }
      }`,
-    { input: { ...input, merchantId: input.merchantId || undefined } },
+    { input: { ...input, merchantId: input.merchantId || undefined, storeId: currentStoreId() } },
     { auth: true },
   );
   return res.setStoreProtection;

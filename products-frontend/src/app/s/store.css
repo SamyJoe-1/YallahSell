@@ -3444,3 +3444,30 @@
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* Cart on landing-mode product pages (no store header there). */
+.st .lp-addcart {
+  width: 100%;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px solid var(--lp-cta);
+  border-radius: var(--lp-r-m);
+  background: transparent;
+  color: var(--lp-cta);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.st .lp-addcart svg {
+  width: 18px;
+  height: 18px;
+}
+.st-cartfloat {
+  position: fixed;
+  top: 12px;
+  inset-inline-end: 12px;
+  z-index: 40;
+}

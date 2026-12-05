@@ -74,6 +74,8 @@ export function saveInput(
 ): SaveStoreInput {
   return {
     merchantId,
+    storeId: s?.id ?? "new",
+    countryId: s?.countryId ?? undefined,
     slug: d.slug.trim(),
     name: d.name.trim(),
     mark: d.mark.trim() || undefined,

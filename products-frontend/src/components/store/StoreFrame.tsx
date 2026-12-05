@@ -53,7 +53,7 @@ export function StoreFrame({
       {/* 085 — the seller's store-wide pixels: page view on every store page,
           purchase fired by the checkout on an order the API accepted. */}
       {preview ? null : <Pixels pixels={store.pixels} />}
-      <StoreProvider value={{ slug: store.slug, base: store.base, locale: store.locale, copy, landingMode: store.landingMode }}>
+      <StoreProvider value={{ slug: store.slug, base: store.base, locale: store.locale, copy }}>
         <StoreChrome landingMode={store.landingMode}>
           <StoreHeader store={store} copy={copy} />
         </StoreChrome>

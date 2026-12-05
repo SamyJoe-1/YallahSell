@@ -281,11 +281,33 @@ export class StorePageRowModel {
   @Field(() => Int) storeSort!: number;
 }
 
+@ObjectType('StoreRef')
+export class StoreRefModel {
+  @Field() id!: string;
+  @Field() name!: string;
+  @Field() slug!: string;
+  @Field(() => String, { nullable: true }) countryName?: string | null;
+}
+
+@ObjectType('StoreCountry')
+export class StoreCountryModel {
+  @Field(() => Int) id!: number;
+  @Field() code!: string;
+  @Field() name!: string;
+}
+
 @ObjectType('StoreSettings')
 export class StoreSettingsModel {
   /** 104 — store protection settings. */
   @Field({ defaultValue: false }) landingMode!: boolean;
   @Field(() => [String]) allowedCountries!: string[];
+  /** 135 */
+  @Field(() => String, { nullable: true }) id?: string | null;
+  @Field(() => Int, { nullable: true }) countryId?: number | null;
+  /** Every store of this merchant, oldest first. */
+  @Field(() => [StoreRefModel]) stores!: StoreRefModel[];
+  /** Countries this merchant has no store in yet. */
+  @Field(() => [StoreCountryModel]) freeCountries!: StoreCountryModel[];
   /** Null until the seller saves his store the first time. */
   @Field(() => String, { nullable: true }) slug?: string | null;
   @Field(() => String, { nullable: true }) name?: string | null;
@@ -318,6 +340,8 @@ export class StoreSettingsModel {
 
 @ArgsType()
 export class StoreSettingsArgs {
+  /** 135 — which of the merchant's stores. Absent = the oldest. */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^(\d{1,19}|new)$/) storeId?: string;
   /** Staff only (`landing-pages.viewAll`); ignored for a merchant. */
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
 }
@@ -447,6 +471,10 @@ export class StoreLayoutInput {
 
 @InputType('SaveStoreInput')
 export class SaveStoreInput {
+  /** 135 — required to create a store; ignored once the store has one. */
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(1) countryId?: number;
+  /** 135 — which of the merchant's stores. Absent = the oldest. */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^(\d{1,19}|new)$/) storeId?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
   @Field() @IsString() @MinLength(3) @MaxLength(60) slug!: string;
   @Field() @IsString() @MinLength(2) @MaxLength(120) name!: string;
@@ -559,6 +587,8 @@ export class StoreOrderResultModel {
 
 @InputType('StorePagesInput')
 export class StorePagesInput {
+  /** 135 — which of the merchant's stores. Absent = the oldest. */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^(\d{1,19}|new)$/) storeId?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
 
   @Field(() => [StorePageOrderInput])
@@ -579,6 +609,8 @@ export class StoreCategoryPrefInput {
 
 @InputType('StoreCategoriesInput')
 export class StoreCategoriesInput {
+  /** 135 — which of the merchant's stores. Absent = the oldest. */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^(\d{1,19}|new)$/) storeId?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
 
   @Field(() => [StoreCategoryPrefInput])
@@ -595,6 +627,8 @@ export class StoreCategoriesInput {
 
 @ObjectType('StoreRow')
 export class StoreRowModel {
+  @Field() id!: string;
+  @Field(() => String, { nullable: true }) countryName?: string | null;
   @Field() merchantId!: string;
   @Field(() => String, { nullable: true }) merchantName?: string | null;
   @Field() slug!: string;
@@ -668,6 +702,8 @@ export class StoreDomainInfoModel {
 
 @InputType()
 export class ConnectStoreDomainInput {
+  /** 135 — which of the merchant's stores. Absent = the oldest. */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^(\d{1,19}|new)$/) storeId?: string;
   @Field() @IsString() @MaxLength(300) hostname!: string;
   /** Staff only — same scoping as `SaveStoreInput.merchantId`. */
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
@@ -677,6 +713,8 @@ export class ConnectStoreDomainInput {
 /* ── 104 — store protection: landing mode + country lock ─────────────────── */
 @InputType('StoreProtectionInput')
 export class StoreProtectionInput {
+  /** 135 — which of the merchant's stores. Absent = the oldest. */
+  @Field({ nullable: true }) @IsOptional() @Matches(/^(\d{1,19}|new)$/) storeId?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
   @Field() @IsBoolean() landingMode!: boolean;
   /** ISO alpha-2 codes. Empty = open to every country. */

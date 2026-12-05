@@ -44,9 +44,13 @@ export function StoreOnboarding({
     Object.fromEntries(settings.pages.map((p) => [p.id, p.storeVisible])),
   );
   const [busy, setBusy] = React.useState(false);
+  const [country, setCountry] = React.useState("");
+  const picked = settings.freeCountries.find((c) => String(c.id) === country);
+  // A store lists only its own country's products.
+  const pages = settings.pages.filter((p) => p.countryCode === picked?.code);
   const set = <K extends keyof StoreDraft>(k: K, v: StoreDraft[K]) => setD((x) => ({ ...x, [k]: v }));
 
-  const step0Ok = d.name.trim().length >= 2 && SLUG_OK(d.slug);
+  const step0Ok = Boolean(picked) && d.name.trim().length >= 2 && SLUG_OK(d.slug);
   const step1Ok = whatsappOk(d.whatsapp) && d.pixels.every((p) => !pixelError(p));
 
   const finish = async (nextTab?: "products") => {
@@ -54,7 +58,8 @@ export function StoreOnboarding({
     try {
       const s = await saveStore(
         saveInput(d, settings, merchantId, {
-          pages: settings.pages.map((p) => ({ id: p.id, visible: visible[p.id] ?? true })),
+          countryId: picked?.id,
+          pages: pages.map((p) => ({ id: p.id, visible: visible[p.id] ?? true })),
         }),
       );
       // 086 — a new store waits for review unless its creator may publish.
@@ -129,6 +134,15 @@ export function StoreOnboarding({
         {step === 0 ? (
           <div className="grid gap-5 sm:grid-cols-[1fr_15rem]">
             <FormGrid>
+              <SelectField
+                label={t("hub.onb.country")}
+                value={country}
+                onChange={setCountry}
+                options={[
+                  { value: "", label: t("hub.onb.countryPick") },
+                  ...settings.freeCountries.map((c) => ({ value: String(c.id), label: c.name })),
+                ]}
+              />
               <TextField
                 label={t("store.name")}
                 name="name"
@@ -216,9 +230,9 @@ export function StoreOnboarding({
         ) : (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-[var(--text-body)]">{t("hub.onb.productsHint")}</p>
-            {settings.pages.length ? (
+            {pages.length ? (
               <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)]">
-                {settings.pages.map((p) => (
+                {pages.map((p) => (
                   <li key={p.id} className="flex items-center gap-3 p-2.5">
                     {p.thumbnail ? (
                       // eslint-disable-next-line @next/next/no-img-element

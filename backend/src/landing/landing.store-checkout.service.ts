@@ -1,3 +1,4 @@
+import { visibleInStore } from './landing.store.service';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -59,7 +60,7 @@ export class LandingStoreCheckoutService {
   async submit(input: StoreOrderInput, visitor: Visitor): Promise<StoreOrderResultModel> {
     const store = await this.db.merchantStore.findFirst({
       where: { slug: input.storeSlug.trim().toLowerCase(), active: true },
-      select: { slug: true, merchantId: true, allowedCountries: true, whatsapp: true },
+      select: { slug: true, merchantId: true, countryId: true, allowedCountries: true, whatsapp: true },
     });
     if (!store) throw AppException.validation('This store is not available.');
 
@@ -85,6 +86,8 @@ export class LandingStoreCheckoutService {
       where: {
         id: { in: ids },
         merchantId: store.merchantId,
+        ...(store.countryId ? { countryId: store.countryId } : {}),
+        ...visibleInStore(store.merchantId),
         status: 'approved',
         deletedAt: null,
       },

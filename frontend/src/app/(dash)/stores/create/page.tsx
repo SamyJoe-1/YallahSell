@@ -13,8 +13,7 @@ import { useI18n } from "@/lib/i18n";
 
 /**
  * Stores → Create store (staff). Pick the merchant, then the same three-step
- * onboarding a merchant runs himself. A merchant who already has a store is
- * sent straight to it — one store per merchant.
+ * onboarding a merchant runs himself. One store per merchant per country.
  */
 export default function CreateStorePage() {
   const { t } = useI18n();
@@ -37,11 +36,10 @@ export default function CreateStorePage() {
     setS(null);
     if (!id) return;
     setLoading(true);
+    // `?store=new`: the settings of a store not created yet.
+    window.history.replaceState(null, "", "?store=new");
     fetchStoreSettings(id)
-      .then((x) => {
-        if (x.exists) router.push(`/stores/${id}`);
-        else setS(x);
-      })
+      .then(setS)
       .finally(() => setLoading(false));
   };
 
@@ -72,7 +70,9 @@ export default function CreateStorePage() {
           key={merchantId}
           settings={s}
           merchantId={merchantId}
-          onDone={(_, nextTab) => router.push(`/stores/${merchantId}${nextTab ? `?tab=${nextTab}` : ""}`)}
+          onDone={(next, nextTab) =>
+            router.push(`/stores/${merchantId}?store=${next.id}${nextTab ? `&tab=${nextTab}` : ""}`)
+          }
         />
       ) : null}
     </div>

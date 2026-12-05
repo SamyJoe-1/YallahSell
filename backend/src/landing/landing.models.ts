@@ -1061,6 +1061,8 @@ export class LandingProductCardModel {
   @Field(() => MoneyModel, { nullable: true }) commission?: MoneyModel | null;
   /** True when the platform publishes no price for this product (017). */
   @Field() priceOnRequest!: boolean;
+  /** Another picker page exists after this one. */
+  @Field() hasMore!: boolean;
 }
 
 @ArgsType()
@@ -1088,6 +1090,14 @@ export class LandingProductSearchArgs {
   @Field(() => LandingMarket)
   @IsEnum(LandingMarket)
   market!: LandingMarket;
+
+  /** 1-based. Omitted = one unpaged list. */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  page?: number;
 
   /** Staff only, same rule as `LandingListArgs.userId`. */
   @Field({ nullable: true })

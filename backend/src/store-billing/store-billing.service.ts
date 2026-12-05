@@ -299,7 +299,7 @@ export class StoreBillingService {
       throw AppException.validation('A per-order price must be at least $0.01.');
     }
     const charged = await this.db.$transaction(async (tx) => {
-      const store = await tx.merchantStore.findUnique({ where: { merchantId }, select: { id: true } });
+      const store = await tx.merchantStore.findFirst({ where: { merchantId }, select: { id: true } });
       if (!store) throw AppException.notFound('This merchant has no store.');
       const cur = await tx.storeSubscription.findUnique({ where: { merchantId } });
       const unchanged = cur && cur.plan === plan && cur.amount.equals(amt);
