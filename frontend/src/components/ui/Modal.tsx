@@ -41,6 +41,8 @@ export interface ModalProps {
   size?: "sm" | "md" | "lg" | "xl";
   /** Red accent + danger framing, for destructive confirmations. */
   tone?: "default" | "danger";
+  /** Middle of the screen instead of near the top. */
+  centered?: boolean;
 }
 
 const SIZES = {
@@ -62,6 +64,7 @@ export function Modal({
   busyLabel,
   size = "md",
   tone = "default",
+  centered = false,
 }: ModalProps) {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
@@ -140,6 +143,8 @@ export function Modal({
           "relative mt-10 w-full min-w-0 overflow-hidden rounded-[var(--radius-lg)] border bg-[var(--surface)] shadow-2xl outline-none cs-tbl-panel",
           tone === "danger" ? "border-danger/40" : "border-[var(--border)]",
           SIZES[size],
+          // Auto margins, not items-center: a tall panel stays scrollable.
+          centered && "my-auto",
         )}
       >
         <header className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-3.5">

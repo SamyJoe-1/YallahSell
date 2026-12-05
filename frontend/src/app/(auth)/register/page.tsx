@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { AuthShell } from "@/components/brand/AuthShell";
 import { RegisterWizard } from "@/components/auth/RegisterWizard";
+import { VideoPopup } from "@/components/ui/VideoPopup";
+import { TUTORIAL_VIDEOS } from "@/lib/tutorial-videos";
 
 export const metadata: Metadata = {
   title: "Create account",
@@ -27,6 +29,7 @@ export default async function RegisterPage({
   const refCode = (Array.isArray(refParam) ? refParam[0] : refParam)?.trim() || undefined;
   return (
     <AuthShell>
+      <VideoPopup videoId={TUTORIAL_VIDEOS.signup} onceKey="signup" />
       <RegisterWizard mode={mode} refCode={refCode} />
     </AuthShell>
   );

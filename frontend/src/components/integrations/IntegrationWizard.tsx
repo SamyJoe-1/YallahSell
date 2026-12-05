@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { Stepper } from "@/components/ui/Stepper";
+import { VideoPopup } from "@/components/ui/VideoPopup";
+import { TUTORIAL_VIDEOS } from "@/lib/tutorial-videos";
 import { GoogleAccountPicker } from "@/components/integrations/GoogleAccountPicker";
 import { useGoogleCallbackToast } from "@/components/integrations/useGoogleCallbackToast";
 import { Input } from "@/components/ui/Input";
@@ -46,6 +48,12 @@ import { MappingEditor } from "./MappingEditor";
 import { ProductScopePicker } from "./ProductScopePicker";
 
 const TYPES: IntegrationType[] = ["shopify", "easy_order", "custom", "google_sheet"];
+
+/** Platforms with a how-to video, shown on the step after picking one. */
+const TYPE_VIDEO: Partial<Record<IntegrationType, string>> = {
+  shopify: TUTORIAL_VIDEOS.shopify,
+  google_sheet: TUTORIAL_VIDEOS.googleSheet,
+};
 
 /** Fields that are locked once the connection exists — changing them breaks it. */
 const LOCKED_ON_EDIT = "Locked after creation.";
@@ -540,6 +548,8 @@ export function IntegrationWizard({
           {t("common.cancel")}
         </Link>
       </header>
+
+      <VideoPopup videoId={!editing && step === 1 ? TYPE_VIDEO[type] : undefined} />
 
       <Stepper steps={steps} current={step} onStepClick={editing ? setStep : undefined} />
 

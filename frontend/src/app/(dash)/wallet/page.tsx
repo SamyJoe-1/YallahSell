@@ -30,6 +30,8 @@ import {
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
 import { useI18n } from "@/lib/i18n";
+import { VideoPopup } from "@/components/ui/VideoPopup";
+import { TUTORIAL_VIDEOS } from "@/lib/tutorial-videos";
 import { DispatchedOrdersDialog } from "./DispatchedOrdersDialog";
 import { WalletCards } from "./WalletCards";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
@@ -394,6 +396,8 @@ export default function WalletPage() {
 
   return (
     <div className="space-y-4">
+      {/* My wallet only — not staff looking at someone else's. */}
+      <VideoPopup videoId={userId ? undefined : TUTORIAL_VIDEOS.wallet} onceKey="wallet" />
       <WalletCards key={userId ?? "me"} userId={userId} refreshKey={refreshKey} />
 
       <DispatchedOrdersDialog
