@@ -9,6 +9,7 @@ import { SecretDialog } from "@/components/api-access/dialogs";
 import { card, input, realUrl, NO_URL } from "@/components/custom-platform/shared";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
+import { generateAndCopy } from "@/lib/generateAndCopy";
 import { friendlyMessage } from "@/lib/useResource";
 import type { ApiKeyRow } from "@/lib/api/apiAccess";
 import type { CustomPlatform } from "@/lib/api/customPlatform";
@@ -244,7 +245,7 @@ export function MerchantKeyCard({ apiKey, onChanged }: { apiKey: ApiKeyRow | nul
         body="Your current key stops working. The new key is shown once."
         confirmLabel="Regenerate"
         onConfirm={async () => {
-          setSecret(await regenerateMyApiKey());
+          setSecret(await generateAndCopy(regenerateMyApiKey(), (k) => k));
           onChanged();
         }}
       />

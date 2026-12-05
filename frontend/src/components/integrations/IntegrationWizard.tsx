@@ -26,6 +26,7 @@ type MerchantOption = { id: string; label: string };
 import { fetchCountryPicks, type CountryPick } from "@/lib/api/geo";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { notify } from "@/lib/notify";
+import { generateAndCopy } from "@/lib/generateAndCopy";
 import { friendlyMessage } from "@/lib/useResource";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
@@ -383,7 +384,7 @@ export function IntegrationWizard({
       // unrecoverable otherwise.
       const rotateId = integrationId ?? createdId;
       if (rotateId) {
-        const res = await rotateIntegrationSecret(rotateId);
+        const res = await generateAndCopy(rotateIntegrationSecret(rotateId), (r) => r.webhookUrl);
         setWebhookUrl(res.webhookUrl);
         notify.success("New webhook URL generated — the old one stopped working.");
       } else {
@@ -401,7 +402,7 @@ export function IntegrationWizard({
           return;
         }
         const fallbackStoreName = `${t(TYPE_LABEL[type])} store`;
-        const res = await saveIntegration({
+        const res = await generateAndCopy(saveIntegration({
           label: label.trim() || undefined,
           type,
           market,
@@ -425,7 +426,7 @@ export function IntegrationWizard({
                   extras: mapping.extras.map((l) => ({ key: l.key, parameter: l.parameter })),
                 }
               : undefined,
-        });
+        }), (r) => r.webhookUrl);
         setCreatedId(res.id);
         setWebhookUrl(res.webhookUrl);
         notify.success("Webhook generated. Copy it whenever you're ready.");
@@ -483,7 +484,7 @@ export function IntegrationWizard({
 
     setBusy(true);
     try {
-      const res = await saveIntegration({
+      const res = await generateAndCopy(saveIntegration({
         id: integrationId ?? createdId ?? undefined,
         label: label.trim() || undefined,
         type,
@@ -508,7 +509,7 @@ export function IntegrationWizard({
               }
             : undefined,
         skuIds,
-      });
+      }), (r) => r.webhookUrl);
 
       if (res.webhookUrl) {
         setCreatedId(res.id);
@@ -549,7 +550,11 @@ export function IntegrationWizard({
         </Link>
       </header>
 
-      <VideoPopup videoId={!editing && step === 1 ? TYPE_VIDEO[type] : undefined} />
+      {/* Once per device per video, for every role. */}
+      <VideoPopup
+        videoId={!editing && step === 1 ? TYPE_VIDEO[type] : undefined}
+        onceKey={`integration-${type}`}
+      />
 
       <Stepper steps={steps} current={step} onStepClick={editing ? setStep : undefined} />
 
@@ -1104,7 +1109,7 @@ function SigningField({ id, exists, onGenerated }: { id: string | null; exists: 
     if (!id) return;
     setBusy(true);
     try {
-      const res = await rotateIntegrationSigningSecret(id);
+      const res = await generateAndCopy(rotateIntegrationSigningSecret(id), (r) => r.signingSecret);
       setSecret(res.signingSecret);
       onGenerated();
       notify.success("Signing secret generated — signed requests are now required.");

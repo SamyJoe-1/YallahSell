@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
+import { generateAndCopy } from "@/lib/generateAndCopy";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   fetchQsAttempts,
@@ -172,7 +173,7 @@ function ConnectionTab({
 
   const rotateHook = () =>
     run("hook", async () => {
-      setHook(await rotateQsWebhook());
+      setHook(await generateAndCopy(rotateQsWebhook(), (h) => h.token));
       onChange({ ...s, hasWebhook: true });
     });
 

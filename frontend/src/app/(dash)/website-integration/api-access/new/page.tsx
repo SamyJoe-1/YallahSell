@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { PlatformForm } from "@/components/custom-platform/PlatformForm";
 import { SecretDialog } from "@/components/api-access/dialogs";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { generateAndCopy } from "@/lib/generateAndCopy";
 import { generateApiKey } from "@/lib/api/apiAccess";
 import { loadHubRows } from "@/lib/api/apiAccessHub";
 
@@ -31,7 +32,7 @@ export default function NewIntegrationPage() {
             const has = (await loadHubRows()).some((r) => r.merchantId === p.marketerId && r.apiKey);
             if (p.marketerId && !has) {
               setNext(dest);
-              setSecret(await generateApiKey(p.marketerId));
+              setSecret(await generateAndCopy(generateApiKey(p.marketerId), (k) => k));
               return;
             }
           } catch {

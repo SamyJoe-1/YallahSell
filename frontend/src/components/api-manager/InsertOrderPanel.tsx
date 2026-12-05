@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Modal";
 import { card, input, label } from "@/components/custom-platform/shared";
 import { notify } from "@/lib/notify";
+import { generateAndCopy } from "@/lib/generateAndCopy";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   disableIntegration,
@@ -263,8 +264,9 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
     if (!sel || !window.confirm("Generate a new token? The old webhook URL stops working immediately.")) return;
     setBusy("token");
     try {
-      const r = await rotateIntegrationSecret(sel);
-      setToken(new URL(r.webhookUrl).searchParams.get("t") ?? "");
+      const tokenOf = (url: string | null | undefined): string => (url ? (new URL(url).searchParams.get("t") ?? "") : "");
+      const r = await generateAndCopy(rotateIntegrationSecret(sel), (x) => tokenOf(x.webhookUrl));
+      setToken(tokenOf(r.webhookUrl));
       notify.success("New token generated and filled in. It is shown only now — store it.");
       setTick((n) => n + 1);
     } catch (e) {
@@ -278,7 +280,7 @@ export function InsertOrderPanel({ merchantId, staff }: { merchantId: string | n
     if (!sel || !window.confirm("Generate a new signing secret? Your sender must switch to it immediately.")) return;
     setBusy("secret");
     try {
-      setSecret((await rotateIntegrationSigningSecret(sel)).signingSecret);
+      setSecret((await generateAndCopy(rotateIntegrationSigningSecret(sel), (x) => x.signingSecret)).signingSecret);
       notify.success("New signing secret generated and filled in. It is shown only now — store it.");
       setTick((n) => n + 1);
     } catch (e) {

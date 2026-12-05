@@ -9,6 +9,7 @@ import { card } from "@/components/custom-platform/shared";
 import { LimitDialog, SecretDialog } from "@/components/api-access/dialogs";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
+import { generateAndCopy } from "@/lib/generateAndCopy";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   deleteApiKey,
@@ -69,7 +70,7 @@ export function KeyPanel({
         {merchantId && (
           <Button
             size="sm"
-            onClick={() => void run(async () => setSecret(await generateApiKey(merchantId)), "Key generated")}
+            onClick={() => void run(async () => setSecret(await generateAndCopy(generateApiKey(merchantId), (k) => k)), "Key generated")}
           >
             Generate key
           </Button>
@@ -149,7 +150,7 @@ export function KeyPanel({
         body={`The current key of ${apiKey.merchantName} stops working. The new key is shown once.`}
         confirmLabel="Regenerate"
         onConfirm={async () => {
-          setSecret(await regenerateApiKey(apiKey.id));
+          setSecret(await generateAndCopy(regenerateApiKey(apiKey.id), (k) => k));
           onChanged();
         }}
       />

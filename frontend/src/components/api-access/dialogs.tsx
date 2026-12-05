@@ -6,6 +6,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { notify } from "@/lib/notify";
+import { generateAndCopy } from "@/lib/generateAndCopy";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchOrderMarketers, type OrderMarketerOption } from "@/lib/api/orders";
 import { fetchApiLogs, generateApiKey, setApiKeyLimit, type ApiKeyRow, type ApiLogRow } from "@/lib/api/apiAccess";
@@ -34,7 +35,7 @@ export function GenerateDialog({
   const pick = async (m: OrderMarketerOption): Promise<void> => {
     setBusy(true);
     try {
-      onCreated(await generateApiKey(m.id));
+      onCreated(await generateAndCopy(generateApiKey(m.id), (k) => k));
     } catch (e) {
       const { message, reference } = friendlyMessage(e);
       notify.error(message, { reference: reference ?? undefined });
