@@ -2716,6 +2716,12 @@ type IntegrationFeeProfileOption {
   public: Boolean!
 }
 
+type IntegrationListenState {
+  error: String
+  secondsLeft: Int!
+  state: String!
+}
+
 type IntegrationMapping {
   extras: [IntegrationMappingLine!]!
   fields: [IntegrationMappingLine!]!
@@ -4024,11 +4030,13 @@ type Mutation {
   Edit ONE owner rows stock directly. A sole owner moves the physical total with it; with several owners the units come from (or return to) what is unallocated, and anything beyond that changes the physical total — refused (rule allocation_excess) until confirmExcess.
   """
   skuRowSetStock(input: SkuRowStockInput!): SkuListEntry!
+  startIntegrationListen(id: ID!): IntegrationListenState!
 
   """
   Generate a full-set export (xlsx or PDF) of one Stock Management table for the current filter.
   """
   stockReportStartExport(filter: StockReportFilterInput!, format: StockExportFormat!, table: StockExportTable!): ExportJob!
+  stopIntegrationListen(id: ID!): Boolean!
   submitLandingOrder(input: LandingOrderInput!): LandingOrderResult!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   submitStoreOrder(input: StoreOrderInput!): StoreOrderResult!
@@ -5933,6 +5941,7 @@ type Query {
   integration(id: ID!): IntegrationDetail!
   integrationFeeProfiles(countryId: Int!, market: IntegrationMarket!): [IntegrationFeeProfileOption!]!
   integrationIntakeLog(integrationId: ID!, limit: Int = 25): [IntakeJob!]!
+  integrationListenState(id: ID!): IntegrationListenState!
   integrationSheetHeaders(googleAccountId: ID!, sheetName: String, spreadsheetId: String!): SheetHeaders!
   integrationSheetResetInfo(id: ID!): SheetResetInfo!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!

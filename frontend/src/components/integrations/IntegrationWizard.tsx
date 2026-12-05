@@ -47,6 +47,7 @@ import {
 import { PlatformLogo } from "./PlatformLogo";
 import { MappingEditor } from "./MappingEditor";
 import { ProductScopePicker } from "./ProductScopePicker";
+import { ShopifyVerifyDialog } from "./ShopifyVerifyDialog";
 
 const TYPES: IntegrationType[] = ["shopify", "easy_order", "custom", "google_sheet"];
 
@@ -55,6 +56,9 @@ const TYPE_VIDEO: Partial<Record<IntegrationType, string>> = {
   shopify: TUTORIAL_VIDEOS.shopify,
   google_sheet: TUTORIAL_VIDEOS.googleSheet,
 };
+
+/** Shopify's webhook signing secret: 64 hex characters (the server checks the same). */
+const SHOPIFY_SECRET_RE = /^[0-9a-f]{64}$/i;
 
 /** Fields that are locked once the connection exists — changing them breaks it. */
 const LOCKED_ON_EDIT = "Locked after creation.";
@@ -148,6 +152,10 @@ export function IntegrationWizard({
   // rotate on further clicks instead of create again.
   const [createdId, setCreatedId] = React.useState<string | null>(null);
   const [generating, setGenerating] = React.useState(false);
+  // The draft id being checked live; the dialog exists only while this is set.
+  const [verifyingId, setVerifyingId] = React.useState<string | null>(null);
+  // A new Shopify connection does not exist until Shopify's test passes.
+  const needsVerify = type === "shopify" && !integrationId;
 
   React.useEffect(() => {
     fetchCountryPicks().then(setCountries).catch(() => setCountries([]));
@@ -482,6 +490,17 @@ export function IntegrationWizard({
       return;
     }
 
+    const secret = shopifyAppSecret.trim();
+    if (type === "shopify" && secret && !SHOPIFY_SECRET_RE.test(secret)) {
+      notify.error("The signing secret must be the 64-character value from Shopify.");
+      return;
+    }
+    // A draft already has a saved secret, but the check must run against what is on screen.
+    if (needsVerify && createdId && !secret) {
+      notify.error("Enter Shopify app secret first");
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await generateAndCopy(saveIntegration({
@@ -514,7 +533,16 @@ export function IntegrationWizard({
       if (res.webhookUrl) {
         setCreatedId(res.id);
         setWebhookUrl(res.webhookUrl);
-        notify.success("Integration created. Copy your webhook before leaving this page.");
+        notify.success(
+          needsVerify
+            ? "Webhook URL copied. Paste it into Shopify, add the signing secret here, then press Add Integration."
+            : "Integration created. Copy your webhook before leaving this page.",
+        );
+        return;
+      }
+
+      if (needsVerify && createdId) {
+        setVerifyingId(createdId);
         return;
       }
 
@@ -726,10 +754,26 @@ export function IntegrationWizard({
         ) : (
           <Button size="sm" variant="primary" onClick={() => void submit()} disabled={busy}>
             {busy && <Spinner />}
-            {t("common.save")}
+            {needsVerify ? t("act.addIntegration") : t("common.save")}
           </Button>
         )}
       </footer>
+
+      {verifyingId && (
+        <ShopifyVerifyDialog
+          id={verifyingId}
+          onClose={() => setVerifyingId(null)}
+          onTimeout={() => {
+            setVerifyingId(null);
+            notify.error("Time out: no valid test arrived in 60 seconds. Press Add Integration to try again.");
+          }}
+          onVerified={() => {
+            setVerifyingId(null);
+            notify.success("Verified. Your Shopify store is connected.");
+            router.push("/integrations");
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -971,10 +1015,15 @@ function SetupFields({
           label="Shopify app secret"
           name="shopifyAppSecret"
           required
-          invalid={false}
+          invalid={Boolean(shopifyAppSecret.trim()) && !SHOPIFY_SECRET_RE.test(shopifyAppSecret.trim())}
+          error={
+            shopifyAppSecret.trim() && !SHOPIFY_SECRET_RE.test(shopifyAppSecret.trim())
+              ? "Must be 64 characters: digits and letters a-f."
+              : undefined
+          }
           value={shopifyAppSecret}
           onChange={setShopifyAppSecret}
-          placeholder="shpss_… (leave empty when editing to keep the saved one)"
+          placeholder="8f22fd24be..."
         />
       )}
     </div>

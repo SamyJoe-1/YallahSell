@@ -23,6 +23,7 @@ import {
   IntegrationSecretModel,
   IntegrationSigningSecretModel,
   IntegrationSkuModel,
+  ListenStateModel,
   SaveIntegrationInput,
   SheetFetchResultModel,
   SheetHeadersModel,
@@ -198,6 +199,38 @@ export class IntegrationsResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<IntegrationSigningSecretModel> {
     return this.service.rotateSigningSecret(id, me.id);
+  }
+
+  /** 134 — open the 60-second live check of a new Shopify connection. */
+  @Mutation(() => ListenStateModel)
+  @Permissions('integrations.manage')
+  async startIntegrationListen(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ListenStateModel> {
+    await this.service.assertVisible(id, me.id);
+    return this.verify.startListen(id);
+  }
+
+  @Query(() => ListenStateModel)
+  @Permissions('integrations.manage')
+  async integrationListenState(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ListenStateModel> {
+    await this.service.assertVisible(id, me.id);
+    return this.verify.listenState(id);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('integrations.manage')
+  async stopIntegrationListen(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.service.assertVisible(id, me.id);
+    await this.verify.stopListen(id);
+    return true;
   }
 
   /**

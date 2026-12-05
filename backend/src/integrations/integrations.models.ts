@@ -293,6 +293,15 @@ export class IntegrationSigningSecretModel {
   @Field() signingSecret!: string;
 }
 
+@ObjectType('IntegrationListenState')
+export class ListenStateModel {
+  /** waiting | verified | expired */
+  @Field() state!: string;
+  @Field(() => Int) secondsLeft!: number;
+  /** Why the last received request failed: token | unsigned | secret | domain_missing | domain_taken */
+  @Field({ nullable: true }) error?: string;
+}
+
 @ObjectType('IntegrationSecret')
 export class IntegrationSecretModel {
   @Field(() => ID) id!: string;

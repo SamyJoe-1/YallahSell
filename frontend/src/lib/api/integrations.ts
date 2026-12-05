@@ -310,6 +310,41 @@ export async function rotateIntegrationSecret(
   return res.rotateIntegrationSecret;
 }
 
+/** The live check of a new Shopify connection (a 60-second window). */
+export type ListenError = "token" | "unsigned" | "secret" | "domain_missing" | "domain_taken";
+export interface ListenState {
+  state: "waiting" | "verified" | "expired";
+  secondsLeft: number;
+  error: ListenError | null;
+}
+const LISTEN_FIELDS = "state secondsLeft error";
+
+export async function startIntegrationListen(id: string): Promise<ListenState> {
+  const res = await gql<{ startIntegrationListen: ListenState }>(
+    `mutation StartIntegrationListen($id: ID!) { startIntegrationListen(id: $id) { ${LISTEN_FIELDS} } }`,
+    { id },
+    { auth: true },
+  );
+  return res.startIntegrationListen;
+}
+
+export async function fetchIntegrationListenState(id: string): Promise<ListenState> {
+  const res = await gql<{ integrationListenState: ListenState }>(
+    `query IntegrationListenState($id: ID!) { integrationListenState(id: $id) { ${LISTEN_FIELDS} } }`,
+    { id },
+    { auth: true },
+  );
+  return res.integrationListenState;
+}
+
+export async function stopIntegrationListen(id: string): Promise<void> {
+  await gql(
+    `mutation StopIntegrationListen($id: ID!) { stopIntegrationListen(id: $id) }`,
+    { id },
+    { auth: true },
+  );
+}
+
 /** Custom Platform request signing — the secret is returned ONCE. */
 export async function rotateIntegrationSigningSecret(
   id: string,

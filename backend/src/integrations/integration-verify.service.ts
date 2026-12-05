@@ -1,3 +1,4 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { safeRequest, type OutboundResponse } from '../common/net/outbound';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -7,7 +8,8 @@ import { ActivityService } from '../activity/activity.service';
 import { AuthzService } from '../authz/authz.service';
 import { AppException } from '../common/errors/app.exception';
 import { open, SecretBoxError } from '../common/crypto/secret-box';
-import { SheetCheckModel, TestResultModel } from './integrations.models';
+import { ListenStateModel, SheetCheckModel, TestResultModel } from './integrations.models';
+import { LISTEN_KEEP_SEC, LISTEN_SEC, listenKey, type ListenError, type ListenRecord } from './integration-listen';
 import { GoogleOAuthService } from './google-oauth.service';
 import {
   GoogleSheetsWriterService,
@@ -80,6 +82,115 @@ export class IntegrationVerifyService {
     private readonly writer: GoogleSheetsWriterService,
     private readonly ingest: OrderIngestService,
   ) {}
+
+  /*
+   * 134 — LIVE CHECK of a new Shopify connection. Cache policy: the listen record lives only in
+   * Redis (`int:listen:{id}`, 90 s); the verdict itself is written to MySQL by a conditional update.
+   */
+
+  /** Open the 60-second window. The caller has already been authorised for this row. */
+  async startListen(id: string): Promise<ListenStateModel> {
+    const row = await this.db.integration.findFirst({
+      where: { id, deletedAt: null, verifyPending: true, blockedAt: null },
+      include: { shopify: true },
+    });
+    if (!row?.shopify) throw AppException.notFound('There is nothing waiting to be verified.');
+    if (!row.shopify.apiSecretEnc) {
+      throw AppException.validation('Enter Shopify app secret first');
+    }
+    await this.cache.set(
+      listenKey(id),
+      { until: Date.now() + LISTEN_SEC * 1000, error: null, verified: false } satisfies ListenRecord,
+      LISTEN_KEEP_SEC,
+    );
+    const state = await this.listenState(id);
+    if (state.state !== 'waiting') {
+      throw AppException.validation('Verification is unavailable right now. Please try again shortly.');
+    }
+    return state;
+  }
+
+  async listenState(id: string): Promise<ListenStateModel> {
+    const rec = await this.cache.get<ListenRecord>(listenKey(id));
+    const left = rec ? Math.max(0, Math.ceil((rec.until - Date.now()) / 1000)) : 0;
+    return {
+      state: rec?.verified ? 'verified' : left > 0 ? 'waiting' : 'expired',
+      secondsLeft: left,
+      error: rec?.error ?? undefined,
+    };
+  }
+
+  async stopListen(id: string): Promise<void> {
+    await this.cache.del(listenKey(id));
+  }
+
+  /**
+   * One request received while the window is open. A failed check is REPORTED and listening
+   * goes on: the id is guessable, so a stranger's junk must not end the owner's attempt.
+   * Nothing is ever enqueued from here — a test notification is not an order.
+   */
+  async capture(
+    id: string,
+    token: string | undefined,
+    hmac: string | undefined,
+    shopDomain: string | null,
+    raw: Buffer,
+  ): Promise<boolean> {
+    const key = listenKey(id);
+    const rec = await this.cache.get<ListenRecord>(key);
+    if (!rec || rec.verified || rec.until <= Date.now()) return false;
+    const row = await this.db.integration.findFirst({
+      where: { id, deletedAt: null, verifyPending: true, blockedAt: null },
+      include: { shopify: true },
+    });
+    if (!row?.shopify) return false;
+
+    const error = await this.checkShopify(row, token, hmac, shopDomain, raw);
+    if (!error) {
+      const done = await this.db.integration.updateMany({
+        // The hash is in the WHERE: a URL regenerated meanwhile must not be verified.
+        where: { id, verifyPending: true, deletedAt: null, blockedAt: null, secretHash: row.secretHash },
+        data: { verifyPending: false, verifiedAt: new Date(), status: true },
+      });
+      if (done.count === 0) return false;
+      await this.cache.bumpVersion(IntegrationVerifyService.NS);
+      await this.cache.bumpVersion(ORDER_DOC_NS).catch(() => undefined);
+      this.activity.record({
+        action: 'integration.verified' as const,
+        entityType: 'integration',
+        entityId: id,
+        entityLabel: row.label,
+        summary: `Verified integration "${row.label ?? id}" against ${shopDomain}`,
+        actorId: row.userId,
+      });
+    }
+    await this.cache.set(key, { until: rec.until, error, verified: !error } satisfies ListenRecord, LISTEN_KEEP_SEC);
+    return true;
+  }
+
+  private async checkShopify(
+    row: { secretHash: string | null; userId: bigint; shopify: { id: number; apiSecretEnc: Uint8Array | null } | null },
+    token: string | undefined,
+    hmac: string | undefined,
+    shopDomain: string | null,
+    raw: Buffer,
+  ): Promise<ListenError | null> {
+    if (!token || createHash('sha256').update(token).digest('hex') !== row.secretHash) return 'token';
+    if (!hmac) return 'unsigned';
+    const sealed = row.shopify?.apiSecretEnc;
+    if (!row.shopify || !sealed) return 'secret';
+    const want = Buffer.from(createHmac('sha256', open(sealed)).update(raw).digest('base64'));
+    const got = Buffer.from(hmac);
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return 'secret';
+    if (!shopDomain) return 'domain_missing';
+    try {
+      await this.claimDomainResolving('shopify', row.shopify.id, shopDomain, row.userId);
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') return 'domain_taken';
+      throw e;
+    }
+    return null;
+  }
 
   async test(id: string, actorId: bigint): Promise<TestResultModel> {
     const row = await this.db.integration.findFirst({

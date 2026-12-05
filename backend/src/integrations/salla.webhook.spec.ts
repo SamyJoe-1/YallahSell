@@ -96,7 +96,7 @@ describe('WebhookController — salla', () => {
       ...integ,
     };
     const db = { integration: { findFirst: jest.fn().mockResolvedValue(row) } };
-    const cache = { isUp: false, setNx: jest.fn().mockResolvedValue(true) };
+    const cache = { isUp: false, get: jest.fn().mockResolvedValue(null), setNx: jest.fn().mockResolvedValue(true) };
     const verify = { claimFromWebhook: jest.fn() };
     const queue = { enqueue: jest.fn().mockResolvedValue('queued') };
     const consumer = { kick: jest.fn() };
@@ -242,7 +242,7 @@ describe('WebhookController — salla app-level route', () => {
     const queue = { enqueue: jest.fn().mockResolvedValue('queued') };
     const ctl = new WebhookController(
       db as never,
-      { isUp: false, setNx: jest.fn().mockResolvedValue(true) } as never,
+      { isUp: false, get: jest.fn().mockResolvedValue(null), setNx: jest.fn().mockResolvedValue(true) } as never,
       { claimFromWebhook: jest.fn() } as never,
       queue as never,
       { kick: jest.fn() } as never,

@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { CacheService } from '../cache/cache.service';
 import { clientIp } from '../common/net/client-ip';
+import { listenKey } from './integration-listen';
 
 /** Redis key marking a webhook token as dead (shared with soft-delete so archiving closes the door). */
 export const deadKey = (secretHash: string): string => `int:dead:${secretHash}`;
@@ -65,6 +66,15 @@ export class WebhookShield {
       if ((await this.cache.incrWindow(`wh:ip:${ip}:${bucket}`, 120)) > WebhookShield.IP_LIMIT_PER_MIN) {
         res.status(429).set('Retry-After', '60').end();
         return;
+      }
+
+      // 134 — while one Shopify id is being checked live, let its requests reach the controller even
+      // with a wrong or rotated token, so the owner can be told. Bans, the IP cap and DISABLED stay.
+      const listening = /^\/shopify\/(\d{7})\/?$/i.exec(req.path)?.[1];
+      if (listening && (await this.cache.get(listenKey(listening)))) {
+        const t = req.query.t;
+        const state = typeof t === 'string' ? await this.cache.get<string>(deadKey(WebhookShield.tokenHash(t))) : null;
+        if (state !== 'blocked') return next();
       }
 
       // Only the per-integration route `/<type>/<id>?t=<token>` carries a token.

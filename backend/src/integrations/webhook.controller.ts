@@ -17,6 +17,7 @@ import { openOrNull } from '../common/crypto/secret-box';
 import { IntegrationVerifyService } from './integration-verify.service';
 import { TYPE_TO_URL } from './integrations.service';
 import type { IntegrationTypeGql } from './integrations.models';
+import { listenKey } from './integration-listen';
 import { IntakeQueueService } from './intake-queue.service';
 import { IntakeQueueConsumer } from './intake-queue.consumer';
 import { SOURCE_FROM_URL } from './adapters';
@@ -270,6 +271,19 @@ export class WebhookController {
       return { status: 'rate_limited' };
     }
 
+    // ── 1a. A new Shopify connection being checked live (134). Matched by ID alone so a wrong
+    // token or secret can be reported to the person waiting; nothing becomes an order.
+    if (type === 'shopify' && (await this.cache.get(listenKey(id)))) {
+      const captured = await this.verify.capture(
+        id,
+        token,
+        req.get('X-Shopify-Hmac-Sha256'),
+        this.shopDomainHeader(req),
+        Buffer.isBuffer(req.body) ? req.body : Buffer.from(String(req.body ?? '')),
+      );
+      if (captured) return { status: 'received' };
+    }
+
     // ── 2. Authenticate by secret ────────────────────────────────────────────
     if (!token || token.length < 20 || token.length > 200) {
       return this.reject(id, 'missing or malformed token');
@@ -306,6 +320,11 @@ export class WebhookController {
     if (integration.blockedAt) {
       void this.shield.markDead(secretHash, 'blocked', WebhookShield.PAUSED_OR_ROTATED_TTL_SEC);
       return { status: 'rejected' };
+    }
+
+    // 134 — an unverified draft never creates orders and is never verified by passive traffic.
+    if (integration.verifyPending) {
+      return { status: 'ignored', message: 'integration is not verified yet' };
     }
 
     const raw = Buffer.isBuffer(req.body)

@@ -93,6 +93,11 @@ export const TYPE_FROM_URL = Object.fromEntries(
 ) as Record<string, IntegrationTypeGql>;
 export { TYPE_TO_URL };
 
+/** The store's webhook signing secret (Settings → Notifications → Webhooks): 64 hex characters. */
+export const SHOPIFY_SECRET_RE = /^[0-9a-f]{64}$/i;
+const SHOPIFY_SECRET_MESSAGE =
+  'That is not a Shopify signing secret. Copy the 64-character value (digits and letters a-f) from Settings → Notifications → Webhooks.';
+
 /** Which types receive an inbound webhook (and therefore hold a secret). */
 const PUSH_TYPES = new Set([
   IntegrationTypeGql.shopify,
@@ -313,7 +318,7 @@ export class IntegrationsService {
       IntegrationsService.TTL_SEC,
       async () => {
         const rows = await this.db.integration.findMany({
-          where: { userId, deletedAt: null },
+          where: { userId, deletedAt: null, verifyPending: false },
           orderBy: [{ status: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }],
           include: this.rowInclude(),
         });
@@ -375,6 +380,7 @@ export class IntegrationsService {
   ): Promise<IntegrationPageModel> {
     const where: Prisma.IntegrationWhereInput = {
       deletedAt: null,
+      verifyPending: false,
       ...(owner !== null
         ? { userId: Array.isArray(owner) ? { in: owner } : owner }
         : {}),
@@ -1111,6 +1117,24 @@ export class IntegrationsService {
         // field to null.
         await this.writeDocument(tx, type, targetId, document);
 
+        // 134. A new Shopify connection starts as a hidden draft. An abandoned draft of the same
+        // combination is archived first, so it can never block a fresh attempt (uq_int_combo).
+        const draft = type === IntegrationTypeGql.shopify;
+        if (draft) {
+          await tx.integration.updateMany({
+            where: {
+              userId: owner,
+              type: type as never,
+              countryId: input.countryId,
+              market: input.market as never,
+              feeProfileId,
+              verifyPending: true,
+              deletedAt: null,
+            },
+            data: { deletedAt: new Date() },
+          });
+        }
+
         const id = await this.newId();
         const secret = PUSH_TYPES.has(type) ? this.newSecret() : null;
         await tx.integration.create({
@@ -1127,6 +1151,7 @@ export class IntegrationsService {
             // ALWAYS created off. Only a successful Test Connection may set
             // `verifiedAt`, and `ck_int_verified` refuses `status` without it.
             status: false,
+            verifyPending: draft,
             secretHash: secret?.hash ?? null,
             secretRotatedAt: secret ? new Date() : null,
             ...this.targetColumn(type, targetId),
@@ -1335,6 +1360,9 @@ export class IntegrationsService {
     switch (type) {
       case IntegrationTypeGql.shopify: {
         const shopifySecretIn = input.shopifyAppSecret?.trim();
+        if (shopifySecretIn && !SHOPIFY_SECRET_RE.test(shopifySecretIn)) {
+          throw AppException.validation(SHOPIFY_SECRET_MESSAGE);
+        }
         const shopifySecretPatch = shopifySecretIn
           ? { apiSecretEnc: new Uint8Array(seal(shopifySecretIn)) }
           : {};
@@ -1352,9 +1380,7 @@ export class IntegrationsService {
         // A NEW Shopify integration must carry the store's app secret: it is what makes the webhook
         // exclusive to that store (every request must be HMAC-signed by Shopify with this key).
         if (!shopifySecretIn)
-          throw AppException.validation(
-            'Enter the Shopify app secret (Settings → Notifications → Webhooks → "Your webhooks will be signed with…"). It makes this URL accept requests from your store only.',
-          );
+          throw AppException.validation('Enter Shopify app secret first');
         const row = await tx.integrationShopify.create({
           data: {
             userId: owner,

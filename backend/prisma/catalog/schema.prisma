@@ -1027,6 +1027,9 @@ model Integration {
   /// 102. Saved by an operator → exempt from `uq_int_combo` (staff may add several per profile).
   allowMulti      Boolean                 @default(false) @map("allow_multi")
   verifiedAt      DateTime?               @map("verified_at") @db.Timestamp(0)
+  /// 134. A new Shopify connection that has not passed the live webhook check yet: hidden from
+  /// every list, never creates orders, becomes real only through `capture()`.
+  verifyPending   Boolean                 @default(false) @map("verify_pending")
   /// 112. Non-null = DISABLED: a hard server-side block on this integration's webhook token.
   /// Requests are dropped by WebhookShield before any body read / DB query. `status` is 0 while set.
   blockedAt       DateTime?               @map("blocked_at") @db.Timestamp(0)
