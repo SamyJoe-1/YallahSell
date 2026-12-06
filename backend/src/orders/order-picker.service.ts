@@ -323,10 +323,9 @@ export class OrderPickerService {
       merchantKey: order.merchantKey,
       active: true,
       deletedAt: null,
-      // Mirrors resolveSku: a SKU with no trader price has no cost basis and
-      // cannot be sold. Offering it would mean a line costed at zero, which
-      // inflates every profit figure on the order.
-      traderPrice: { not: null },
+      // Mirrors resolveSku: only a DROP-SHIPPING SKU needs a trader price.
+      // A wholesale (merchant-owned) SKU has none and is costed at zero.
+      ...(order.merchantKey === 0n ? { traderPrice: { not: null } } : {}),
       // `products`, singular relation with a plural name — that is how the
       // introspected schema names ProductSku's parent, and renaming it there
       // would touch every catalog query for a cosmetic gain.
@@ -418,7 +417,7 @@ export class OrderPickerService {
             order.merchantKey,
             page.map((s) => ({
               id: s.id,
-              traderPrice: s.traderPrice!,
+              traderPrice: s.traderPrice ?? new Prisma.Decimal(0),
               countryId: order.countryId,
             })),
           );
@@ -435,7 +434,7 @@ export class OrderPickerService {
       primaryMap = await this.sellPrices.primaryMap(
         page.map((s) => ({
           id: s.id,
-          traderPrice: s.traderPrice!,
+          traderPrice: s.traderPrice ?? new Prisma.Decimal(0),
           countryId: order.countryId,
         })),
       );
@@ -445,7 +444,7 @@ export class OrderPickerService {
       primaryMap = await this.sellPrices.primaryMap(
         page.map((s) => ({
           id: s.id,
-          traderPrice: s.traderPrice!,
+          traderPrice: s.traderPrice ?? new Prisma.Decimal(0),
           countryId: order.countryId,
         })),
         order.merchantKey,
@@ -505,7 +504,7 @@ export class OrderPickerService {
         merchantKey: order.merchantKey,
         active: true,
         deletedAt: null,
-        traderPrice: { not: null },
+        ...(order.merchantKey === 0n ? { traderPrice: { not: null } } : {}),
         products: { deletedAt: null, categoryId: { not: null } },
         ...(productIds ? { productId: { in: productIds } } : {}),
       },
