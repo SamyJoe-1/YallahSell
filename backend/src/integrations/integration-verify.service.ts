@@ -216,6 +216,7 @@ export class IntegrationVerifyService {
       case 'easy_order':
       case 'custom':
       case 'salla':
+      case 'lightfunnels':
         return this.awaitingFirstCall(row);
       case 'google_sheet':
         return this.testGoogleSheet(row);

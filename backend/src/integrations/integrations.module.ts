@@ -17,6 +17,9 @@ import { GoogleOAuthResolver } from './google-oauth.resolver';
 import { GoogleOAuthController } from './google-oauth.controller';
 import { GoogleSheetPollerService } from './google-sheet-poller.service';
 import { GoogleSheetsWriterService } from './google-sheets-writer.service';
+import { LightfunnelsService } from './lightfunnels.service';
+import { LightfunnelsController } from './lightfunnels.controller';
+import { LightfunnelsResolver } from './lightfunnels.resolver';
 import { WebhookController } from './webhook.controller';
 import { WebhookShield } from './webhook.shield';
 
@@ -66,7 +69,7 @@ import { WebhookShield } from './webhook.shield';
  */
 @Module({
   imports: [CacheModule, AuthModule, AuthzModule, OrdersModule],
-  controllers: [WebhookController, GoogleOAuthController],
+  controllers: [WebhookController, GoogleOAuthController, LightfunnelsController],
   providers: [
     IntegrationsResolver,
     IntegrationsService,
@@ -77,6 +80,8 @@ import { WebhookShield } from './webhook.shield';
     IntakePurgeService,
     GoogleOAuthService,
     GoogleOAuthResolver,
+    LightfunnelsService,
+    LightfunnelsResolver,
     GoogleSheetsWriterService,
     GoogleSheetPollerService,
     AutoDispatchService,

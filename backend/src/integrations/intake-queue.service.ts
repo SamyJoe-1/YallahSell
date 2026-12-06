@@ -477,6 +477,7 @@ const INTEGRATION_SOURCE_SELECT = {
   shopify: { select: { storefrontUrl: true, shopDomain: true } },
   easyOrder: { select: { storefrontUrl: true, shopDomain: true } },
   salla: { select: { storefrontUrl: true } },
+  lightfunnels: { select: { storefrontUrl: true } },
   custom: { select: { platformUrl: true } },
   googleSheet: { select: { spreadsheetId: true } },
 } satisfies Prisma.IntegrationSelect;
@@ -493,6 +494,7 @@ function sourceUrlOf(i: IntegrationSource): string | null {
     i.shopify?.storefrontUrl ??
     i.easyOrder?.storefrontUrl ??
     i.salla?.storefrontUrl ??
+    i.lightfunnels?.storefrontUrl ??
     i.custom?.platformUrl ??
     i.shopify?.shopDomain ??
     i.easyOrder?.shopDomain ??

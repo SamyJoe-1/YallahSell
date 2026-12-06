@@ -43,6 +43,7 @@ export enum IntegrationTypeGql {
   easy_order = 'easy_order',
   custom = 'custom',
   salla = 'salla',
+  lightfunnels = 'lightfunnels',
 }
 registerEnumType(IntegrationTypeGql, {
   name: 'IntegrationType',

@@ -1050,6 +1050,7 @@ model Integration {
   customId        Int?                    @map("custom_id") @db.UnsignedInt
   googleSheetId   Int?                    @map("google_sheet_id") @db.UnsignedInt
   sallaId         Int?                    @map("salla_id") @db.UnsignedInt
+  lightfunnelsId  Int?                    @map("lightfunnels_id") @db.UnsignedInt
   /// Denormalized ingest counters. "Has this connection ever delivered
   /// anything?" is the first question asked of an integration, and it must not
   /// become a COUNT over the leads table once that table is large.
@@ -1074,7 +1075,8 @@ model Integration {
   googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_gsheet")
   shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_shopify")
   salla           IntegrationSalla?       @relation(fields: [sallaId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_salla")
-  feeProfile      ProfileFee              @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_int_profile")
+  lightfunnels    IntegrationLightfunnels? @relation(fields: [lightfunnelsId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_lightfunnels")
+  feeProfile     ProfileFee              @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_int_profile")
   orders          Order[]
   intakeJobs      IntegrationIntakeJob[]
 
@@ -1089,6 +1091,7 @@ model Integration {
   @@index([googleSheetId], map: "idx_int_gsheet")
   @@index([shopifyId], map: "idx_int_shopify")
   @@index([sallaId], map: "idx_int_salla")
+  @@index([lightfunnelsId], map: "idx_int_lightfunnels")
   @@map("integrations")
 }
 
@@ -1136,6 +1139,24 @@ model IntegrationSalla {
 
   @@index([userId], map: "idx_salla_user")
   @@map("integration_salla")
+}
+
+/// Lightfunnels (136). Installed from inside Lightfunnels (OAuth app); order/confirmed is the only
+/// order event consumed. `accountId` is PLATFORM-ASSERTED (`node.account_id` of every order payload),
+/// claimed on the first one; UNIQUE = one Lightfunnels account feeds one connection. No OAuth tokens
+/// are kept — the payload carries the whole order.
+model IntegrationLightfunnels {
+  id            Int           @id @default(autoincrement()) @db.UnsignedInt
+  userId        BigInt        @map("user_id") @db.UnsignedBigInt
+  storeName     String        @map("store_name") @db.VarChar(160)
+  storefrontUrl String?       @map("storefront_url") @db.VarChar(512)
+  accountId     String?       @unique(map: "uq_lf_account") @map("account_id") @db.VarChar(64)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  integrations  Integration[]
+
+  @@index([userId], map: "idx_lf_user")
+  @@map("integration_lightfunnels")
 }
 
 /// EasyOrder. Verification is PASSIVE ONLY — it publishes no admin API we can
@@ -3342,6 +3363,7 @@ enum IntegrationType {
   easy_order   @map("easy-order")
   custom
   salla
+  lightfunnels
 
   @@map("integration_type")
 }
@@ -3356,6 +3378,7 @@ enum IntegrationIntakeSource {
   google_sheet @map("google-sheet")
   excel
   salla
+  lightfunnels
 
   @@map("integration_intake_source")
 }

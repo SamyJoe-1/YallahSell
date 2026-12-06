@@ -17,6 +17,11 @@ export {
   sallaOrderData,
   type SallaAdapterConfig,
 } from './salla.adapter';
+export {
+  lightfunnelsAdapter,
+  lightfunnelsOrderNode,
+  type LightfunnelsAdapterConfig,
+} from './lightfunnels.adapter';
 export { customAdapter, type CustomAdapterConfig } from './custom.adapter';
 export { sheetAdapter, type SheetAdapterConfig } from './sheet.adapter';
 
@@ -36,6 +41,7 @@ export const SOURCE_FROM_URL: Record<string, QueuedIntakeSource> = {
   custom: 'custom',
   'google-sheet': 'google_sheet',
   salla: 'salla',
+  lightfunnels: 'lightfunnels',
 };
 
 /** Prisma enum wire value (`easy-order`) → intake source. */
@@ -46,6 +52,7 @@ export const SOURCE_FROM_DB: Record<string, QueuedIntakeSource> = {
   'google-sheet': 'google_sheet',
   excel: 'excel',
   salla: 'salla',
+  lightfunnels: 'lightfunnels',
 };
 
 /**

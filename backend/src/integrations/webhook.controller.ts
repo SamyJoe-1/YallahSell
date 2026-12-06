@@ -15,7 +15,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { openOrNull } from '../common/crypto/secret-box';
 import { IntegrationVerifyService } from './integration-verify.service';
-import { TYPE_TO_URL } from './integrations.service';
+import { IntegrationsService, TYPE_TO_URL } from './integrations.service';
 import type { IntegrationTypeGql } from './integrations.models';
 import { listenKey } from './integration-listen';
 import { IntakeQueueService } from './intake-queue.service';
@@ -262,6 +262,8 @@ export class WebhookController {
     @Param('id') id: string,
     @Query('t') token: string | undefined,
     @Req() req: Request,
+    /** Lightfunnels only: `uninstall` marks the `app/uninstalled` webhook we registered. */
+    @Query('e') event?: string,
   ): Promise<{ status: string; message?: string }> {
     const started = Date.now();
 
@@ -292,7 +294,7 @@ export class WebhookController {
 
     const integration = await this.db.integration.findFirst({
       where: { secretHash, deletedAt: null },
-      include: { shopify: true, easyOrder: true, custom: true, salla: true },
+      include: { shopify: true, easyOrder: true, custom: true, salla: true, lightfunnels: true },
     });
     // The id in the path must ALSO match. The secret alone identifies the row,
     // so this only catches a mismatched pairing — but a URL whose two halves
@@ -422,6 +424,70 @@ export class WebhookController {
       }
     }
 
+    // ── 3c. Lightfunnels: app-secret HMAC, uninstall, account identity ───────
+    // Both webhooks we registered at install land here (`order/confirmed`, and
+    // `app/uninstalled` marked `?e=uninstall`). The URL token only addresses the
+    // connection; the HMAC (keyed with the app's client secret) proves Lightfunnels sent it.
+    let lfEventId: string | null = null;
+    if (type === 'lightfunnels') {
+      const appSecret = process.env.LIGHTFUNNELS_CLIENT_SECRET?.trim();
+      if (!appSecret) {
+        WebhookController.logger.error(
+          'LIGHTFUNNELS_CLIENT_SECRET is not set — rejecting the Lightfunnels webhook.',
+        );
+        return { status: 'rejected' };
+      }
+      if (!this.lightfunnelsHmacOk(appSecret, req, raw)) {
+        return this.reject(id, 'Lightfunnels HMAC verification failed');
+      }
+      let node: Record<string, any> | null = null;
+      try {
+        const v: any = JSON.parse(raw.toString('utf8'));
+        const n: unknown = v?.node;
+        node = n && typeof n === 'object' && !Array.isArray(n) ? (n as Record<string, any>) : null;
+      } catch {
+        node = null;
+      }
+      if (!node) return this.reject(id, 'Lightfunnels body has no node');
+
+      const lf = integration.lightfunnels;
+      const sentAccount = typeof node.account_id === 'string' ? node.account_id.slice(0, 64) : null;
+
+      if (event === 'uninstall') {
+        // `node.id` is the account that uninstalled. Once claimed, only that account may pause us.
+        if (lf?.accountId && typeof node.id === 'string' && node.id !== lf.accountId) {
+          return this.reject(id, 'Lightfunnels uninstall for a different account');
+        }
+        await this.db.integration.update({
+          where: { id },
+          data: { status: false },
+        });
+        await this.cache.bumpVersion(IntegrationsService.NS);
+        WebhookController.logger.log(`Lightfunnels app uninstalled — integration ${id} paused.`);
+        return { status: 'ok', message: 'uninstalled' };
+      }
+
+      // Once an account is claimed, a payload from a DIFFERENT account on this URL is a
+      // leaked/misused URL, not an order for this connection.
+      if (lf?.accountId && sentAccount && lf.accountId !== sentAccount) {
+        return this.reject(id, 'Lightfunnels account mismatch');
+      }
+      if (lf && !lf.accountId && sentAccount) {
+        try {
+          await this.db.integrationLightfunnels.update({
+            where: { id: lf.id },
+            data: { accountId: sentAccount },
+          });
+        } catch {
+          // uq_lf_account: that Lightfunnels account already feeds another connection.
+          return this.reject(id, 'Lightfunnels account is already connected elsewhere');
+        }
+      }
+      if (typeof node.id === 'string') {
+        lfEventId = `order/confirmed:${node.id}`.slice(0, 100);
+      }
+    }
+
     // A paused connection authenticates fine and is simply not accepting work.
     // Checked AFTER authentication so that "is this integration off?" is not
     // answerable by an unauthenticated caller.
@@ -430,7 +496,7 @@ export class WebhookController {
     }
 
     // ── 4. Replay / idempotency ──────────────────────────────────────────────
-    const eventId = sallaEventId ?? this.eventId(req, raw);
+    const eventId = sallaEventId ?? lfEventId ?? this.eventId(req, raw);
     if (eventId) {
       const key = `int:seen:${id}:${eventId}`;
       let firstTime: boolean;
@@ -675,6 +741,30 @@ export class WebhookController {
    * distinct orders differing in no byte at all would be indistinguishable to
    * any observer, including the merchant.
    */
+  /**
+   * `lightfunnels-hmac` = base64 HMAC-SHA256 keyed with the app's client secret. Lightfunnels
+   * documents it over `JSON.stringify(parsedBody)`, so the raw bytes are tried first and the
+   * re-serialised body second (they differ only when the sender's whitespace/key order does).
+   */
+  private lightfunnelsHmacOk(secret: string, req: Request, raw: Buffer): boolean {
+    const sent = req.get('lightfunnels-hmac')?.trim();
+    if (!sent) return false;
+    const sentBuf = Buffer.from(sent, 'utf8');
+    const matches = (payload: Buffer | string): boolean => {
+      const expected = Buffer.from(
+        createHmac('sha256', secret).update(payload).digest('base64'),
+        'utf8',
+      );
+      return expected.length === sentBuf.length && timingSafeEqual(expected, sentBuf);
+    };
+    if (matches(raw)) return true;
+    try {
+      return matches(JSON.stringify(JSON.parse(raw.toString('utf8'))));
+    } catch {
+      return false;
+    }
+  }
+
   private eventId(req: Request, raw: Buffer): string | null {
     const shopifyId = req.get('X-Shopify-Webhook-Id');
     if (shopifyId) return shopifyId.slice(0, 100);

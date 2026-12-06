@@ -69,6 +69,16 @@ export function PlatformLogo({
         </svg>
       );
 
+    // Lightfunnels — a neutral funnel mark (installed from inside Lightfunnels; never offered in
+    // the wizard picker, but a connected store still shows in the merchant's list).
+    case "lightfunnels":
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="6" y="6" width="36" height="36" rx="8" fill="#F97316" />
+          <path d="M13 15h22l-8 10v8l-6 2V25l-8-10z" fill="#fff" />
+        </svg>
+      );
+
     // Custom webhook — a generic "connect anything" mark.
     case "custom":
       return (

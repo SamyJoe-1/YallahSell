@@ -13,6 +13,7 @@ const BRAND: Record<IntegrationType, string> = {
   easy_order: "#2563EB",
   custom: "#7C3AED",
   google_sheet: "#0D9488",
+  lightfunnels: "#F97316",
 };
 
 /** Logo + name on a chip tinted with the platform's own colour. */

@@ -44,6 +44,7 @@ export enum IntakeJobSourceGql {
   google_sheet = 'google_sheet',
   excel = 'excel',
   salla = 'salla',
+  lightfunnels = 'lightfunnels',
 }
 registerEnumType(IntakeJobSourceGql, { name: 'IntakeJobSource' });
 

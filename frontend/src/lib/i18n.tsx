@@ -427,6 +427,7 @@ const en = {
   "type.easyOrder": "EasyOrder",
   "type.custom": "Custom platform",
   "type.googleSheet": "Google Sheet",
+  "type.lightfunnels": "Lightfunnels",
   // The mapping editor. `intKey.*` mirrors the closed vocabulary in
   // backend/src/integrations/integration-keys.ts — the STORED keys are frozen
   // strings ("COD Amount"), these are only what a human reads.
@@ -2223,6 +2224,7 @@ const ar: Record<MessageKey, string> = {
   "type.easyOrder": "إيزي أوردر",
   "type.custom": "منصة مخصصة",
   "type.googleSheet": "جوجل شيت",
+  "type.lightfunnels": "لايت فانلز",
   "intKey.reference": "الرقم المرجعي",
   "intKey.name": "اسم العميل",
   "intKey.phone": "الهاتف",

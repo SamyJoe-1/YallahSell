@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { LocaleProvider, useI18n } from "@/lib/i18n";
 import { me, logout, needsProfileCompletion, type AuthUser } from "@/lib/api/auth";
 import { authStore } from "@/lib/auth-store";
+import { pendingLightfunnelsGrant } from "@/lib/lightfunnelsGrant";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { Sidebar } from "./Sidebar";
 import { Navbar } from "./Navbar";
@@ -160,6 +161,15 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           // Missing phone/country (Google sign-in) → forced form, no dashboard.
           if (needsProfileCompletion(u)) {
             go("/complete-profile");
+            return;
+          }
+          // A Lightfunnels install is waiting for its setup screen (136): the OAuth redirect
+          // arrived before this person was logged in, and login keeps no return URL.
+          if (
+            pendingLightfunnelsGrant() &&
+            window.location.pathname !== "/lightfunnels/setup"
+          ) {
+            go("/lightfunnels/setup");
             return;
           }
           done = true;

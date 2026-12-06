@@ -68,6 +68,7 @@ import {
   customAdapter,
   easyOrderAdapter,
   sallaAdapter,
+  lightfunnelsAdapter,
   parseJsonObject,
   sheetAdapter,
   shopifyAdapter,
@@ -148,6 +149,7 @@ export class OrderIngestService {
         shopify: { select: { storefrontUrl: true, storeName: true } },
         easyOrder: { select: { storefrontUrl: true, storeName: true } },
         salla: { select: { storefrontUrl: true, storeName: true } },
+        lightfunnels: { select: { storefrontUrl: true, storeName: true } },
         custom: { select: { document: true, platformUrl: true, platformName: true } },
         googleSheet: {
           select: {
@@ -408,6 +410,7 @@ export class OrderIngestService {
       integ.shopify?.storeName ??
       integ.easyOrder?.storeName ??
       integ.salla?.storeName ??
+      integ.lightfunnels?.storeName ??
       integ.custom?.platformName ??
       integ.googleSheet?.spreadsheetTitle ??
       integ.googleSheet?.sheetName ??
@@ -614,6 +617,7 @@ export class OrderIngestService {
       shopify: { storefrontUrl: string | null } | null;
       easyOrder: { storefrontUrl: string | null } | null;
       salla: { storefrontUrl: string | null } | null;
+      lightfunnels: { storefrontUrl: string | null } | null;
       custom: { document: Prisma.JsonValue; platformUrl: string | null } | null;
       googleSheet: {
         columnMapping: Prisma.JsonValue;
@@ -630,6 +634,10 @@ export class OrderIngestService {
       case 'salla':
         return sallaAdapter(body as Record<string, any>, {
           storefrontUrl: integ.salla?.storefrontUrl ?? null,
+        });
+      case 'lightfunnels':
+        return lightfunnelsAdapter(body as Record<string, any>, {
+          storefrontUrl: integ.lightfunnels?.storefrontUrl ?? null,
         });
       case 'easy_order':
         return easyOrderAdapter(body as Record<string, any>, {

@@ -131,6 +131,13 @@ services:
       # registered redirect URI on the OAuth client and carry the /api prefix.
       GOOGLE_SHEETS_CALLBACK_URL: ${GOOGLE_SHEETS_CALLBACK_URL:-https://${APP_DOMAIN}/api/integrations/google/callback}
 
+      # Lightfunnels app (136). Client id/secret come from the Lightfunnels Partners app page; the
+      # secret also signs every Lightfunnels webhook (`lightfunnels-hmac`). The redirect URI must be
+      # byte-identical to one whitelisted in the app configuration. Unset secret => webhooks rejected.
+      LIGHTFUNNELS_CLIENT_ID: ${LIGHTFUNNELS_CLIENT_ID:-}
+      LIGHTFUNNELS_CLIENT_SECRET: ${LIGHTFUNNELS_CLIENT_SECRET:-}
+      LIGHTFUNNELS_REDIRECT_URI: ${LIGHTFUNNELS_REDIRECT_URI:-https://${APP_DOMAIN}/api/integrations/lightfunnels/callback}
+
       # Cache-flush → storefront revalidation. Container-to-container, so it
       # goes direct and never leaves the host or touches TLS.
       NEXT_REVALIDATE_URL: http://products-frontend:3001/api/revalidate

@@ -86,6 +86,7 @@ const TYPE_TO_URL: Record<IntegrationTypeGql, string> = {
   [IntegrationTypeGql.easy_order]: 'easy-order',
   [IntegrationTypeGql.custom]: 'custom',
   [IntegrationTypeGql.salla]: 'salla',
+  [IntegrationTypeGql.lightfunnels]: 'lightfunnels',
 };
 /** URL spelling → GraphQL/Prisma value. Used by the webhook route only. */
 export const TYPE_FROM_URL = Object.fromEntries(
@@ -104,6 +105,7 @@ const PUSH_TYPES = new Set([
   IntegrationTypeGql.easy_order,
   IntegrationTypeGql.custom,
   IntegrationTypeGql.salla,
+  IntegrationTypeGql.lightfunnels,
 ]);
 /** Which types carry a merchant-authored field mapping. */
 const MAPPED_TYPES = new Set([
@@ -146,7 +148,7 @@ const MAPPED_TYPES = new Set([
 @Injectable()
 export class IntegrationsService {
   private static readonly logger = new Logger(IntegrationsService.name);
-  private static readonly NS = 'int';
+  static readonly NS = 'int';
   private static readonly TTL_SEC = 86_400;
   /** Collision retries for the 7-digit id. See the migration header. */
   private static readonly ID_ATTEMPTS = 12;
@@ -396,6 +398,7 @@ export class IntegrationsService {
               { easyOrder: { storeName: { contains: args.search.trim() } } },
               { custom: { platformName: { contains: args.search.trim() } } },
               { salla: { storeName: { contains: args.search.trim() } } },
+              { lightfunnels: { storeName: { contains: args.search.trim() } } },
             ],
           }
         : {}),
@@ -491,6 +494,7 @@ export class IntegrationsService {
           webhookSecretEnc: true,
         },
       },
+      lightfunnels: { select: { id: true, storeName: true, storefrontUrl: true } },
       custom: { select: { id: true, platformName: true, platformUrl: true } },
       googleSheet: { include: { oauthAccount: { select: { id: true, email: true } } } },
       _count: { select: { products: true } },
@@ -541,6 +545,7 @@ export class IntegrationsService {
         r.shopify?.storeName ??
         r.easyOrder?.storeName ??
         r.salla?.storeName ??
+        r.lightfunnels?.storeName ??
         r.custom?.platformName ??
         r.googleSheet?.sheetName ??
         undefined,
@@ -548,6 +553,7 @@ export class IntegrationsService {
         r.shopify?.storefrontUrl ??
         r.easyOrder?.storefrontUrl ??
         r.salla?.storefrontUrl ??
+        r.lightfunnels?.storefrontUrl ??
         r.custom?.platformUrl ??
         undefined,
       shopDomain: r.shopify?.shopDomain ?? r.easyOrder?.shopDomain ?? undefined,
@@ -1006,6 +1012,8 @@ export class IntegrationsService {
   async save(
     input: SaveIntegrationInput,
     actorId: bigint,
+    /** Server-internal only (never reachable from GraphQL): the Lightfunnels install path. */
+    opts?: { lightfunnelsInstall?: boolean },
   ): Promise<IntegrationSecretModel> {
     const isOperator = await this.authz.hasAny(actorId, [
       'integrations.viewAll',
@@ -1068,6 +1076,15 @@ export class IntegrationsService {
     if (existing && input.type !== type) {
       throw AppException.validation(
         'An integration’s type cannot be changed. Create a new one instead.',
+      );
+    }
+
+    // A Lightfunnels connection is born only from the install flow (OAuth proved the store);
+    // the wizard mutation can edit one but never create one.
+    const isLf = type === IntegrationTypeGql.lightfunnels;
+    if (isLf && !existing && !opts?.lightfunnelsInstall) {
+      throw AppException.validation(
+        'Lightfunnels connects from inside Lightfunnels: install the YallahSell app there.',
       );
     }
 
@@ -1148,9 +1165,12 @@ export class IntegrationsService {
             feeProfileId,
             // 102. Operators may add several per profile; merchants stay at one.
             allowMulti: isOperator,
-            // ALWAYS created off. Only a successful Test Connection may set
-            // `verifiedAt`, and `ck_int_verified` refuses `status` without it.
-            status: false,
+            // Created off. Only a successful Test Connection may set `verifiedAt`, and
+            // `ck_int_verified` refuses `status` without it. EXCEPTION: Lightfunnels — the
+            // OAuth install already proved the store, and the order webhook is registered
+            // right after this transaction, so it is born verified and live.
+            status: isLf,
+            verifiedAt: isLf ? new Date() : null,
             verifyPending: draft,
             secretHash: secret?.hash ?? null,
             secretRotatedAt: secret ? new Date() : null,
@@ -1337,6 +1357,7 @@ export class IntegrationsService {
       shopifyId: number | null;
       easyOrderId: number | null;
       sallaId: number | null;
+      lightfunnelsId: number | null;
       customId: number | null;
       googleSheetId: number | null;
     } | null,
@@ -1453,6 +1474,27 @@ export class IntegrationsService {
             storefrontUrl: input.storefrontUrl?.trim() || null,
             ...secretPatch,
             ...merchantPatch,
+          },
+        });
+        return row.id;
+      }
+
+      case IntegrationTypeGql.lightfunnels: {
+        if (existing?.lightfunnelsId) {
+          await tx.integrationLightfunnels.update({
+            where: { id: existing.lightfunnelsId },
+            data: {
+              storeName: name,
+              storefrontUrl: input.storefrontUrl?.trim() || null,
+            },
+          });
+          return existing.lightfunnelsId;
+        }
+        const row = await tx.integrationLightfunnels.create({
+          data: {
+            userId: owner,
+            storeName: name,
+            storefrontUrl: input.storefrontUrl?.trim() || null,
           },
         });
         return row.id;
@@ -1612,6 +1654,8 @@ export class IntegrationsService {
         return { easyOrderId: id };
       case IntegrationTypeGql.salla:
         return { sallaId: id };
+      case IntegrationTypeGql.lightfunnels:
+        return { lightfunnelsId: id };
       case IntegrationTypeGql.custom:
         return { customId: id };
       case IntegrationTypeGql.google_sheet:

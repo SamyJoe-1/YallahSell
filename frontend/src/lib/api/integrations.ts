@@ -14,7 +14,8 @@ export type IntegrationType =
   | "shopify"
   | "easy_order"
   | "custom"
-  | "google_sheet";
+  | "google_sheet"
+  | "lightfunnels";
 export type IntegrationMarket = "dropshipping" | "wholesale";
 export type IntegrationState = "pending" | "live" | "paused" | "disabled";
 
@@ -281,6 +282,28 @@ export async function saveIntegration(
     { auth: true },
   );
   return res.saveIntegration;
+}
+
+/**
+ * Finish a Lightfunnels install (136): the server consumes the one-time grant, creates the
+ * connection and registers the order webhook with Lightfunnels. Returns the integration id.
+ */
+export async function connectLightfunnels(input: {
+  grant: string;
+  storeName: string;
+  countryId: number;
+  market: IntegrationMarket;
+  feeProfileId: number;
+  skuIds: string[];
+}): Promise<string> {
+  const res = await gql<{ connectLightfunnels: string }>(
+    `mutation ConnectLightfunnels($input: ConnectLightfunnelsInput!) {
+       connectLightfunnels(input: $input)
+     }`,
+    { input },
+    { auth: true },
+  );
+  return res.connectLightfunnels;
 }
 
 export async function toggleIntegration(
@@ -592,6 +615,7 @@ export const TYPE_LABEL: Record<IntegrationType, MessageKey> = {
   easy_order: "type.easyOrder",
   custom: "type.custom",
   google_sheet: "type.googleSheet",
+  lightfunnels: "type.lightfunnels",
 };
 
 export const MARKET_LABEL: Record<IntegrationMarket, MessageKey> = {
