@@ -107,7 +107,12 @@ describe('WebhookController — lightfunnels', () => {
         findFirst: jest.fn().mockResolvedValue(row),
         update: jest.fn().mockResolvedValue({}),
       },
-      integrationLightfunnels: { update: jest.fn().mockResolvedValue({}) },
+      integrationLightfunnels: {
+        update: jest.fn().mockResolvedValue({}),
+        // Default: the account is held by a connection that is still LIVE.
+        findUnique: jest.fn().mockResolvedValue({ id: 99, integrations: [{ id: 'live' }] }),
+      },
+      $transaction: jest.fn().mockResolvedValue([]),
     };
     const cache = {
       isUp: false,
@@ -197,6 +202,21 @@ describe('WebhookController — lightfunnels', () => {
     const out = await ctl.receive('lightfunnels', '1234567', TOKEN, signed(order) as never);
     expect(out.status).toBe('rejected');
     expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('moves the account claim off a DELETED connection so a reinstall works', async () => {
+    const { ctl, db, queue } = build();
+    db.integrationLightfunnels.update.mockRejectedValueOnce(new Error('P2002'));
+    db.integrationLightfunnels.findUnique.mockResolvedValue({ id: 99, integrations: [] });
+    const out = await ctl.receive('lightfunnels', '1234567', TOKEN, signed(order) as never);
+    expect(out.status).toBe('ok');
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.integrationLightfunnels.update).toHaveBeenCalledWith({ where: { id: 99 }, data: { accountId: null } });
+    expect(db.integrationLightfunnels.update).toHaveBeenCalledWith({
+      where: { id: 5 },
+      data: { accountId: 'account_QWNjb3VudDox' },
+    });
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 
   it('pauses the integration on app/uninstalled and enqueues nothing', async () => {

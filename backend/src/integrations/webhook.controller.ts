@@ -473,13 +473,8 @@ export class WebhookController {
         return this.reject(id, 'Lightfunnels account mismatch');
       }
       if (lf && !lf.accountId && sentAccount) {
-        try {
-          await this.db.integrationLightfunnels.update({
-            where: { id: lf.id },
-            data: { accountId: sentAccount },
-          });
-        } catch {
-          // uq_lf_account: that Lightfunnels account already feeds another connection.
+        if (!(await this.claimLightfunnelsAccount(lf.id, sentAccount))) {
+          // uq_lf_account: that Lightfunnels account already feeds another LIVE connection.
           return this.reject(id, 'Lightfunnels account is already connected elsewhere');
         }
       }
@@ -741,6 +736,40 @@ export class WebhookController {
    * distinct orders differing in no byte at all would be indistinguishable to
    * any observer, including the merchant.
    */
+  /**
+   * Claim a Lightfunnels account for this connection (`uq_lf_account`).
+   *
+   * A DELETED integration only soft-deletes its row — its Lightfunnels record keeps the account
+   * id. Without the release below, uninstalling, deleting and reinstalling would leave the new
+   * connection refused forever. So when the holder has no LIVE integration left, the claim moves
+   * to the new one; a holder with a live integration still wins (one account, one live store).
+   */
+  private async claimLightfunnelsAccount(targetId: number, accountId: string): Promise<boolean> {
+    try {
+      await this.db.integrationLightfunnels.update({
+        where: { id: targetId },
+        data: { accountId },
+      });
+      return true;
+    } catch {
+      /* held by another row — see below */
+    }
+    const holder = await this.db.integrationLightfunnels.findUnique({
+      where: { accountId },
+      select: { id: true, integrations: { where: { deletedAt: null }, select: { id: true }, take: 1 } },
+    });
+    if (!holder || holder.id === targetId || holder.integrations.length > 0) return false;
+    try {
+      await this.db.$transaction([
+        this.db.integrationLightfunnels.update({ where: { id: holder.id }, data: { accountId: null } }),
+        this.db.integrationLightfunnels.update({ where: { id: targetId }, data: { accountId } }),
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * `lightfunnels-hmac` = base64 HMAC-SHA256 keyed with the app's client secret. Lightfunnels
    * documents it over `JSON.stringify(parsedBody)`, so the raw bytes are tried first and the
