@@ -96,6 +96,16 @@ export { TYPE_TO_URL };
 
 /** The store's webhook signing secret (Settings → Notifications → Webhooks): 64 hex characters. */
 export const SHOPIFY_SECRET_RE = /^[0-9a-f]{64}$/i;
+
+/** 137 — what an OAuth install hands `save` so the new Shopify row is born app-managed. */
+export interface ShopifyAppTarget {
+  shopDomain: string;
+  adminTokenEnc: Uint8Array;
+  refreshTokenEnc: Uint8Array | null;
+  tokenExpiresAt: Date;
+  refreshExpiresAt: Date | null;
+  scopes: string;
+}
 const SHOPIFY_SECRET_MESSAGE =
   'That is not a Shopify signing secret. Copy the 64-character value (digits and letters a-f) from Settings → Notifications → Webhooks.';
 
@@ -1013,7 +1023,7 @@ export class IntegrationsService {
     input: SaveIntegrationInput,
     actorId: bigint,
     /** Server-internal only (never reachable from GraphQL): the Lightfunnels install path. */
-    opts?: { lightfunnelsInstall?: boolean },
+    opts?: { lightfunnelsInstall?: boolean; shopifyApp?: ShopifyAppTarget },
   ): Promise<IntegrationSecretModel> {
     const isOperator = await this.authz.hasAny(actorId, [
       'integrations.viewAll',
@@ -1102,6 +1112,7 @@ export class IntegrationsService {
           owner,
           actorId,
           existing,
+          opts?.shopifyApp,
         );
 
         if (existing) {
@@ -1136,7 +1147,8 @@ export class IntegrationsService {
 
         // 134. A new Shopify connection starts as a hidden draft. An abandoned draft of the same
         // combination is archived first, so it can never block a fresh attempt (uq_int_combo).
-        const draft = type === IntegrationTypeGql.shopify;
+        // 137: an app-installed store is NOT a draft — OAuth already proved the shop.
+        const draft = type === IntegrationTypeGql.shopify && !opts?.shopifyApp;
         if (draft) {
           await tx.integration.updateMany({
             where: {
@@ -1169,8 +1181,8 @@ export class IntegrationsService {
             // `ck_int_verified` refuses `status` without it. EXCEPTION: Lightfunnels — the
             // OAuth install already proved the store, and the order webhook is registered
             // right after this transaction, so it is born verified and live.
-            status: isLf,
-            verifiedAt: isLf ? new Date() : null,
+            status: isLf || !!opts?.shopifyApp,
+            verifiedAt: isLf || opts?.shopifyApp ? new Date() : null,
             verifyPending: draft,
             secretHash: secret?.hash ?? null,
             secretRotatedAt: secret ? new Date() : null,
@@ -1361,6 +1373,7 @@ export class IntegrationsService {
       customId: number | null;
       googleSheetId: number | null;
     } | null,
+    shopifyApp?: ShopifyAppTarget,
   ): Promise<number> {
     const storeName = input.storeName?.trim();
 
@@ -1397,6 +1410,25 @@ export class IntegrationsService {
             },
           });
           return existing.shopifyId;
+        }
+        // 137. Installed through OUR app: the shop domain is OAuth-proven and webhooks are signed with
+        // our own client secret, so there is no per-store secret to ask for.
+        if (shopifyApp) {
+          const row = await tx.integrationShopify.create({
+            data: {
+              userId: owner,
+              storeName: name,
+              storefrontUrl: input.storefrontUrl?.trim() || null,
+              shopDomain: shopifyApp.shopDomain,
+              appManaged: true,
+              adminTokenEnc: new Uint8Array(shopifyApp.adminTokenEnc),
+              refreshTokenEnc: shopifyApp.refreshTokenEnc ? new Uint8Array(shopifyApp.refreshTokenEnc) : null,
+              tokenExpiresAt: shopifyApp.tokenExpiresAt,
+              refreshExpiresAt: shopifyApp.refreshExpiresAt,
+              scopes: shopifyApp.scopes,
+            },
+          });
+          return row.id;
         }
         // A NEW Shopify integration must carry the store's app secret: it is what makes the webhook
         // exclusive to that store (every request must be HMAC-signed by Shopify with this key).

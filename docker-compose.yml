@@ -138,6 +138,15 @@ services:
       LIGHTFUNNELS_CLIENT_SECRET: ${LIGHTFUNNELS_CLIENT_SECRET:-}
       LIGHTFUNNELS_REDIRECT_URI: ${LIGHTFUNNELS_REDIRECT_URI:-https://${APP_DOMAIN}/api/integrations/lightfunnels/callback}
 
+      # Official Shopify app (137). Client id/secret come from the Shopify Dev Dashboard app's
+      # Settings page; the secret also signs every webhook of an app-installed store. The redirect URI
+      # must be byte-identical to one listed in the app version. Any of the three unset => the app is
+      # inert (install refuses, app-managed webhooks are rejected). Scopes are comma separated.
+      SHOPIFY_APP_CLIENT_ID: ${SHOPIFY_APP_CLIENT_ID:-}
+      SHOPIFY_APP_CLIENT_SECRET: ${SHOPIFY_APP_CLIENT_SECRET:-}
+      SHOPIFY_APP_REDIRECT_URI: ${SHOPIFY_APP_REDIRECT_URI:-https://${APP_DOMAIN}/api/integrations/shopify-app/callback}
+      SHOPIFY_APP_SCOPES: ${SHOPIFY_APP_SCOPES:-read_orders,read_products}
+
       # Cache-flush → storefront revalidation. Container-to-container, so it
       # goes direct and never leaves the host or touches TLS.
       NEXT_REVALIDATE_URL: http://products-frontend:3001/api/revalidate

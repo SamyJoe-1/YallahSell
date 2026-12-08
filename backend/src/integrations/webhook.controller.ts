@@ -339,6 +339,23 @@ export class WebhookController {
       if (verdict === 'invalid') {
         return this.reject(id, 'HMAC verification failed');
       }
+      // 137 — `app/uninstalled` (subscribed with `&e=uninstall`) on an app-managed store: pause it and
+      // drop the tokens. HMAC + domain exclusivity below already proved who sent it, so it runs after
+      // them; it is placed here only for the HMAC verdict and answers before any order handling.
+      if (event === 'uninstall' && integration.shopify?.appManaged) {
+        const sentShop = req.get('X-Shopify-Shop-Domain')?.trim().toLowerCase();
+        if (sentShop !== integration.shopify.shopDomain?.toLowerCase()) {
+          return this.reject(id, 'shop domain does not match this integration');
+        }
+        await this.db.integration.update({ where: { id }, data: { status: false } });
+        await this.db.integrationShopify.update({
+          where: { id: integration.shopify.id },
+          data: { adminTokenEnc: null, refreshTokenEnc: null, tokenExpiresAt: null, refreshExpiresAt: null },
+        });
+        await this.cache.bumpVersion(IntegrationsService.NS);
+        WebhookController.logger.log(`Shopify app uninstalled — integration ${id} paused.`);
+        return { status: 'ok', message: 'uninstalled' };
+      }
       // EXCLUSIVE TO ITS STORE: a verified integration only accepts the shop domain it proved at
       // verification. (HMAC with that store's own app secret already proves who signed; this also
       // stops a different store that happens to share a secret from posting into this connection.)
@@ -617,14 +634,19 @@ export class WebhookController {
    * of a base64 digest is public information and leaks nothing.
    */
   private verifyShopifyHmac(
-    integration: { shopify?: { apiSecretEnc?: Uint8Array | null } | null },
+    integration: { shopify?: { apiSecretEnc?: Uint8Array | null; appManaged?: boolean } | null },
     req: Request,
     raw: Buffer,
   ): 'valid' | 'invalid' | 'unconfigured' {
+    // 137 — installed through OUR app: Shopify signs with our client secret. Never 'unconfigured':
+    // a missing env secret must REJECT, not fall back to the URL token alone.
+    const appManaged = integration.shopify?.appManaged === true;
     const sealed = integration.shopify?.apiSecretEnc;
-    if (!sealed) return 'unconfigured';
+    if (!appManaged && !sealed) return 'unconfigured';
 
-    const secret = openOrNull(sealed);
+    const secret = appManaged
+      ? process.env.SHOPIFY_APP_CLIENT_SECRET?.trim() || null
+      : openOrNull(sealed!);
     if (!secret) {
       // A stored secret we cannot decrypt is NOT "unconfigured" — that would
       // silently downgrade a connection the merchant deliberately secured.

@@ -1113,6 +1113,16 @@ model IntegrationShopify {
   /// The app secret that signs `X-Shopify-Hmac-Sha256`. Without it a leaked
   /// webhook URL is enough to forge orders; with it, it is not.
   apiSecretEnc  Bytes?        @map("api_secret_enc") @db.VarBinary(1024)
+  /// 137. TRUE = installed through OUR official Shopify app (OAuth), not the merchant's own custom
+  /// app. Webhooks are then signed with OUR client secret (env), `apiSecretEnc` stays NULL, and the
+  /// sealed token pair below is what lets us call the Admin API for this shop.
+  appManaged       Boolean   @default(false) @map("app_managed")
+  /// `adminTokenEnc` (above) holds the 1-hour expiring access token; this is its 90-day rotating
+  /// refresh token. Both sealed. `scopes` = what the merchant actually granted.
+  refreshTokenEnc  Bytes?    @map("refresh_token_enc") @db.VarBinary(1024)
+  tokenExpiresAt   DateTime? @map("token_expires_at") @db.Timestamp(0)
+  refreshExpiresAt DateTime? @map("refresh_expires_at") @db.Timestamp(0)
+  scopes           String?   @db.VarChar(512)
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   integrations  Integration[]

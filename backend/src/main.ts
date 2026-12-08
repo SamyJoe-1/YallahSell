@@ -127,6 +127,9 @@ async function bootstrap() {
   // The shield runs FIRST: dead/unknown tokens, banned and flooding IPs never get a body read.
   app.use('/webhook', app.get(WebhookShield).middleware);
   app.use('/webhook', express.raw({ type: '*/*', limit: '1mb' }));
+  // Shopify's mandatory compliance webhooks (137): signed over the raw bytes, and deliberately NOT
+  // under `/webhook` so the per-integration shield never strikes Shopify's IPs for lacking a token.
+  app.use('/integrations/shopify-app/compliance', express.raw({ type: '*/*', limit: '1mb' }));
 
   /*
     THE ORDER-IMPORT UPLOAD, for the same reason and with the same caveat: it

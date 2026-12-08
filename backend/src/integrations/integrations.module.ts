@@ -20,6 +20,9 @@ import { GoogleSheetsWriterService } from './google-sheets-writer.service';
 import { LightfunnelsService } from './lightfunnels.service';
 import { LightfunnelsController } from './lightfunnels.controller';
 import { LightfunnelsResolver } from './lightfunnels.resolver';
+import { ShopifyAppService } from './shopify-app.service';
+import { ShopifyAppController } from './shopify-app.controller';
+import { ShopifyAppResolver } from './shopify-app.resolver';
 import { WebhookController } from './webhook.controller';
 import { WebhookShield } from './webhook.shield';
 
@@ -69,7 +72,7 @@ import { WebhookShield } from './webhook.shield';
  */
 @Module({
   imports: [CacheModule, AuthModule, AuthzModule, OrdersModule],
-  controllers: [WebhookController, GoogleOAuthController, LightfunnelsController],
+  controllers: [WebhookController, GoogleOAuthController, LightfunnelsController, ShopifyAppController],
   providers: [
     IntegrationsResolver,
     IntegrationsService,
@@ -82,6 +85,8 @@ import { WebhookShield } from './webhook.shield';
     GoogleOAuthResolver,
     LightfunnelsService,
     LightfunnelsResolver,
+    ShopifyAppService,
+    ShopifyAppResolver,
     GoogleSheetsWriterService,
     GoogleSheetPollerService,
     AutoDispatchService,
