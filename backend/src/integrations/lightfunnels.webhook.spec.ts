@@ -219,6 +219,39 @@ describe('WebhookController — lightfunnels', () => {
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it('only looks for a LIVE holder (not deleted, not paused) — uninstall → reinstall works', async () => {
+    const { ctl, db, queue } = build();
+    db.integrationLightfunnels.update.mockRejectedValueOnce(new Error('P2002'));
+    // The old connection was paused by app/uninstalled: the live-only filter finds nothing.
+    db.integrationLightfunnels.findUnique.mockResolvedValue({ id: 99, integrations: [] });
+    const out = await ctl.receive('lightfunnels', '1234567', TOKEN, signed(order) as never);
+    expect(out.status).toBe('ok');
+    expect(db.integrationLightfunnels.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          integrations: expect.objectContaining({ where: { deletedAt: null, status: true } }),
+        }),
+      }),
+    );
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains the rejection when a LIVE connection still holds the account', async () => {
+    const { ctl, db } = build();
+    db.integrationLightfunnels.update.mockRejectedValueOnce(new Error('P2002'));
+    const out = await ctl.receive('lightfunnels', '1234567', TOKEN, signed(order) as never);
+    expect(out.status).toBe('rejected');
+    expect(out.message).toMatch(/already connected to another live YallahSell integration/);
+  });
+
+  it('gives every pre-auth failure the SAME message (no oracle)', async () => {
+    const bad = await build().ctl.receive('lightfunnels', '1234567', TOKEN, signed(order, 'other') as never);
+    const none = await build().ctl.receive('lightfunnels', '1234567', undefined, signed(order) as never);
+    expect(bad.status).toBe('rejected');
+    expect(bad.message).toBe(WebhookController.NOT_AUTHENTICATED);
+    expect(none.message).toBe(WebhookController.NOT_AUTHENTICATED);
+  });
+
   it('pauses the integration on app/uninstalled and enqueues nothing', async () => {
     const { ctl, db, queue, cache } = build({ id: 5, accountId: 'account_QWNjb3VudDox' });
     const uninstall = { node: { id: 'account_QWNjb3VudDox' } };

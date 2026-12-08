@@ -8,7 +8,11 @@ rem
 rem Heap budget (MB): backend 640, frontend 320, products 224, exporter 128.
 rem WSL (MySQL+Redis) is capped only by %USERPROFILE%\.wslconfig:
 rem   [wsl2]
-rem   memory=768MB
+rem   memory=2GB
+rem   kernelCommandLine=sysctl.vm.min_free_kbytes=131072
+rem Do not go below ~2GB: at 768MB the kernel can't allocate the vmbus ring for
+rem new localhost relays (order:7 page allocation failure), WSL times out and
+rem kills the whole VM, taking MySQL + Redis down seconds after the backend connects.
 rem nginx/PHP/phpMyAdmin are not started here, to save RAM.
 setlocal
 cd /d "%~dp0"

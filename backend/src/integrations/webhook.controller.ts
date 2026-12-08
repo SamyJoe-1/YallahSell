@@ -97,6 +97,13 @@ export class WebhookController {
   private static readonly RATE_WINDOW_SEC = 60;
   /** Long enough to outlast Shopify's retry schedule for one event. */
   private static readonly REPLAY_TTL_SEC = 172_800;
+  /**
+   * The ONE message for every failure before the caller is authenticated (missing / unknown token,
+   * type mismatch, bad signature). Identical for all of them on purpose, so it reveals nothing about
+   * which integrations exist — but a platform reviewer still learns what to fix.
+   */
+  static readonly NOT_AUTHENTICATED =
+    'Not accepted: this webhook URL is not an active YallahSell integration, or the signature is invalid. Reinstall the app.';
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -288,7 +295,7 @@ export class WebhookController {
 
     // ── 2. Authenticate by secret ────────────────────────────────────────────
     if (!token || token.length < 20 || token.length > 200) {
-      return this.reject(id, 'missing or malformed token');
+      return this.reject(id, 'missing or malformed token', WebhookController.NOT_AUTHENTICATED);
     }
     const secretHash = createHash('sha256').update(token).digest('hex');
 
@@ -306,7 +313,7 @@ export class WebhookController {
         void this.shield.markDead(secretHash, 'rejected', WebhookShield.UNKNOWN_TOKEN_TTL_SEC);
         void this.shield.strike(clientIp(req) ?? 'unknown');
       }
-      return this.reject(id, 'unknown token');
+      return this.reject(id, 'unknown token', WebhookController.NOT_AUTHENTICATED);
     }
     // COMPARE IN THE URL SPELLING. `integration.type` comes back from Prisma as
     // the enum MEMBER NAME (`easy_order`), while the route segment is the old
@@ -314,7 +321,7 @@ export class WebhookController {
     // every EasyOrder and Google Sheet webhook while passing Shopify and
     // Custom, whose two spellings happen to coincide.
     if (TYPE_TO_URL[integration.type as IntegrationTypeGql] !== type) {
-      return this.reject(id, 'type mismatch');
+      return this.reject(id, 'type mismatch', WebhookController.NOT_AUTHENTICATED);
     }
 
     // ── 2a. DISABLED (112) — the shield normally destroys the socket before we get here; this is the
@@ -452,10 +459,10 @@ export class WebhookController {
         WebhookController.logger.error(
           'LIGHTFUNNELS_CLIENT_SECRET is not set — rejecting the Lightfunnels webhook.',
         );
-        return { status: 'rejected' };
+        return { status: 'rejected', message: 'Lightfunnels is not configured on YallahSell yet. Contact support.' };
       }
       if (!this.lightfunnelsHmacOk(appSecret, req, raw)) {
-        return this.reject(id, 'Lightfunnels HMAC verification failed');
+        return this.reject(id, 'Lightfunnels HMAC verification failed', WebhookController.NOT_AUTHENTICATED);
       }
       let node: Record<string, any> | null = null;
       try {
@@ -465,7 +472,9 @@ export class WebhookController {
       } catch {
         node = null;
       }
-      if (!node) return this.reject(id, 'Lightfunnels body has no node');
+      if (!node) {
+        return this.reject(id, 'Lightfunnels body has no node', 'The payload has no "node" object.');
+      }
 
       const lf = integration.lightfunnels;
       const sentAccount = typeof node.account_id === 'string' ? node.account_id.slice(0, 64) : null;
@@ -473,7 +482,11 @@ export class WebhookController {
       if (event === 'uninstall') {
         // `node.id` is the account that uninstalled. Once claimed, only that account may pause us.
         if (lf?.accountId && typeof node.id === 'string' && node.id !== lf.accountId) {
-          return this.reject(id, 'Lightfunnels uninstall for a different account');
+          return this.reject(
+            id,
+            'Lightfunnels uninstall for a different account',
+            'This uninstall is for a different Lightfunnels account than the one connected here.',
+          );
         }
         await this.db.integration.update({
           where: { id },
@@ -487,12 +500,20 @@ export class WebhookController {
       // Once an account is claimed, a payload from a DIFFERENT account on this URL is a
       // leaked/misused URL, not an order for this connection.
       if (lf?.accountId && sentAccount && lf.accountId !== sentAccount) {
-        return this.reject(id, 'Lightfunnels account mismatch');
+        return this.reject(
+          id,
+          'Lightfunnels account mismatch',
+          'This order belongs to a different Lightfunnels account than the one connected to this integration.',
+        );
       }
       if (lf && !lf.accountId && sentAccount) {
         if (!(await this.claimLightfunnelsAccount(lf.id, sentAccount))) {
           // uq_lf_account: that Lightfunnels account already feeds another LIVE connection.
-          return this.reject(id, 'Lightfunnels account is already connected elsewhere');
+          return this.reject(
+            id,
+            'Lightfunnels account is already connected elsewhere',
+            'This Lightfunnels account is already connected to another live YallahSell integration. Pause or delete that one, then place the order again.',
+          );
         }
       }
       if (typeof node.id === 'string') {
@@ -761,10 +782,11 @@ export class WebhookController {
   /**
    * Claim a Lightfunnels account for this connection (`uq_lf_account`).
    *
-   * A DELETED integration only soft-deletes its row — its Lightfunnels record keeps the account
-   * id. Without the release below, uninstalling, deleting and reinstalling would leave the new
-   * connection refused forever. So when the holder has no LIVE integration left, the claim moves
-   * to the new one; a holder with a live integration still wins (one account, one live store).
+   * Deleting an integration only soft-deletes its row, and `app/uninstalled` only PAUSES it — either
+   * way its Lightfunnels record keeps the account id. Without the release below, uninstall → reinstall
+   * (or a second connect of the same store) would have every order refused. So when the holder has no
+   * LIVE integration left (deleted or paused), the claim moves to the newest one; a holder that is
+   * still live (status on, not deleted) wins — one Lightfunnels account feeds one live connection.
    */
   private async claimLightfunnelsAccount(targetId: number, accountId: string): Promise<boolean> {
     try {
@@ -778,7 +800,10 @@ export class WebhookController {
     }
     const holder = await this.db.integrationLightfunnels.findUnique({
       where: { accountId },
-      select: { id: true, integrations: { where: { deletedAt: null }, select: { id: true }, take: 1 } },
+      select: {
+        id: true,
+        integrations: { where: { deletedAt: null, status: true }, select: { id: true }, take: 1 },
+      },
     });
     if (!holder || holder.id === targetId || holder.integrations.length > 0) return false;
     try {
@@ -860,8 +885,13 @@ export class WebhookController {
    * "unknown token" versus "type mismatch" — is a free map of the id space and
    * of which integrations exist.
    */
-  private reject(id: string, reason: string): { status: string } {
+  private reject(
+    id: string,
+    reason: string,
+    /** Only for a caller that is already AUTHENTICATED, or the one uniform pre-auth message. */
+    publicMessage?: string,
+  ): { status: string; message?: string } {
     WebhookController.logger.warn(`Webhook rejected id=${id}: ${reason}`);
-    return { status: 'rejected' };
+    return publicMessage ? { status: 'rejected', message: publicMessage } : { status: 'rejected' };
   }
 }
