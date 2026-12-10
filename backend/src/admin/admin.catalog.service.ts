@@ -2,8 +2,7 @@ import {
   parseImages,
   parseVarietyKey,
 } from '../catalog/catalog.product.service';
-import { absoluteMediaUrl } from '../common/public-urls';
-import type { ShopifyProduct } from './shopify-export';
+import { shopifyImageUrl, type ShopifyProduct } from './shopify-export';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -689,9 +688,7 @@ export class AdminCatalogService {
           tags: p.keywords ?? '',
           published: p.status === 'accepted_admin' && p.availability,
           compareAtPrice: p.compareAtPrice?.toFixed(2) ?? '',
-          images: parseImages(p.images, p.thumbnail).flatMap(
-            (src) => absoluteMediaUrl(src) ?? [],
-          ),
+          images: parseImages(p.images, p.thumbnail).map(shopifyImageUrl),
           variants: p.product_skus.map((s) => ({
             sku: s.skuList.code,
             options: parseVarietyKey(s.varietyKey),
