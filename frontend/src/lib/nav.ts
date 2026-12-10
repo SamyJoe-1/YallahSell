@@ -182,6 +182,12 @@ export const NAV_SECTIONS: NavSection[] = [
         children: [
           { key: "products-all", labelKey: "nav.allProducts", href: "/products" },
           {
+            key: "products-export",
+            labelKey: "nav.exportCenter",
+            href: "/products/export",
+            permission: "exports.create",
+          },
+          {
             // Admin-only: `service-requests.view` is in no merchant role, and
             // the storefront form that feeds it is a non-auth public surface.
             key: "products-service-requests",

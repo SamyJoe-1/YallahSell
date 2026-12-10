@@ -138,17 +138,20 @@ export async function startExport(
    * these; empty/undefined exports the whole filtered view.
    */
   ids?: string[],
+  /** `shopify-products` only. */
+  format?: "csv" | "xlsx" | "pdf" | "xml",
 ): Promise<ExportJob> {
   const res = await gql<{ adminStartExport: ExportJob }>(
     `mutation StartExport($kind: String!, $page: Int, $perPage: Int, $search: String,
                           $sort: String, $dir: SortDir, $datePreset: DatePreset,
-                          $dateFrom: String, $dateTo: String, $ids: [ID!], ${EXTRA_EXPORT_VARS}) {
+                          $dateFrom: String, $dateTo: String, $ids: [ID!], $format: String, ${EXTRA_EXPORT_VARS}) {
        adminStartExport(kind: $kind, page: $page, perPage: $perPage, search: $search,
                         sort: $sort, dir: $dir, datePreset: $datePreset,
-                        dateFrom: $dateFrom, dateTo: $dateTo, ids: $ids, ${EXTRA_EXPORT_ARGS}) { ${FIELDS} }
+                        dateFrom: $dateFrom, dateTo: $dateTo, ids: $ids, format: $format, ${EXTRA_EXPORT_ARGS}) { ${FIELDS} }
      }`,
     {
       kind,
+      format,
       // Page/perPage are ignored by the job (it drains every page) but are sent
       // so the mutation takes the identical argument block as the list query —
       // one shape, no per-call special casing.

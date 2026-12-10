@@ -1,3 +1,4 @@
+import { SHOPIFY_FORMATS, type ShopifyFormat } from './shopify-export';
 import {
   ArgsType,
   Field,
@@ -199,6 +200,9 @@ export class AdminExportArgs extends AdminListArgs {
   @IsString()
   @MaxLength(40)
   kind: string;
+
+  /** `shopify-products` only (Export Center). Every other kind is always xlsx. */
+  @Field(() => String, { nullable: true }) @IsOptional() @IsIn(SHOPIFY_FORMATS) format?: ShopifyFormat;
 
   // Products
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;

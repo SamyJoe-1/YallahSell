@@ -138,6 +138,17 @@ import {
   type ExportSheet,
 } from './admin.export.service';
 import { absoluteMediaUrl, productPublicUrl } from '../common/public-urls';
+import { PdfDocumentService } from '../export/pdf-document.service';
+import { describeWindow, resolveDateWindow } from './admin.util';
+import {
+  SHOPIFY_COLUMNS,
+  toCsv,
+  toShopifyRows,
+  toXml,
+  variantLabel,
+  type ShopifyFormat,
+  type ShopifyProduct,
+} from './shopify-export';
 
 /**
  * Every admin list and its export, behind one guard pair.
@@ -171,6 +182,7 @@ export class AdminResolver {
     private readonly rateSync: AdminRateSyncService,
     private readonly feeWaiver: FeeWaiverService,
     private readonly scope: MerchantScopeService,
+    private readonly pdf: PdfDocumentService,
   ) {}
 
   /**
@@ -1599,7 +1611,7 @@ export class AdminResolver {
     @Args() full: AdminExportArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<ExportJobModel> {
-    const { kind, ...args } = full;
+    const { kind, format, ...args } = full;
     // `exports.create` guards every admin list. The wallet sheet is also open to
     // `wallet.export` (a merchant exporting his OWN wallet — the fetcher below
     // pins the scope exactly like the grid). Either grant is enough there.
@@ -1608,6 +1620,9 @@ export class AdminResolver {
       (kind === 'wallet-txn' &&
         (await this.authz.hasAll(me.id, ['wallet.export'])));
     if (!allowed) throw AppException.forbidden();
+    if (kind === 'shopify-products') {
+      return this.startShopifyExport(args as AdminProductsArgs, format ?? 'csv', me);
+    }
     const columns = AdminResolver.COLUMNS[kind];
     const fetcher = this.fetcherFor(kind, args, me);
     if (!columns || !fetcher) {
@@ -1624,6 +1639,101 @@ export class AdminResolver {
       },
       fetcher,
     );
+  }
+
+  /**
+   * Export Center → Shopify. Same filters and same scoping as the Products
+   * list; the file is Shopify's product-import layout in the chosen format.
+   * No cache: a file is built fresh on each request.
+   */
+  private async startShopifyExport(
+    args: AdminProductsArgs,
+    format: ShopifyFormat,
+    me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    const agencyIds = await this.agencyProductScope(me);
+    const merchantId = (await this.isMerchantCaller(me.id))
+      ? me.id.toString()
+      : (args.merchantId ?? undefined);
+    return this.exports.startCustom(
+      {
+        ownerId: me.id,
+        filename: `shopify-products-${new Date().toISOString().slice(0, 10)}.${format}`,
+        windowLabel: describeWindow(
+          resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo),
+        ),
+        ext: format,
+      },
+      async (progress) => {
+        const products: ShopifyProduct[] = [];
+        for (let page = 1; ; page++) {
+          const query = Object.assign(new AdminProductsArgs(), args, {
+            page,
+            perPage: 500,
+            merchantId,
+            agencyMerchantIds: agencyIds ?? undefined,
+          });
+          const r = await this.catalog.products(query);
+          products.push(
+            ...(await this.catalog.shopifyProducts(
+              r.rows.map((p) => Number(p.id)),
+              merchantId,
+            )),
+          );
+          const total = Math.min(r.pageInfo.total, 100_000);
+          await progress(products.length, total);
+          if (r.rows.length < 500 || products.length >= total) break;
+        }
+        return this.encodeShopify(format, products);
+      },
+    );
+  }
+
+  private encodeShopify(
+    format: ShopifyFormat,
+    products: ShopifyProduct[],
+  ): Promise<Buffer> {
+    if (format === 'xml') return Promise.resolve(toXml(products));
+    const rows = toShopifyRows(products);
+    if (format === 'csv') return Promise.resolve(toCsv(rows));
+    if (format === 'xlsx') {
+      return this.exports.encode(
+        'shopify-products.xlsx',
+        SHOPIFY_COLUMNS.map((c) => ({ key: c, label: c, width: 22 })),
+        rows,
+      );
+    }
+    // PDF is for reading, not importing: only the columns that fit on a page.
+    return this.pdf.render({
+      title: 'Shopify products',
+      meta: [`${products.length} products`],
+      landscape: true,
+      sections: [
+        {
+          heading: 'Products',
+          columns: [
+            { header: 'Title', width: '*' },
+            { header: 'SKU', width: 140 },
+            { header: 'Variant', width: 110 },
+            { header: 'Country', width: 80 },
+            { header: 'Price', align: 'right', width: 70 },
+            { header: 'Qty', align: 'right', width: 40 },
+            { header: 'Status', width: 40 },
+          ],
+          rows: products.flatMap((p) =>
+            (p.variants.length ? p.variants : [undefined]).map((v) => [
+              p.title,
+              v?.sku,
+              v && variantLabel(v),
+              v?.country,
+              v?.price ? `${v.price} ${v.currency}` : '',
+              v?.stock,
+              p.published ? 'active' : 'draft',
+            ]),
+          ),
+        },
+      ],
+    });
   }
 
   // No grant here on purpose: whoever STARTED a job (staff via `exports.create`,

@@ -1,3 +1,9 @@
+import {
+  parseImages,
+  parseVarietyKey,
+} from '../catalog/catalog.product.service';
+import { absoluteMediaUrl } from '../common/public-urls';
+import type { ShopifyProduct } from './shopify-export';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -622,6 +628,81 @@ export class AdminCatalogService {
       ]);
     }
     return out;
+  }
+
+  /**
+   * Full records for the Shopify export, in the order of `productIds`. Cold
+   * path, no cache. `merchantId` narrows the SKUs like `skusForProducts`.
+   */
+  async shopifyProducts(
+    productIds: number[],
+    merchantId?: string,
+  ): Promise<ShopifyProduct[]> {
+    if (productIds.length === 0) return [];
+    const rows = await this.db.product.findMany({
+      where: { id: { in: productIds } },
+      select: {
+        id: true,
+        slug: true,
+        titleEn: true,
+        titleAr: true,
+        descriptionEn: true,
+        descriptionAr: true,
+        keywords: true,
+        price: true,
+        compareAtPrice: true,
+        thumbnail: true,
+        images: true,
+        status: true,
+        availability: true,
+        category: { select: { nameEn: true } },
+        product_skus: {
+          where: {
+            deletedAt: null,
+            active: true,
+            ...(merchantId
+              ? { saleType: 'wholesale' as const, merchantId: BigInt(merchantId) }
+              : {}),
+          },
+          // Enum order puts drop-shipping first, so it wins a duplicate variant.
+          orderBy: [{ saleType: 'asc' }, { id: 'asc' }],
+          select: {
+            varietyKey: true,
+            stock: true,
+            traderPrice: true,
+            skuList: { select: { code: true } },
+            country: { select: { nameEn: true, currencyCode: true } },
+          },
+        },
+      },
+    });
+    const byId = new Map(rows.map((p) => [p.id, p]));
+    return productIds.flatMap((id) => {
+      const p = byId.get(id);
+      if (!p) return [];
+      return [
+        {
+          handle: p.slug,
+          title: p.titleEn || p.titleAr,
+          body: p.descriptionEn || p.descriptionAr || '',
+          type: p.category?.nameEn ?? '',
+          tags: p.keywords ?? '',
+          published: p.status === 'accepted_admin' && p.availability,
+          compareAtPrice: p.compareAtPrice?.toFixed(2) ?? '',
+          images: parseImages(p.images, p.thumbnail).flatMap(
+            (src) => absoluteMediaUrl(src) ?? [],
+          ),
+          variants: p.product_skus.map((s) => ({
+            sku: s.skuList.code,
+            options: parseVarietyKey(s.varietyKey),
+            country: s.country.nameEn,
+            currency: s.country.currencyCode,
+            price: (s.traderPrice ?? p.price)?.toFixed(2) ?? '',
+            stock: s.stock,
+          })),
+        },
+      ];
+    });
   }
 
   // ── Countries & exchange rates ─────────────────────────────────────────────

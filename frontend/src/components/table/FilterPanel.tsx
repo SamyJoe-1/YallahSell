@@ -51,6 +51,8 @@ interface Props {
   onClear: () => void;
   showDate: boolean;
   t: Translate;
+  /** Fields only, laid out in the page; every change is applied at once. */
+  inline?: boolean;
 }
 
 export function FilterPanel({
@@ -62,6 +64,7 @@ export function FilterPanel({
   onClear,
   showDate,
   t,
+  inline,
 }: Props) {
   // Draft state: edits are local until Apply. Filtering live on every keystroke
   // would fire a query per character and make "set five filters then look" —
@@ -90,8 +93,14 @@ export function FilterPanel({
     onClose();
   };
 
+  const onApplyRef = React.useRef(onApply);
+  onApplyRef.current = onApply;
   React.useEffect(() => {
-    if (!open) return;
+    if (inline) onApplyRef.current(draft, { preset, from: from || undefined, to: to || undefined });
+  }, [inline, draft, preset, from, to]);
+
+  React.useEffect(() => {
+    if (!open || inline) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
         onClose();
@@ -111,7 +120,7 @@ export function FilterPanel({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, onClose, inline]);
 
   if (!open) return null;
 
@@ -170,24 +179,27 @@ export function FilterPanel({
 
   return (
     <>
+      {!inline && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/30 backdrop-blur-[2px] cs-tbl-scrim"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
       <div
-        className="fixed inset-0 z-[90] bg-black/30 backdrop-blur-[2px] cs-tbl-scrim"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
+        role={inline ? undefined : "dialog"}
+        aria-modal={inline ? undefined : true}
         aria-label={t("table.filters")}
         // Stay in the space beside the desktop sidebar (--cs-shell-inset), never
         // under it.
-        style={{ insetInlineStart: "max(0.75rem, var(--cs-shell-inset, 0px))" }}
+        style={inline ? undefined : { insetInlineStart: "max(0.75rem, var(--cs-shell-inset, 0px))" }}
         className={cn(
-          "fixed inset-x-3 top-16 z-[91] mx-auto flex max-h-[80vh] w-auto max-w-2xl flex-col overflow-hidden",
-          "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-2xl",
-          "cs-tbl-panel",
+          "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]",
+          !inline &&
+            "fixed inset-x-3 top-16 z-[91] mx-auto flex max-h-[80vh] w-auto max-w-2xl flex-col overflow-hidden shadow-2xl cs-tbl-panel",
         )}
       >
+        {!inline && (
         <header className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
           <h2 className="text-sm font-semibold">{t("table.filters")}</h2>
           <button
@@ -199,8 +211,9 @@ export function FilterPanel({
             ✕
           </button>
         </header>
+        )}
 
-        <div className="grid gap-4 overflow-y-auto p-5 sm:grid-cols-2">
+        <div className={cn("grid gap-4 p-5 sm:grid-cols-2", !inline && "overflow-y-auto")}>
           {showDate && (
             <div className="sm:col-span-2">
               <div className={dateFieldFilter ? "grid gap-3 sm:grid-cols-2" : undefined}>
@@ -429,6 +442,7 @@ export function FilterPanel({
           })}
         </div>
 
+        {!inline && (
         <footer className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-5 py-3">
           <Button
             variant="danger"
@@ -456,6 +470,7 @@ export function FilterPanel({
             </Button>
           </div>
         </footer>
+        )}
       </div>
     </>
   );

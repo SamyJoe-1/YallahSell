@@ -61,6 +61,15 @@ export interface ExportColumn {
   filter?: boolean;
 }
 
+export type ExportExt = 'xlsx' | 'pdf' | 'csv' | 'xml';
+
+const CONTENT_TYPES: Record<ExportExt, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+  csv: 'text/csv; charset=utf-8',
+  xml: 'application/xml; charset=utf-8',
+};
+
 interface JobState {
   id: string;
   ownerId: string;
@@ -72,7 +81,7 @@ interface JobState {
   windowLabel: string;
   error?: string;
   /** File type on disk. Absent on xlsx jobs (the original kind). */
-  ext?: 'xlsx' | 'pdf';
+  ext?: ExportExt;
 }
 
 /**
@@ -271,7 +280,7 @@ export class AdminExportService {
    * Timeout and a typed failure, per §6: a downstream that accepts the
    * connection and then stalls must not hold this job open forever.
    */
-  private async encode(
+  async encode(
     filename: string,
     columns: ExportColumn[],
     rows: object[],
@@ -317,7 +326,7 @@ export class AdminExportService {
       ownerId: bigint;
       filename: string;
       windowLabel: string;
-      ext: 'xlsx' | 'pdf';
+      ext: ExportExt;
     },
     work: CustomJobWork,
   ): Promise<ExportJobModel> {
@@ -387,10 +396,7 @@ export class AdminExportService {
     return {
       buf,
       filename: state.filename,
-      contentType:
-        ext === 'pdf'
-          ? 'application/pdf'
-          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      contentType: CONTENT_TYPES[ext],
     };
   }
 

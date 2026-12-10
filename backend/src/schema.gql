@@ -1918,6 +1918,24 @@ input CompleteProfileInput {
   phoneDialCode: String
 }
 
+input ConnectLightfunnelsInput {
+  countryId: Int!
+  feeProfileId: Int!
+  grant: String!
+  market: IntegrationMarket!
+  skuIds: [ID!]!
+  storeName: String!
+}
+
+input ConnectShopifyAppInput {
+  countryId: Int!
+  feeProfileId: Int!
+  grant: String!
+  market: IntegrationMarket!
+  skuIds: [ID!]!
+  storeName: String!
+}
+
 input ConnectStoreDomainInput {
   hostname: String!
   merchantId: String
@@ -2664,6 +2682,7 @@ enum IntakeJobSource {
   easy_order
   excel
   google_sheet
+  lightfunnels
   salla
   shopify
 }
@@ -2821,6 +2840,7 @@ enum IntegrationType {
   custom
   easy_order
   google_sheet
+  lightfunnels
   salla
   shopify
 }
@@ -3577,7 +3597,7 @@ type Mutation {
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
-  adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
+  adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, format: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
   adminSyncExchangeRates: ExchangeRateSyncResult!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateAgent(input: UpdateAgentInput!): ID!
@@ -3677,6 +3697,16 @@ type Mutation {
   clientsStartExport(columns: [String!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, groupIds: [String!], ids: [ID!], merchantIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [String!], search: String, sort: String, statuses: [String!], tab: ClientTab! = all): ExportJob!
   closeAgencySubscription(id: ID!, note: String): Boolean!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
+
+  """
+  Finish a Lightfunnels install: creates the connection and registers the order webhook with Lightfunnels. Returns the integration id.
+  """
+  connectLightfunnels(input: ConnectLightfunnelsInput!): ID!
+
+  """
+  Finish an official Shopify app install: creates the connection and subscribes the order webhooks on the shop. Returns the integration id.
+  """
+  connectShopifyApp(input: ConnectShopifyAppInput!): ID!
   connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
   convertLandingLead(id: ID!): LandingLeadConvert!
 
