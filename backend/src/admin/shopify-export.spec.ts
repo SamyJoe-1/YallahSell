@@ -52,6 +52,11 @@ describe('shopify export', () => {
     expect(rows[2].SKU).toBeUndefined();
   });
 
+  it('maps our category to the Shopify one', () => {
+    const [row] = toShopifyRows([{ ...shirt, type: 'Watches and Accessories.' }]);
+    expect(row['Product category']).toBe('Apparel & Accessories > Jewelry > Watches');
+  });
+
   it('gives a product without varieties the default option', () => {
     const [row] = toShopifyRows([{ ...shirt, images: [], variants: [] }]);
     expect(row).toMatchObject({ 'Option1 name': 'Title', 'Option1 value': 'Default Title' });

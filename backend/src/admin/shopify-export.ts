@@ -95,6 +95,31 @@ export const SHOPIFY_COLUMNS = [
 
 export type ShopifyRow = Partial<Record<(typeof SHOPIFY_COLUMNS)[number], string>>;
 
+/**
+ * Our category (lower-case, no trailing dot) → Shopify's product taxonomy.
+ * A category missing here exports with an empty `Product category`.
+ */
+const SHOPIFY_CATEGORIES: Record<string, string> = {
+  'beauty & personal care': 'Health & Beauty > Personal Care',
+  'health & wellness': 'Health & Beauty > Health Care',
+  electronics: 'Electronics',
+  'home & kitchen': 'Home & Garden > Kitchen & Dining',
+  'car accessories': 'Vehicles & Parts > Vehicle Parts & Accessories',
+  'watches and accessories': 'Apparel & Accessories > Jewelry > Watches',
+  'adults products': 'Mature',
+  'baby & kids': 'Baby & Toddler',
+  equipment: 'Hardware > Tools',
+  automotive: 'Vehicles & Parts',
+  'sports & outdoors': 'Sporting Goods',
+  perfumes: 'Health & Beauty > Personal Care > Cosmetics > Perfumes & Colognes',
+  'home appliances': 'Home & Garden > Household Appliances',
+  'bags and shoes': 'Apparel & Accessories',
+};
+
+export function shopifyCategory(name: string): string {
+  return SHOPIFY_CATEGORIES[name.trim().replace(/\.$/, '').toLowerCase()] ?? '';
+}
+
 type Option = [name: string, value: (v: ShopifyVariant) => string];
 
 /**
@@ -166,6 +191,7 @@ export function toShopifyRows(products: ShopifyProduct[]): ShopifyRow[] {
         Object.assign(row, {
           Title: p.title,
           Description: p.body,
+          'Product category': shopifyCategory(p.type),
           Type: p.type,
           Tags: p.tags,
           'Published on online store': p.published ? 'TRUE' : 'FALSE',
