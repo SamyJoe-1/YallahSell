@@ -249,6 +249,58 @@ export function toCsv(rows: ShopifyRow[]): Buffer {
   return Buffer.from(`﻿${lines.join('\r\n')}\r\n`, 'utf8');
 }
 
+/** Header row of the file Shopify's own Inventory → Export produces. */
+const INVENTORY_COLUMNS = [
+  'Handle',
+  'Title',
+  'Option1 Name',
+  'Option1 Value',
+  'Option2 Name',
+  'Option2 Value',
+  'Option3 Name',
+  'Option3 Value',
+  'SKU',
+  'HS Code',
+  'COO',
+  'Location',
+  'Bin name',
+  'Incoming (not editable)',
+  'Unavailable (not editable)',
+  'Committed (not editable)',
+  'Available (not editable)',
+  'On hand (current)',
+  'On hand (new)',
+];
+
+/**
+ * For shops with several locations, where the product import drops the stock:
+ * this goes in through Products → Inventory → Import. `Location` has to match
+ * the shop's location name; this is the one Shopify creates by default.
+ */
+export function toInventoryCsv(products: ShopifyProduct[], location = 'Shop location'): Buffer {
+  const lines = [INVENTORY_COLUMNS.map(csvCell).join(',')];
+  for (const p of products) {
+    const rows = toShopifyRows([p]);
+    for (const r of rows.filter((row) => row['Option1 value'])) {
+      const cells: Record<string, string | undefined> = {
+        Handle: p.handle,
+        Title: p.title,
+        'Option1 Name': rows[0]['Option1 name'],
+        'Option1 Value': r['Option1 value'],
+        'Option2 Name': rows[0]['Option2 name'],
+        'Option2 Value': r['Option2 value'],
+        'Option3 Name': rows[0]['Option3 name'],
+        'Option3 Value': r['Option3 value'],
+        SKU: r.SKU,
+        Location: location,
+        'On hand (new)': r['Inventory quantity'] ?? '0',
+      };
+      lines.push(INVENTORY_COLUMNS.map((c) => csvCell(cells[c] ?? '')).join(','));
+    }
+  }
+  return Buffer.from(`${lines.join('\r\n')}\r\n`, 'utf8');
+}
+
 function xmlText(value: string | number): string {
   return String(value)
     // Characters XML 1.0 cannot carry at all, escaped or not.

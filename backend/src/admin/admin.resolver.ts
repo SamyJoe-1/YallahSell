@@ -143,6 +143,7 @@ import { describeWindow, resolveDateWindow } from './admin.util';
 import {
   SHOPIFY_COLUMNS,
   toCsv,
+  toInventoryCsv,
   toShopifyRows,
   toXml,
   variantLabel,
@@ -1621,7 +1622,19 @@ export class AdminResolver {
         (await this.authz.hasAll(me.id, ['wallet.export'])));
     if (!allowed) throw AppException.forbidden();
     if (kind === 'shopify-products') {
-      return this.startShopifyExport(args as AdminProductsArgs, format ?? 'csv', me);
+      const ext = format ?? 'csv';
+      return this.startShopifyExport(args as AdminProductsArgs, me, {
+        filename: `shopify-products-${new Date().toISOString().slice(0, 10)}.${ext}`,
+        ext,
+        build: (products) => this.encodeShopify(ext, products),
+      });
+    }
+    if (kind === 'shopify-inventory') {
+      return this.startShopifyExport(args as AdminProductsArgs, me, {
+        filename: `shopify-inventory-${new Date().toISOString().slice(0, 10)}.csv`,
+        ext: 'csv',
+        build: (products) => Promise.resolve(toInventoryCsv(products)),
+      });
     }
     const columns = AdminResolver.COLUMNS[kind];
     const fetcher = this.fetcherFor(kind, args, me);
@@ -1643,13 +1656,20 @@ export class AdminResolver {
 
   /**
    * Export Center → Shopify. Same filters and same scoping as the Products
-   * list; the file is Shopify's product-import layout in the chosen format.
+   * list; `out.build` turns the products into the file the job hands back.
    * No cache: a file is built fresh on each request.
    */
   private async startShopifyExport(
     args: AdminProductsArgs,
-    format: ShopifyFormat,
     me: AuthContextUser,
+    out: {
+      filename: string;
+      ext: ShopifyFormat;
+      build: (
+        products: ShopifyProduct[],
+        progress: (done: number, total: number) => Promise<void>,
+      ) => Promise<Buffer>;
+    },
   ): Promise<ExportJobModel> {
     const agencyIds = await this.agencyProductScope(me);
     const merchantId = (await this.isMerchantCaller(me.id))
@@ -1658,11 +1678,11 @@ export class AdminResolver {
     return this.exports.startCustom(
       {
         ownerId: me.id,
-        filename: `shopify-products-${new Date().toISOString().slice(0, 10)}.${format}`,
+        filename: out.filename,
         windowLabel: describeWindow(
           resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo),
         ),
-        ext: format,
+        ext: out.ext,
       },
       async (progress) => {
         const products: ShopifyProduct[] = [];
@@ -1684,7 +1704,7 @@ export class AdminResolver {
           await progress(products.length, total);
           if (r.rows.length < 500 || products.length >= total) break;
         }
-        return this.encodeShopify(format, products);
+        return out.build(products, progress);
       },
     );
   }

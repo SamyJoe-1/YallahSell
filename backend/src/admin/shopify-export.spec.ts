@@ -1,4 +1,4 @@
-import { SHOPIFY_COLUMNS, shopifyImageUrl, toCsv, toShopifyRows, toXml, type ShopifyProduct } from './shopify-export';
+import { SHOPIFY_COLUMNS, shopifyImageUrl, toCsv, toInventoryCsv, toShopifyRows, toXml, type ShopifyProduct } from './shopify-export';
 
 const shirt: ShopifyProduct = {
   handle: 'band-shirt',
@@ -55,6 +55,15 @@ describe('shopify export', () => {
   it('maps our category to the Shopify one', () => {
     const [row] = toShopifyRows([{ ...shirt, type: 'Watches and Accessories.' }]);
     expect(row['Product category']).toBe('Apparel & Accessories > Jewelry > Watches');
+  });
+
+  it('builds the inventory file with one row per variant', () => {
+    const [header, ...rows] = toInventoryCsv([shirt]).toString().trim().split('\r\n');
+    const cols = header.split(',');
+    expect(cols).toContain('On hand (new)');
+    expect(rows).toHaveLength(toShopifyRows([shirt]).filter((r) => r['Option1 value']).length);
+    expect(rows[0]).toContain(',Shop location,');
+    expect(rows[0].endsWith(`,${toShopifyRows([shirt])[0]['Inventory quantity']}`)).toBe(true);
   });
 
   it('gives a product without varieties the default option', () => {

@@ -77,6 +77,7 @@ export default function ExportCenterPage() {
   const [format, setFormat] = React.useState<Format>("csv");
   const [job, setJob] = React.useState<ExportJob | null>(null);
   const [running, setRunning] = React.useState(false);
+  const [fetchingInventory, setFetchingInventory] = React.useState(false);
   /** The finished file, kept so it can be downloaded again. */
   const [file, setFile] = React.useState<{ url: string; name: string } | null>(null);
 
@@ -110,35 +111,45 @@ export default function ExportCenterPage() {
     }
   };
 
+  /** Waits for the job and returns its file, or null if the page was left. */
+  const collect = async (
+    started: ExportJob,
+    onProgress: (job: ExportJob) => void,
+  ): Promise<{ url: string; name: string } | null> => {
+    let next = started;
+    onProgress(next);
+    let failedPolls = 0;
+    while (next.status !== "ready") {
+      if (next.status === "failed") throw new Error(next.error ?? t("export.failed"));
+      await new Promise((r) => setTimeout(r, 1200));
+      if (!alive.current) return null;
+      try {
+        next = await pollExportJob(next.id);
+        failedPolls = 0;
+        onProgress(next);
+      } catch (e) {
+        // One dropped poll is a network blip; three in a row is a real failure.
+        if (++failedPolls >= 3) throw e;
+      }
+    }
+    // An authenticated GET, so it is fetched with the token, not linked to.
+    const res = await fetch(downloadUrl(next.downloadUrl ?? ""), {
+      headers: { Authorization: `Bearer ${authStore.access ?? ""}` },
+    });
+    if (!res.ok) throw new Error(t("export.downloadFailed"));
+    return {
+      url: URL.createObjectURL(await res.blob()),
+      name: next.filename ?? `shopify-products.${format}`,
+    };
+  };
+
   const run = async (): Promise<void> => {
     setRunning(true);
     setFile(null);
     try {
-      let next = await startExport("shopify-products", selection, undefined, format);
-      setJob(next);
-      let failedPolls = 0;
-      while (next.status !== "ready") {
-        if (next.status === "failed") throw new Error(next.error ?? t("export.failed"));
-        await new Promise((r) => setTimeout(r, 1200));
-        if (!alive.current) return;
-        try {
-          next = await pollExportJob(next.id);
-          failedPolls = 0;
-          setJob(next);
-        } catch (e) {
-          // One dropped poll is a network blip; three in a row is a real failure.
-          if (++failedPolls >= 3) throw e;
-        }
-      }
-      // An authenticated GET, so it is fetched with the token, not linked to.
-      const res = await fetch(downloadUrl(next.downloadUrl ?? ""), {
-        headers: { Authorization: `Bearer ${authStore.access ?? ""}` },
-      });
-      if (!res.ok) throw new Error(t("export.downloadFailed"));
-      const ready = {
-        url: URL.createObjectURL(await res.blob()),
-        name: next.filename ?? `shopify-products.${format}`,
-      };
+      const started = await startExport("shopify-products", selection, undefined, format);
+      const ready = await collect(started, setJob);
+      if (!ready) return;
       setFile(ready);
       saveFile(ready);
     } catch (e) {
@@ -146,6 +157,20 @@ export default function ExportCenterPage() {
       notify.error(friendlyMessage(e).message);
     } finally {
       setRunning(false);
+    }
+  };
+
+  const downloadInventory = async (): Promise<void> => {
+    setFetchingInventory(true);
+    try {
+      const ready = await collect(await startExport("shopify-inventory", selection), () => undefined);
+      if (!ready) return;
+      saveFile(ready);
+      setTimeout(() => URL.revokeObjectURL(ready.url), 60_000);
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+    } finally {
+      setFetchingInventory(false);
     }
   };
 
@@ -264,6 +289,23 @@ export default function ExportCenterPage() {
                 ? t("export.ready", { n: job.rowsDone })
                 : t("export.progress", { done: job.rowsDone, total: job.rowsTotal || "…", pct: percent })}
             </p>
+            {done && (
+              <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                <p className="text-sm text-[var(--text-body)]">
+                  In case of multiple locations
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => void downloadInventory()}
+                  disabled={fetchingInventory}
+                >
+                  {fetchingInventory && <Spinner />}
+                  Download inventory file
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
