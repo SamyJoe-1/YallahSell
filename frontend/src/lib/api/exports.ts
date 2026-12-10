@@ -33,7 +33,7 @@ const FIELDS = `id status percent rowsDone rowsTotal filename downloadUrl error 
  * `key` matches one of these names.
  */
 const EXTRA_EXPORT_FIELDS = [
-  "categoryId",
+  "categoryIds",
   "availability",
   "inStock",
   "merchantId",
@@ -65,8 +65,6 @@ const EXTRA_EXPORT_FIELDS = [
 
 const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
   switch (f) {
-    case "categoryId":
-      return `$${f}: Int`;
     case "userId":
       // Backend declares `userId: ID` (AdminExportArgs); GraphQL rejects a
       // String variable in an ID position.
@@ -76,6 +74,7 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
       return `$${f}: [String!]`;
     case "countryIds":
     case "traderIds":
+    case "categoryIds":
       return `$${f}: [Int!]`;
     case "availability":
     case "inStock":
@@ -90,7 +89,6 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
 const EXTRA_EXPORT_ARGS = EXTRA_EXPORT_FIELDS.map((f) => `${f}: $${f}`).join(", ");
 
 const BOOL_FIELDS = new Set(["availability", "inStock", "verified", "active", "hasAccount"]);
-const INT_FIELDS = new Set(["categoryId"]);
 
 /**
  * The Wallet page's own filter panel uses `status` / `kind` as its
@@ -113,19 +111,23 @@ function coerceExtra(kind: string, state: TableState): Record<string, unknown> {
   const alias = kind === "wallet-txn" ? WALLET_TXN_ALIAS : undefined;
   for (const [stateKey, v] of Object.entries(state.values)) {
     if (v === undefined || v === "") continue;
-    // The Products filter's URL/state key is `traderId` (kept so old links
-    // still resolve); the wire field is the plural list.
-    const key = stateKey === "traderId" ? "traderIds" : (alias?.[stateKey] ?? stateKey);
+    // The Products filter's URL/state keys are `traderId` / `categoryId` (kept
+    // so old links still resolve); the wire fields are the plural lists.
+    const key =
+      stateKey === "traderId"
+        ? "traderIds"
+        : stateKey === "categoryId"
+          ? "categoryIds"
+          : (alias?.[stateKey] ?? stateKey);
     if (!(EXTRA_EXPORT_FIELDS as readonly string[]).includes(key)) continue;
     if (BOOL_FIELDS.has(key)) out[key] = v === "true";
-    else if (key === "countryIds" || key === "traderIds") {
+    else if (key === "countryIds" || key === "traderIds" || key === "categoryIds") {
       const ids = (Array.isArray(v) ? v : [v]).map(Number).filter(Number.isInteger);
       if (ids.length) out[key] = ids;
     } else if (key === "orderIds") {
       const ids = (Array.isArray(v) ? v : [v]).map(String).filter(Boolean);
       if (ids.length) out[key] = ids;
-    } else if (INT_FIELDS.has(key)) out[key] = Array.isArray(v) ? undefined : Number(v);
-    else out[key] = v;
+    } else out[key] = v;
   }
   return out;
 }

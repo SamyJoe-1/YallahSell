@@ -258,10 +258,10 @@ export async function fetchProducts(
   const res = await gql<{
     adminProducts: { rows: AdminProductRow[]; pageInfo: PageInfo };
   }>(
-    `query AdminProducts(${LIST_VARS}, $countryCode: String, $categoryId: Int,
+    `query AdminProducts(${LIST_VARS}, $countryCode: String, $categoryIds: [Int!],
                          $status: String, $inStock: Boolean,
                          $saleType: String, $merchantId: String, $traderIds: [Int!]) {
-       adminProducts(${LIST_ARGS}, countryCode: $countryCode, categoryId: $categoryId,
+       adminProducts(${LIST_ARGS}, countryCode: $countryCode, categoryIds: $categoryIds,
                      status: $status, inStock: $inStock,
                      saleType: $saleType, merchantId: $merchantId, traderIds: $traderIds) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
@@ -274,9 +274,9 @@ export async function fetchProducts(
     {
       ...baseVars(q),
       countryCode: q.get("countryCode") || undefined,
-      categoryId: (() => {
-        const n = Number(q.get("categoryId"));
-        return Number.isInteger(n) && n > 0 ? n : undefined;
+      categoryIds: (() => {
+        const ids = q.getAll("categoryId").map(Number).filter((n) => Number.isInteger(n) && n > 0);
+        return ids.length ? ids : undefined;
       })(),
       status: q.get("status") || undefined,
       inStock: bool(q.get("inStock")),

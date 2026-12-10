@@ -274,6 +274,7 @@ export class AdminCatalogService {
       }
     }
     if (args.categoryId) where.categoryId = args.categoryId;
+    if (args.categoryIds?.length) where.categoryId = { in: args.categoryIds };
     if (args.availability !== undefined) where.availability = args.availability;
     // Combined Status filter: pipeline statuses, plus listed/hidden which are
     // "approved" split by the storefront toggle. Unknown values are ignored.

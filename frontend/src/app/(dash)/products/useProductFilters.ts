@@ -106,8 +106,7 @@ export function useProductFilters(): FilterDef[] {
     const category: FilterDef = {
       key: "categoryId",
       label: t("col.category"),
-      kind: "select",
-      searchable: true,
+      kind: "tagselect",
       options: categories.map((c) => ({ value: String(c.id), label: c.label })),
     };
     const stock: FilterDef = { key: "inStock", label: t("col.stock"), kind: "bool" };

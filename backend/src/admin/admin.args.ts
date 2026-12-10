@@ -206,6 +206,7 @@ export class AdminExportArgs extends AdminListArgs {
 
   // Products
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
+  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) categoryIds?: number[];
   @Field({ nullable: true }) @IsOptional() @IsBoolean() availability?: boolean;
   @Field({ nullable: true }) @IsOptional() @IsBoolean() inStock?: boolean;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
@@ -341,6 +342,14 @@ export class AdminProductsArgs extends AdminListArgs {
   @IsOptional()
   @IsInt()
   categoryId?: number;
+
+  /** Products in ANY of these categories. */
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  categoryIds?: number[];
 
   @Field({ nullable: true })
   @IsOptional()
