@@ -40,6 +40,10 @@ export class BulkActionRowInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) sellingPrice?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) upsellPrice?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) stock?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) showPrice?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) showStock?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) visibility?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) status?: string;
 }
 
 @InputType()

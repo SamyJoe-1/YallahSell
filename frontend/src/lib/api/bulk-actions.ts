@@ -10,7 +10,7 @@ import {
  * The sheet upload reuses the order importer's XHR (real upload progress).
  */
 
-export type BulkAction = "price" | "stock";
+export type BulkAction = "price" | "stock" | "status";
 export type BulkMarket = "dropshipping" | "services";
 
 /** Rows per mutation. Mirrors BULK_CHUNK_MAX on the server. */
@@ -58,6 +58,10 @@ export interface BulkRow {
   sellingPrice?: string;
   upsellPrice?: string;
   stock?: string;
+  showPrice?: string;
+  showStock?: string;
+  visibility?: string;
+  status?: string;
 }
 
 export interface BulkOutcome {

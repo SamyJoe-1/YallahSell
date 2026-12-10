@@ -2,7 +2,9 @@ import {
   bulkColumns,
   parseMoneyCell,
   parseProductIdCell,
+  parseStatusCell,
   parseStockCell,
+  parseToggleCell,
 } from './bulk-actions.constants';
 
 describe('bulk-actions cells', () => {
@@ -34,5 +36,30 @@ describe('bulk-actions cells', () => {
     expect(bulkColumns('price').map((c) => c.key)).toEqual([
       'sku', 'product_id', 'product_price', 'selling_price', 'upsell_price',
     ]);
+  });
+
+  it('toggle: blank leaves as is; show/hide words in English, Arabic and digits', () => {
+    expect(parseToggleCell('', 'X')).toEqual({ ok: true, value: null });
+    expect(parseToggleCell('Show', 'X')).toEqual({ ok: true, value: true });
+    expect(parseToggleCell('HIDE', 'X')).toEqual({ ok: true, value: false });
+    expect(parseToggleCell('١', 'X')).toEqual({ ok: true, value: true });
+    expect(parseToggleCell('إخفاء', 'X')).toEqual({ ok: true, value: false });
+    expect(parseToggleCell('maybe', 'X').ok).toBe(false);
+  });
+
+  it('status: key or label, any case; junk refused', () => {
+    expect(parseStatusCell('')).toEqual({ ok: true, value: null });
+    expect(parseStatusCell('accepted_admin')).toEqual({ ok: true, value: 'accepted_admin' });
+    expect(parseStatusCell('Accepted — Live')).toEqual({ ok: true, value: 'accepted_admin' });
+    expect(parseStatusCell('rejected - moderator')).toEqual({ ok: true, value: 'rejected_moderator' });
+    expect(parseStatusCell('published').ok).toBe(false);
+  });
+
+  it('columns: status action has four optional product-level columns', () => {
+    const cols = bulkColumns('status');
+    expect(cols.map((c) => c.key)).toEqual([
+      'sku', 'product_id', 'show_price', 'show_stock', 'visibility', 'status',
+    ]);
+    expect(cols.every((c) => !c.required)).toBe(true);
   });
 });

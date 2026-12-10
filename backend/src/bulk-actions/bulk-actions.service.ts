@@ -36,6 +36,16 @@
  * Drop-shipping values are validated against the same floors the Pricing dialog
  * enforces (SellRulesService); a blank cell leaves that value untouched.
  *
+ * ▲ STATUS (product-level, not per SKU)
+ * ═════════════════════════════════════════════════════════════════════════════
+ * show_price → products.show_price, show_stock → products.show_request,
+ * visibility → products.availability, status → products.status. A SKU cell
+ * resolves to the product(s) that hold that code; markets do not apply. The
+ * row's products are locked FOR UPDATE and EVERY approval move is checked
+ * against the caller's gates (allowedTransitions — the Status page's rule,
+ * plus the products.publish shortcut to Live) before anything is written: one
+ * illegal move fails the whole row, nothing half-applied.
+ *
  * CACHE POLICY (§5.1): no read cache here. After a chunk with any change the
  * `catalog`, `admincount`, `export`, `reports`, `insights`, `lp` namespaces are
  * bumped, per-SKU sell-price keys are deleted, and the storefront is
@@ -53,10 +63,19 @@ import { SellPriceService } from '../pricing/sell-price.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
 import { StockBandService } from '../notifications/stock-band.service';
 import { merchantRef } from '../common/merchant-ref';
+import { AuthzService } from '../authz/authz.service';
+import {
+  allowedTransitions,
+  LABELS,
+  STAGE_PERMISSION,
+  type ProductStatus,
+} from '../catalog/product-status';
 import {
   parseMoneyCell,
   parseProductIdCell,
+  parseStatusCell,
   parseStockCell,
+  parseToggleCell,
   type BulkAction,
   type BulkMarket,
 } from './bulk-actions.constants';
@@ -95,6 +114,8 @@ interface Ctx {
   merchantKey: bigint | null;
   actorId: bigint | null;
   rules: Awaited<ReturnType<SellRulesService['all']>> | null;
+  /** status action only: the caller's effective grants, read once per chunk. */
+  held: Set<string> | null;
   touched: { skuIds: Set<bigint>; sellKeys: Map<bigint, Set<bigint>>; any: boolean };
 }
 
@@ -110,6 +131,7 @@ export class BulkActionsService {
     private readonly sellPrices: SellPriceService,
     private readonly rules: SellRulesService,
     private readonly stockBands: StockBandService,
+    private readonly authz: AuthzService,
   ) {}
 
   /** Merchant typeahead for the Services market. Cold path, uncached. */
@@ -161,6 +183,7 @@ export class BulkActionsService {
       merchantKey,
       actorId,
       rules: input.action === 'price' ? await this.rules.all() : null,
+      held: input.action === 'status' && actorId !== null ? await this.authz.getEffectivePermissions(actorId) : null,
       touched: { skuIds: new Set(), sellKeys: new Map(), any: false },
     };
 
@@ -201,6 +224,8 @@ export class BulkActionsService {
     const pid = parseProductIdCell(row.productId);
     if (!pid.ok) throw new RowError(pid.error);
     if (!sku && pid.value === null) throw new RowError('Row has neither a SKU nor a product ID.');
+
+    if (ctx.action === 'status') return this.applyStatus(ctx, row, sku, pid.value);
 
     const targets = await this.targetsFor(ctx, sku, pid.value);
     if (targets.length === 0) {
@@ -450,6 +475,142 @@ export class BulkActionsService {
       same,
       firstId: plans[0]?.t.id ?? targets[0].id,
       detail: plans.length ? `Set ${parts.join(', ')}.` : '',
+    };
+  }
+
+  /* ── STATUS ─────────────────────────────────────────────────────────── */
+
+  private async applyStatus(
+    ctx: Ctx,
+    row: BulkActionRowInput,
+    sku: string,
+    productId: number | null,
+  ): Promise<BulkActionOutcomeModel> {
+    const cells = {
+      showPrice: parseToggleCell(row.showPrice, 'Show price'),
+      showStock: parseToggleCell(row.showStock, 'Show stock'),
+      visibility: parseToggleCell(row.visibility, 'Visibility'),
+    };
+    for (const c of Object.values(cells)) if (!c.ok) throw new RowError(c.error);
+    const st = parseStatusCell(row.status);
+    if (!st.ok) throw new RowError(st.error);
+    const want = {
+      showPrice: cells.showPrice.ok ? cells.showPrice.value : null,
+      showRequest: cells.showStock.ok ? cells.showStock.value : null,
+      availability: cells.visibility.ok ? cells.visibility.value : null,
+      status: st.value,
+    };
+    if (Object.values(want).every((v) => v === null)) {
+      throw new RowError('No status values in this row — fill at least one of Show price, Show stock, Visibility or Status.');
+    }
+
+    // Product ids this row means. A SKU code names the product(s) holding it.
+    let ids: number[];
+    if (sku) {
+      const skus = await this.db.productSku.findMany({
+        where: { deletedAt: null, skuList: { code: sku }, ...(productId !== null ? { productId } : {}) },
+        select: { productId: true },
+        distinct: ['productId'],
+        take: 500,
+      });
+      ids = skus.map((r) => r.productId);
+    } else {
+      ids = [productId as number];
+    }
+    const label = sku || `product #${productId}`;
+    if (ids.length === 0) throw new RowError(`No product matched "${label.slice(0, 40)}".`);
+
+    // Approval moves: the caller's gates, plus products.publish's one-click Live.
+    const held = ctx.held ?? new Set<string>();
+    const gates = new Set(held);
+    if (held.has('products.publish')) Object.values(STAGE_PERMISSION).forEach((g) => gates.add(g));
+
+    type Locked = {
+      id: number;
+      title_en: string;
+      status: ProductStatus;
+      show_price: number;
+      show_request: number;
+      availability: number;
+    };
+    interface Change {
+      p: Locked;
+      data: { showPrice?: boolean; showRequest?: boolean; availability?: boolean; status?: ProductStatus };
+      diff: Record<string, [unknown, unknown]>;
+    }
+    const changes: Change[] = [];
+    let same = 0;
+
+    await this.db.$transaction(
+      async (tx) => {
+        const locked = await tx.$queryRaw<Locked[]>`SELECT id, title_en, status, show_price, show_request, availability
+             FROM products WHERE id IN (${Prisma.join(ids)}) AND deleted_at IS NULL
+            ORDER BY id FOR UPDATE`;
+        if (locked.length === 0) throw new RowError(`No product matched "${label.slice(0, 40)}".`);
+
+        // Validate EVERY product before writing ANY.
+        for (const raw of locked) {
+          const p = { ...raw, id: Number(raw.id) };
+          const c: Change = { p, data: {}, diff: {} };
+          const flag = (k: 'showPrice' | 'showRequest' | 'availability', col: number): void => {
+            const v = want[k];
+            if (v !== null && Boolean(col) !== v) {
+              c.data[k] = v;
+              c.diff[k] = [Boolean(col), v];
+            }
+          };
+          flag('showPrice', p.show_price);
+          flag('showRequest', p.show_request);
+          flag('availability', p.availability);
+          if (want.status !== null && want.status !== p.status) {
+            if (!allowedTransitions(p.status, gates).some((t) => t.to === want.status)) {
+              throw new RowError(
+                `Product #${p.id}: you cannot move "${LABELS[p.status]}" to "${LABELS[want.status]}".`,
+              );
+            }
+            c.data.status = want.status;
+            c.diff.status = [p.status, want.status];
+          }
+          if (Object.keys(c.data).length === 0) same++;
+          else changes.push(c);
+        }
+
+        for (const c of changes) {
+          await tx.product.update({ where: { id: c.p.id }, data: c.data });
+        }
+      },
+      { timeout: 20_000 },
+    );
+
+    if (changes.length) ctx.touched.any = true;
+    for (const c of changes) {
+      const parts: string[] = [];
+      if (c.data.showPrice !== undefined) parts.push(`price ${c.data.showPrice ? 'shown' : 'hidden'}`);
+      if (c.data.showRequest !== undefined) parts.push(`stock ${c.data.showRequest ? 'shown' : 'hidden'}`);
+      if (c.data.availability !== undefined) parts.push(c.data.availability ? 'shown on storefront' : 'hidden from storefront');
+      if (c.data.status) parts.push(`${LABELS[c.p.status]} → ${LABELS[c.data.status]}`);
+      this.activity.record({
+        action: c.data.status
+          ? 'product.status_changed'
+          : c.data.availability !== undefined
+            ? 'product.availability_changed'
+            : 'product.updated',
+        entityType: 'product',
+        entityId: c.p.id,
+        entityLabel: c.p.title_en,
+        summary: `Bulk status: ${c.p.title_en} — ${parts.join(', ')}`,
+        actorId: ctx.actorId,
+        diff: c.diff,
+      });
+    }
+
+    const n = changes.length;
+    return {
+      row: row.row,
+      status: n > 0 ? 'updated' : 'unchanged',
+      changed: n,
+      same,
+      message: n > 0 ? `${n} product(s) updated.` : 'Already up to date.',
     };
   }
 

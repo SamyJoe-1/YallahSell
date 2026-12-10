@@ -33,7 +33,7 @@ import { BulkResultDialog } from "./BulkResultDialog";
 /**
  * Products ▸ Bulk actions — four steps, a clone of the order importer's shape.
  *
- *   1 ACTION   update price | update stock (frozen once a file is loaded: the
+ *   1 ACTION   update price | update stock | update status (frozen once a file is loaded: the
  *              expected columns, the permission and the parser all follow it)
  *   2 UPLOAD   raw-bytes upload → grid of strings (real upload progress)
  *   3 MAPPING  their columns → ours. SKU or Product ID: at least one.
@@ -55,6 +55,7 @@ export function BulkActionWizard() {
   // `products.bulk` opens the page; the per-action grant decides what runs.
   const canPrice = perms.includes("products.pricing");
   const canStock = perms.includes("products.stock");
+  const canStatus = perms.includes("products.manage");
 
   const [step, setStep] = React.useState(0);
   const [action, setAction] = React.useState<BulkAction>("price");
@@ -172,13 +173,15 @@ export function BulkActionWizard() {
   const hasValue =
     action === "stock"
       ? has("stock")
-      : has("product_price") || has("selling_price") || has("upsell_price");
+      : action === "status"
+        ? has("show_price") || has("show_stock") || has("visibility") || has("status")
+        : has("product_price") || has("selling_price") || has("upsell_price");
 
   /** The one thing blocking the mapping step, in words — or null. */
   const mapProblem: string | null = !hasKey
     ? t("bulk.needKey")
     : !hasValue
-      ? t(action === "stock" ? "bulk.needStock" : "bulk.needValue")
+      ? t(action === "stock" ? "bulk.needStock" : action === "status" ? "bulk.needStatus" : "bulk.needValue")
       : null;
 
   /** Mapped once per (sheet, map) — never per render; this walks the whole file. */
@@ -196,6 +199,10 @@ export function BulkActionWizard() {
       sellingPrice: at(r.cells, "selling_price"),
       upsellPrice: at(r.cells, "upsell_price"),
       stock: at(r.cells, "stock"),
+      showPrice: at(r.cells, "show_price"),
+      showStock: at(r.cells, "show_stock"),
+      visibility: at(r.cells, "visibility"),
+      status: at(r.cells, "status"),
     }));
   }, [sheet, map]);
 
@@ -346,10 +353,10 @@ export function BulkActionWizard() {
               <h2 className="text-[17px] font-bold">{t("bulk.actionQuestion")}</h2>
               <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">{t("bulk.actionHint")}</p>
             </div>
-            <div className="grid w-full max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
-              {(["price", "stock"] as const).map((a) => {
+            <div className="grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
+              {(["price", "stock", "status"] as const).map((a) => {
                 const on = a === action;
-                const allowed = a === "price" ? canPrice : canStock;
+                const allowed = a === "price" ? canPrice : a === "stock" ? canStock : canStatus;
                 return (
                   <button
                     key={a}
@@ -452,6 +459,7 @@ export function BulkActionWizard() {
               <p className="mt-0.5 text-[12.5px] text-[var(--text-muted)]">{t("bulk.confirmHint")}</p>
             </div>
 
+            {action !== "status" && (
             <div>
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-faint)]">
                 {t("bulk.market")}
@@ -489,8 +497,9 @@ export function BulkActionWizard() {
                 })}
               </div>
             </div>
+            )}
 
-            {servicesOn && (
+            {action !== "status" && servicesOn && (
               <div className="max-w-md">
                 <Field label={t("bulk.merchant")}>
                   <Select
@@ -511,7 +520,12 @@ export function BulkActionWizard() {
               </div>
             )}
 
-            {!has("sku") && (
+            {action === "status" && (
+              <p className="rounded-[var(--radius-md)] border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] font-semibold text-[#9a6b00] dark:text-warning">
+                {t("bulk.warnStatus")}
+              </p>
+            )}
+            {action !== "status" && !has("sku") && (
               <p className="rounded-[var(--radius-md)] border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] font-semibold text-[#9a6b00] dark:text-warning">
                 {t("bulk.warnProductOnly")}
               </p>
@@ -525,11 +539,13 @@ export function BulkActionWizard() {
             <dl className="grid gap-x-8 sm:grid-cols-2">
               <Stat label={t("bulk.summaryRows")} value={sheet.totalRows.toLocaleString()} />
               <Stat label={t("bulk.summaryAction")} value={t(`bulk.action.${action}`)} />
-              <Stat
-                label={t("bulk.summaryMarkets")}
-                value={markets.map((m) => t(`bulk.market.${m}`)).join(" + ")}
-              />
-              {servicesOn && (
+              {action !== "status" && (
+                <Stat
+                  label={t("bulk.summaryMarkets")}
+                  value={markets.map((m) => t(`bulk.market.${m}`)).join(" + ")}
+                />
+              )}
+              {action !== "status" && servicesOn && (
                 <Stat
                   label={t("bulk.summaryMerchant")}
                   value={merchantLabel || t("bulk.allMerchants")}

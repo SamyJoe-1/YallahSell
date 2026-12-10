@@ -3,7 +3,9 @@
  *
  * Auth: `GqlAuthGuard` proves who; the PERMISSION depends on the action, so it
  * is asked here rather than via the static decorator —
- *   price → products.pricing    stock → products.stock
+ *   price → products.pricing    stock → products.stock    status → products.manage
+ * (the status action's approval column is also checked per row against the
+ * caller's review gates, exactly like the single-product Status page).
  * The same grants the single-product pages use: a bulk door must never be a
  * way round a permission the product pages enforce.
  */
@@ -46,7 +48,7 @@ export class BulkActionsResolver {
     const a = action as BulkAction;
     if (!(await this.authz.hasAll(me.id, [BULK_GATE_PERMISSION, BULK_PERMISSION[a]]))) {
       throw AppException.forbidden(
-        `You do not have permission to bulk-update ${a === 'price' ? 'prices' : 'stock'}.`,
+        `You do not have permission to bulk-update ${a === 'price' ? 'prices' : a === 'stock' ? 'stock' : 'product status'}.`,
       );
     }
     return a;
