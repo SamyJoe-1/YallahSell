@@ -55,6 +55,7 @@ export async function setSkuListTotal(input: {
   skuListId: string;
   stock: number;
   expectedStock: number;
+  expiresAt?: string;
 }): Promise<SkuListEntry> {
   const res = await gql<{ skuListSetTotal: SkuListEntry }>(
     `mutation SetTotal($input: SkuListSetTotalInput!) { skuListSetTotal(input: $input) { ${FIELDS} } }`,
@@ -67,7 +68,7 @@ export async function setSkuListTotal(input: {
 export interface AllocationItem {
   skuListId: string;
   expectedStock: number;
-  moves: Array<{ skuId: string; qty: number }>;
+  moves: Array<{ skuId: string; qty: number; expiresAt?: string }>;
 }
 
 export async function allocateSkuLists(
@@ -100,6 +101,7 @@ export async function setSkuRowStock(input: {
   /** Public (storefront) stock, set exactly. Omit to let it move with the real stock. */
   virtualStock?: number;
   confirmExcess: boolean;
+  expiresAt?: string;
 }): Promise<SkuListEntry> {
   const res = await gql<{ skuRowSetStock: SkuListEntry }>(
     `mutation RowStock($input: SkuRowStockInput!) { skuRowSetStock(input: $input) { ${FIELDS} } }`,

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useExpiryPrompt, withExpiry } from "@/components/stock/ExpiryDatePrompt";
 import { Button } from "@/components/ui/Button";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { CountryFlag } from "@/lib/flag";
@@ -67,6 +68,7 @@ function AllocateBody({
   const [error, setError] = React.useState<string | null>(null);
   const [moves, setMoves] = React.useState<Record<string, number>>({});
   const [busy, setBusy] = React.useState(false);
+  const expiry = useExpiryPrompt();
 
   const idsKey = (ids ?? []).join(",");
   React.useEffect(() => {
@@ -129,7 +131,33 @@ function AllocateBody({
           setBusy(false);
           return;
         }
-        await allocateSkuLists(items, true);
+        // Perishable: only the confirmed EXCESS is new physical units, so the
+        // expiry prompt can only come from this second call. Each raised owner
+        // row is shown with at most its entry's excess.
+        const rows = (entries ?? []).flatMap((en) => {
+          const excess = Math.max(0, -leftOf(en));
+          return excess === 0
+            ? []
+            : en.owners
+                .map((o) => ({ o, qty: Math.min(excess, moves[key(en.id, o.skuId)] ?? 0) }))
+                .filter((r) => r.qty > 0)
+                .map((r) => ({ key: r.o.skuId, skuCode: en.code, qty: r.qty }));
+        });
+        const done = await withExpiry(expiry.ask, rows, (dates) =>
+          allocateSkuLists(
+            dates
+              ? items.map((i) => ({
+                  ...i,
+                  moves: i.moves.map((m) => ({ ...m, expiresAt: dates[m.skuId] })),
+                }))
+              : items,
+            true,
+          ),
+        );
+        if (!done) {
+          setBusy(false);
+          return;
+        }
       }
       notify.success("Stock allocated");
       onDone();
@@ -143,6 +171,8 @@ function AllocateBody({
   };
 
   return (
+    <>
+    {expiry.element}
     <Modal
       open
       onClose={onClose}
@@ -273,5 +303,6 @@ function AllocateBody({
         </div>
       )}
     </Modal>
+    </>
   );
 }

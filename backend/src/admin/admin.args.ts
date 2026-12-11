@@ -22,6 +22,7 @@ import {
   Max,
   MaxLength,
   Min,
+  IsDate,
 } from 'class-validator';
 
 /**
@@ -1319,6 +1320,8 @@ export class ProductMarketSkuInput {
    */
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) stock?: number;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) virtualStock?: number;
+  /** Perishable products only: expiry of the units this edit ADDS to this platform row. */
+  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
   /** Same field as `ProductSkuInput.traderId` — see there. */
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() traderId?: number;
 }
@@ -1420,6 +1423,8 @@ export class SkuStockInput {
   @Field(() => Int) @IsInt() @Min(0) expectedStock!: number;
   /** Why. Free text, recorded on the activity entry — never on the row. */
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) reason?: string;
+  /** Perishable products only: expiry of the units this edit ADDS to this platform row. */
+  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
 }
 
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;

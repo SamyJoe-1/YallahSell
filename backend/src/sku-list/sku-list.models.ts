@@ -4,6 +4,7 @@ import {
   ArrayNotEmpty,
   IsArray,
   IsBoolean,
+  IsDate,
   IsInt,
   IsOptional,
   IsString,
@@ -53,6 +54,8 @@ export class SkuListMoveInput {
   @Field(() => ID) @IsString() @Matches(/^\d+$/) skuId!: string;
   /** Signed: + gives units to this owner, − takes them back. */
   @Field(() => Int) @IsInt() @Min(-10_000_000) @Max(10_000_000) qty!: number;
+  /** Perishable products only: expiry of the units this edit ADDS to this platform row. */
+  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
 }
 
 @InputType()
@@ -90,6 +93,8 @@ export class SkuListSetTotalInput {
   @Field(() => ID) @IsString() @Matches(/^\d+$/) skuListId!: string;
   @Field(() => Int) @IsInt() @Min(0) @Max(100_000_000) stock!: number;
   @Field(() => Int) @IsInt() expectedStock!: number;
+  /** Perishable products only: expiry of the units this edit ADDS to this platform row. */
+  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
 }
 
 /** One owner row's stock typed directly (not through the Allocate window). */
@@ -103,6 +108,8 @@ export class SkuRowStockInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(100_000_000) virtualStock?: number;
   /** The person confirmed that this edit changes the SKU's physical total. */
   @Field({ defaultValue: false }) @IsOptional() @IsBoolean() confirmExcess!: boolean;
+  /** Perishable products only: expiry of the units this edit ADDS to this platform row. */
+  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
 }
 
 /** Move ONE owner row to another SKU code (renaming the SKU when it is the only owner). */

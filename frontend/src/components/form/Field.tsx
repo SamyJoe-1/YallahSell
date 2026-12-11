@@ -479,6 +479,8 @@ export function SwitchField({
  */
 export interface LocalizedFieldProps {
   label: string;
+  /** Rendered right after the label (e.g. a status icon). */
+  labelAddon?: React.ReactNode;
   value: { ar: string; en: string; ru: string };
   onChange: (v: { ar: string; en: string; ru: string }) => void;
   errors?: { ar?: string | null; en?: string | null; ru?: string | null };
@@ -578,6 +580,7 @@ export function LocaleTabs({
 
 export function LocalizedField({
   label,
+  labelAddon,
   value,
   onChange,
   errors,
@@ -637,6 +640,7 @@ export function LocalizedField({
         >
           {label}
           {required && <span className="ml-0.5 text-danger">*</span>}
+          {labelAddon && <span className="ms-1 inline-flex align-middle normal-case">{labelAddon}</span>}
           {tabOptional && (
             <span className="ms-2 font-normal normal-case text-[var(--text-muted)]">
               optional — leave empty to use {fallbackFrom.toUpperCase()}

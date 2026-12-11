@@ -26,6 +26,8 @@ import { useRowDialog } from "@/components/table/useRowDialog";
 import { ImageZoom } from "@/components/ui/ImageZoom";
 import { CopyUrlButton } from "@/components/product/CopyUrlButton";
 import { ProductBulkDialog, type ProductBulkKind } from "./ProductBulkDialog";
+import { PerishableIcon } from "@/components/stock/PerishableIcon";
+import { fetchPerishableStatus, type PerishableStatus } from "@/lib/api/perishable";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { deleteMyProduct } from "@/lib/api/admin-mutations";
@@ -205,6 +207,24 @@ export default function ProductsPage() {
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   // Bulk actions (staff only): delete skips Live/Hidden products server-side;
   // the two moves run each product through the normal approval-gate check.
+  // Hourglass colour: ONE perishableStatus call per loaded page, for the
+  // perishable rows only (none ⇒ no call). Not awaited — the table paints first.
+  const [perishable, setPerishable] = React.useState<Map<number, PerishableStatus>>(new Map());
+  const statusReq = React.useRef(0);
+  const loadProducts = React.useCallback(async (q: URLSearchParams) => {
+    const page = await fetchProducts(q);
+    const ids = page.rows.filter((r) => r.perishable).map((r) => Number(r.id));
+    const req = ++statusReq.current;
+    if (ids.length === 0) setPerishable(new Map());
+    else
+      fetchPerishableStatus(ids)
+        .then((list) => {
+          if (req === statusReq.current) setPerishable(new Map(list.map((x) => [x.productId, x])));
+        })
+        .catch(() => undefined); // icon stays grey; the popover still loads its own list
+    return page;
+  }, []);
+  const canPerishable = ["products.bulk", "products.manage"].every((k) => (me?.permissions ?? []).includes(k));
   const [bulk, setBulk] = React.useState<{ kind: ProductBulkKind; ids: number[] } | null>(null);
   const bulkActions = React.useMemo(
     () => [
@@ -230,8 +250,23 @@ export default function ProductsPage() {
         onSelect: (rows: AdminProductRow[]) =>
           setBulk({ kind: "live", ids: rows.map((r) => Number(r.id)) }),
       },
+      // Server needs BOTH products.bulk and products.manage (hasAll).
+      ...(canPerishable ? [{
+        key: "bulk-perishable-on",
+        label: t("per.markOn"),
+        permission: "products.bulk",
+        onSelect: (rows: AdminProductRow[]) =>
+          setBulk({ kind: "perishableOn", ids: rows.map((r) => Number(r.id)) }),
+      },
+      {
+        key: "bulk-perishable-off",
+        label: t("per.markOff"),
+        permission: "products.bulk",
+        onSelect: (rows: AdminProductRow[]) =>
+          setBulk({ kind: "perishableOff", ids: rows.map((r) => Number(r.id)) }),
+      }] : []),
     ],
-    [],
+    [t, canPerishable],
   );
 
   const columns: Array<Column<AdminProductRow>> = React.useMemo(
@@ -256,7 +291,12 @@ export default function ProductsPage() {
               <span className="h-8 w-8 rounded bg-[var(--surface-muted)]" />
             )}
             <TwoLine
-              primary={<span title={p.title}>{clipText(p.title, TITLE_MAX)}</span>}
+              primary={
+                <span className="inline-flex items-center gap-1">
+                  <span title={p.title}>{clipText(p.title, TITLE_MAX)}</span>
+                  {p.perishable && <PerishableIcon productId={Number(p.id)} status={perishable.get(Number(p.id))} />}
+                </span>
+              }
               secondary={
                 // Slug + copy-URL only when the product actually has a public
                 // storefront page — same gate as the "View" row action
@@ -422,7 +462,7 @@ export default function ProductsPage() {
         ),
       },
     ],
-    [t, canViewProfiles],
+    [t, canViewProfiles, perishable],
   );
 
   const filters = useProductFilters();
@@ -626,7 +666,7 @@ export default function ProductsPage() {
       }
       filters={filters}
       rowKey={(p) => p.id}
-      load={fetchProducts}
+      load={loadProducts}
       refreshKey={refreshKey}
       bulkActions={isMerchant ? [] : bulkActions}
       headerActions={headerActions}

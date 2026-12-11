@@ -250,6 +250,8 @@ export interface AdminProductRow {
   createdById?: string | null;
   /** Merchant My Products only: 'marketplace' (picked, read-only) or 'services' (his own). */
   source?: string | null;
+  /** Perishable stock (138). Null where the caller cannot see it. */
+  perishable?: boolean | null;
 }
 
 export async function fetchProducts(
@@ -267,7 +269,7 @@ export async function fetchProducts(
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 status countryCodes markets { code name flagSvg } traders { id name code }
                 skuCount availableUnits fromPrice currencyCode currencySymbol
-                servicesUnits servicesPrice servicesCurrencySymbol createdAt createdByLabel createdById source }
+                servicesUnits servicesPrice servicesCurrencySymbol createdAt createdByLabel createdById source perishable }
          ${PAGE_INFO}
        }
      }`,

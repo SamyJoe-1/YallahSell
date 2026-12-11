@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/sku-list";
 import { useRowsViewport } from "@/lib/useRowsViewport";
 import { ProductNav } from "./ProductNav";
+import { isExpiryRequired, useExpiryPrompt } from "@/components/stock/ExpiryDatePrompt";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { StockMovementsTable } from "./StockMovementsTable";
 import {
@@ -58,6 +59,7 @@ export function StockPage({ productId }: { productId: number }) {
   // The SKU editor is not a merchant surface — no link into it from here.
   const user = useDashboardUser();
   const isMerchant = hasMerchantActions(user?.roleKey);
+  const expiry = useExpiryPrompt();
   const canEditSkus =
     !hasMerchantActions(user?.roleKey) && !!user?.permissions.includes("products.skus");
   const perms = user?.permissions ?? [];
@@ -139,24 +141,44 @@ export function StockPage({ productId }: { productId: number }) {
         const ch = changed(sku, ed);
         try {
           if (ch.stock || ch.pub) {
-            const call = (confirmExcess: boolean) =>
-              setSkuRowStock({
-                skuId: id,
-                stock: Number(ed.stock),
-                expectedStock: sku.stock,
-                virtualStock: Number(ed.pub),
-                confirmExcess,
-              });
-            try {
-              await call(false);
-            } catch (e) {
-              if (!isExcessRefusal(e)) throw e;
-              // Changes the SKU's physical total — the person decides.
-              if (!(await confirmTotalChange(e))) {
-                failed.push(sku.code);
-                continue;
+            const added = Number(ed.stock) - sku.stock;
+            let confirmExcess = false;
+            let expiresAt: string | undefined;
+            let cancelled = false;
+            // At most one refusal of each kind: the excess confirm and the
+            // perishable expiry prompt (increases on a perishable product only).
+            for (;;) {
+              try {
+                await setSkuRowStock({
+                  skuId: id,
+                  stock: Number(ed.stock),
+                  expectedStock: sku.stock,
+                  virtualStock: Number(ed.pub),
+                  confirmExcess,
+                  expiresAt,
+                });
+                break;
+              } catch (e) {
+                if (!confirmExcess && isExcessRefusal(e)) {
+                  // Changes the SKU's physical total — the person decides.
+                  if (!(await confirmTotalChange(e))) {
+                    cancelled = true;
+                    break;
+                  }
+                  confirmExcess = true;
+                } else if (!expiresAt && added > 0 && isExpiryRequired(e)) {
+                  const dates = await expiry.ask([{ key: id, skuCode: sku.code, qty: added }]);
+                  if (!dates) {
+                    cancelled = true;
+                    break;
+                  }
+                  expiresAt = dates[id];
+                } else throw e;
               }
-              await call(true);
+            }
+            if (cancelled) {
+              failed.push(sku.code);
+              continue;
             }
           }
           if (ch.code) await setSkuRowCode(id, ed.code.trim());
@@ -188,6 +210,7 @@ export function StockPage({ productId }: { productId: number }) {
 
   return (
     <div className="space-y-4">
+      {expiry.element}
       <ProductNav productId={productId} />
 
       <ArchiveDialog

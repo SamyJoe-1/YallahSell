@@ -212,6 +212,8 @@ export class AdminProductRowModel {
    * staff lists. Nullable: older cached pages lack it.
    */
   @Field({ nullable: true }) source?: string;
+  /** 138: stock tracked in expiring batches. Nullable: pages cached before this field lack it. */
+  @Field({ nullable: true }) perishable?: boolean;
 }
 
 @ObjectType('AdminProductPage')
@@ -988,6 +990,8 @@ export class AdminProductHeaderModel {
   @Field({ nullable: true }) currencySymbol?: string;
   @Field() createdAt!: string;
   @Field() updatedAt!: string;
+  /** 138: stock tracked in expiring batches. Nullable: headers cached before this field lack it. */
+  @Field({ nullable: true }) perishable?: boolean;
 }
 
 /**
@@ -1008,6 +1012,8 @@ export class AdminStockSkuModel {
   @Field(() => Int) stock!: number;
   /** What the storefront shows. Equal to `stock` unless held back on purpose. */
   @Field(() => Int) virtualStock!: number;
+  /** 138: units written off as expired (perishable). Never sellable; not part of `stock`. */
+  @Field(() => Int) expiredStock!: number;
   /**
    * "On request" gate (023). TRUE = nobody has ever saved a real figure for
    * this SKU — `stock`/`virtualStock` are still their default 0, and the

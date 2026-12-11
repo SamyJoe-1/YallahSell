@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { isExpiryRequired, useExpiryPrompt, withExpiry, type ExpiryRow } from "@/components/stock/ExpiryDatePrompt";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Spinner } from "@/components/ui/Modal";
@@ -208,6 +209,9 @@ export function SkusPage({ productId }: { productId: number }) {
    */
   const [showPrice, setShowPrice] = React.useState(true);
   const [showRequest, setShowRequest] = React.useState(true);
+  const expiry = useExpiryPrompt();
+  /** Stock per lane as loaded — the base a save's increases are measured from. */
+  const loadedStock = React.useRef<Map<string, number>>(new Map());
 
   const load = React.useCallback(() => {
     fetchProductForm(productId)
@@ -233,6 +237,9 @@ export function SkusPage({ productId }: { productId: number }) {
         });
         setGroups(fillDefaultSkus(parsed, hydrated));
         setOffers(hydrated);
+        loadedStock.current = new Map(
+          hydrated.flatMap((o) => o.skus.map((sk) => [laneKey(o.countryId, sk), sk.stock] as const)),
+        );
         setUpdatedAt(p.updatedAt);
       })
       .catch((e: unknown) =>
@@ -427,16 +434,27 @@ export function SkusPage({ productId }: { productId: number }) {
    */
   const commitRowStock = async (row: ProductSkuForm, stock: number): Promise<boolean> => {
     if (!row.id) return false;
-    const call = (confirmExcess: boolean) =>
-      setSkuRowStock({ skuId: row.id as string, stock, expectedStock: row.stock, confirmExcess });
+    const skuId = row.id;
+    const added = stock - row.stock;
+    let confirmExcess = false;
+    let expiresAt: string | undefined;
     try {
-      try {
-        await call(false);
-      } catch (e) {
-        if (!isExcessRefusal(e)) throw e;
-        const ok = await confirmTotalChange(e);
-        if (!ok) return false;
-        await call(true);
+      // At most one refusal of each kind: the excess confirm and the
+      // perishable expiry prompt (increases on a perishable product only).
+      for (;;) {
+        try {
+          await setSkuRowStock({ skuId, stock, expectedStock: row.stock, confirmExcess, expiresAt });
+          break;
+        } catch (e) {
+          if (!confirmExcess && isExcessRefusal(e)) {
+            if (!(await confirmTotalChange(e))) return false;
+            confirmExcess = true;
+          } else if (!expiresAt && added > 0 && isExpiryRequired(e)) {
+            const dates = await expiry.ask([{ key: skuId, skuCode: row.code || skuId, qty: added }]);
+            if (!dates) return false;
+            expiresAt = dates[skuId];
+          } else throw e;
+        }
       }
       notify.success("Stock updated");
       setPhysKey((k) => k + 1);
@@ -563,10 +581,24 @@ export function SkusPage({ productId }: { productId: number }) {
     setFieldErrors(failuresToErrors(found));
     if (!reportValidation(found)) return;
 
+    // Rows whose stock goes UP — only asked about if the server says the
+    // product is perishable (it refuses the save without their expiry).
+    const raised: ExpiryRow[] = canStock
+      ? offers.flatMap((o) =>
+          o.skus
+            .filter((sk) => isLiveSku(sk, { isDropshipping, isWholesale }) && validKeys.has(sk.varietyKey))
+            .map((sk) => {
+              const key = laneKey(o.countryId, sk);
+              return { key, skuCode: sk.code || sk.varietyKey || key, qty: sk.stock - (loadedStock.current.get(key) ?? 0) };
+            })
+            .filter((r) => r.qty > 0),
+        )
+      : [];
+
     setBusy(true);
     setSaved(false);
     try {
-      await saveProductMarkets({
+      const done = await withExpiry(expiry.ask, raised, (dates) => saveProductMarkets({
         id: productId,
         updatedAt,
         varieties: serializeVarieties(groups),
@@ -616,9 +648,11 @@ export function SkusPage({ productId }: { productId: number }) {
               // server discards it otherwise (see saveMarkets). Omitted for
               // everyone else so an existing row's count is left untouched.
               ...(canStock ? { stock: s.stock } : {}),
+              ...(dates?.[laneKey(o.countryId, s)] ? { expiresAt: dates[laneKey(o.countryId, s)] } : {}),
             })),
         })),
-      });
+      }));
+      if (done === null) return;
       setSaved(true);
       setPhysKey((k) => k + 1);
       notify.success("Markets & SKUs saved");
@@ -659,6 +693,7 @@ export function SkusPage({ productId }: { productId: number }) {
 
   return (
     <div className="space-y-4">
+      {expiry.element}
       <ProductNav productId={productId} />
 
       {!canPrice && canEdit && (
@@ -782,6 +817,14 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
     <h2 className="mb-3 text-sm font-semibold tracking-tight">{children}</h2>
   );
+}
+
+/** One SKU lane of the form: market + owner + combination (how the server matches a row). */
+function laneKey(
+  countryId: number,
+  sk: Pick<ProductSkuForm, "saleType" | "merchantId" | "varietyKey">,
+): string {
+  return `${countryId}|${sk.saleType}|${sk.merchantId ?? ""}|${sk.varietyKey}`;
 }
 
 /** Server offer → the client shape, with the three derived price fields. */

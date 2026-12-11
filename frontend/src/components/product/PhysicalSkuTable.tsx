@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { AllocateDialog } from "@/components/stock/AllocateDialog";
+import { useExpiryPrompt, withExpiry } from "@/components/stock/ExpiryDatePrompt";
 import { fetchSkuLists, setSkuListTotal, type SkuListEntry } from "@/lib/api/sku-list";
 
 /**
@@ -37,6 +38,7 @@ export function PhysicalSkuTable({
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [allocateIds, setAllocateIds] = React.useState<string[] | null>(null);
   const [tick, setTick] = React.useState(0);
+  const expiry = useExpiryPrompt();
 
   React.useEffect(() => {
     let alive = true;
@@ -60,7 +62,14 @@ export function PhysicalSkuTable({
     if (raw === undefined || !Number.isFinite(next) || next === e.stock) return;
     setBusyId(e.id);
     try {
-      const saved = await setSkuListTotal({ skuListId: e.id, stock: next, expectedStock: e.stock });
+      const added = next - e.stock;
+      const saved = await withExpiry(
+        expiry.ask,
+        added > 0 ? [{ key: e.id, skuCode: e.code, qty: added }] : [],
+        (dates) =>
+          setSkuListTotal({ skuListId: e.id, stock: next, expectedStock: e.stock, expiresAt: dates?.[e.id] }),
+      );
+      if (!saved) return;
       notify.success(`${e.code}: physical stock ${e.stock} → ${saved.stock}`);
       setTick((t) => t + 1);
       onChanged();
@@ -144,6 +153,7 @@ export function PhysicalSkuTable({
           ))}
         </tbody>
       </table>
+      {expiry.element}
       <AllocateDialog
         open={allocateIds !== null}
         ids={allocateIds ?? undefined}

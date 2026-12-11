@@ -1125,7 +1125,7 @@ export class AdminResolver {
     @Args('input') input: SkuStockInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<AdminStockSkuModel> {
-    return this.products.adjustStock(productId, input, me.id);
+    return this.products.adjustStock(productId, input, me.id, { manual: true });
   }
 
   // ── Product approval workflow ──────────────────────────────────────────────

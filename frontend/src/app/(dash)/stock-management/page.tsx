@@ -7,6 +7,9 @@ import { CountryFlag } from "@/lib/flag";
 import { ImageZoom } from "@/components/ui/ImageZoom";
 import { CopyUrlButton } from "@/components/product/CopyUrlButton";
 import { StockSkuActions } from "@/components/stock/StockSkuActions";
+import { ExpiredStockInline } from "@/components/stock/PerishableSkuPanel";
+import { PerishableIcon } from "@/components/stock/PerishableIcon";
+import { fetchPerishableStatus, type PerishableStatus } from "@/lib/api/perishable";
 import { ProductTitleLink } from "@/components/product/ProductTitleLink";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard } from "@/components/analytics/ChartCard";
@@ -104,6 +107,9 @@ export default function StockManagementPage() {
   const canSync = staff && !!perms?.includes("stock.sync");
   const canApply = staff && !!perms?.includes("stock.sync-apply");
   const canAllocate = staff && !!perms?.includes("stock.allocate");
+  // Perishable status of the products on the current SKU page — ONE call per
+  // page (staff only), filled in after the rows paint. productId → status.
+  const [perishable, setPerishable] = React.useState<Map<number, PerishableStatus>>(new Map());
   const skColumns = React.useMemo(() => {
     if (staff) {
       const accountCol: StockColumn<StockSkuRow> = {
@@ -116,7 +122,41 @@ export default function StockManagementPage() {
         ),
       };
       const staffCols: Array<StockColumn<StockSkuRow>> = [];
-      for (const c of skuColumns) {
+      const statusOf = (r: StockSkuRow): PerishableStatus | undefined => {
+        const st = perishable.get(Number(r.productId));
+        return st?.perishable ? st : undefined;
+      };
+      for (const base of skuColumns) {
+        let c = base;
+        if (base.key === "sku") {
+          c = {
+            ...base,
+            render: (r) => {
+              const st = statusOf(r);
+              return (
+                <span className="flex min-w-0 items-center gap-1">
+                  {base.render(r)}
+                  {st && <PerishableIcon productId={Number(r.productId)} status={st} />}
+                </span>
+              );
+            },
+          };
+        } else if (base.key === "stock") {
+          c = {
+            ...base,
+            render: (r) => {
+              const sku = statusOf(r)?.skus.find((x) => x.skuId === r.skuId);
+              return (
+                <span className="inline-flex flex-col items-end gap-1">
+                  {base.render(r)}
+                  {sku && (
+                    <ExpiredStockInline skuId={r.skuId} value={sku.expiredStock} canEdit={canEditSku} />
+                  )}
+                </span>
+              );
+            },
+          };
+        }
         staffCols.push(c);
         if (c.key === "ownership") staffCols.push(accountCol);
       }
@@ -134,6 +174,7 @@ export default function StockManagementPage() {
             canEdit={canEditSku}
             canSync={canSync}
             canAllocate={canAllocate}
+            perishable={!!perishable.get(Number(r.productId))?.perishable}
             onSaved={() => {
               setSkReload((n) => n + 1);
               setMvReload((n) => n + 1);
@@ -146,7 +187,7 @@ export default function StockManagementPage() {
     return skuColumns
       .filter((c) => c.key !== "ownership" && c.key !== "stock")
       .map((c) => (c.key === "displayed" ? { ...c, label: "Stock" } : c));
-  }, [staff, canViewSku, canEditSku, canSync, canAllocate]);
+  }, [staff, canViewSku, canEditSku, canSync, canAllocate, perishable]);
 
   const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
   React.useEffect(() => {
@@ -217,13 +258,20 @@ export default function StockManagementPage() {
       sortField: skSort.field as StockSkuSortField,
       sortDir: skSort.dir,
     })
-      .then((p) => alive && setSk(p))
+      .then((p) => {
+        if (!alive) return;
+        setSk(p);
+        if (!staff) return;
+        fetchPerishableStatus(p.rows.map((r) => Number(r.productId)))
+          .then((list) => alive && setPerishable(new Map(list.map((x) => [x.productId, x]))))
+          .catch(() => undefined); // degrade: no expired column / reset-split for this page
+      })
       .catch((e: Error) => alive && setError(e.message))
       .finally(() => alive && setSkLoading(false));
     return () => {
       alive = false;
     };
-  }, [apiFilter, skPage, skSize, skSort, skReload]);
+  }, [apiFilter, skPage, skSize, skSort, skReload, staff]);
 
   const netMoved = (mv?.unitsIn ?? 0) - (mv?.unitsOut ?? 0);
 

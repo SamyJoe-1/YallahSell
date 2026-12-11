@@ -10,6 +10,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SignalsService } from '../signals/signals.service';
 import { StockBandService } from '../notifications/stock-band.service';
 import { AuthzService } from '../authz/authz.service';
+import { PerishableService } from '../perishable/perishable.service';
 import { merchantRef } from '../common/merchant-ref';
 import { searchWhere } from '../common/search-query';
 import type { Prisma as AuthPrisma } from '@prisma/client';
@@ -171,6 +172,7 @@ export class AdminProductService {
     private readonly signals: SignalsService,
     private readonly stockBands: StockBandService,
     private readonly authz: AuthzService,
+    private readonly perishable: PerishableService,
   ) {}
 
   // ── Read ───────────────────────────────────────────────────────────────────
@@ -937,6 +939,7 @@ export class AdminProductService {
             availability: true,
             isDropshipping: true,
             isWholesale: true,
+            perishable: true,
             price: true,
             createdAt: true,
             updatedAt: true,
@@ -975,6 +978,7 @@ export class AdminProductService {
           availability: row.availability,
           isDropshipping: row.isDropshipping,
           isWholesale: row.isWholesale,
+          perishable: row.perishable,
           marketCount: row.offers.length,
           skuCount,
           totalStock,
@@ -1255,7 +1259,7 @@ export class AdminProductService {
           // this page had no Wholesale table) would silently strand any
           // wholesale SKU the user removes here: never deleted, never
           // deactivated, just orphaned as still "active" in the database.
-          await this.writeOffer(tx, input.id, offer, i, before.titleEn, ['dropshipping', 'wholesale'], stockLog);
+          await this.writeOffer(tx, input.id, offer, i, before.titleEn, ['dropshipping', 'wholesale'], stockLog, { actorId });
         }
 
         // Evaluated AFTER this save's own SKU changes have been applied, so a
@@ -1284,6 +1288,7 @@ export class AdminProductService {
     );
 
     await this.invalidate();
+    await this.perishable.invalidate(productId);
 
     // One entry per SKU whose count actually moved — the same `sku.stock_changed`
     // shape `adjustStock` writes, so the Stock tab's merged timeline and its
@@ -1746,7 +1751,8 @@ export class AdminProductService {
     productId: number,
     input: SkuStockInput,
     actorId: bigint | null,
-    opts?: { totalTo?: number },
+    /** `manual`: a person typed this — perishable increases need `input.expiresAt`. Syncs leave it unset. */
+    opts?: { totalTo?: number; manual?: boolean },
   ): Promise<AdminStockSkuModel> {
     const id = BigInt(input.skuId);
     const current = await this.db.productSku.findFirst({
@@ -1784,6 +1790,15 @@ export class AdminProductService {
         throw AppException.conflict(
           `Stock for ${current.skuList.code} moved while this page was open — it is no longer ${input.expectedStock}. Reload to see the current figure before adjusting it.`,
         );
+      }
+      if (opts?.manual) {
+        await this.perishable.assertAndRecordIncrease(tx, {
+          productId,
+          skuId: id,
+          delta: input.stock - input.expectedStock,
+          expiresAt: input.expiresAt,
+          actorId,
+        });
       }
 
       // 073: a person typing this row's units is a physical change on the
@@ -1831,6 +1846,7 @@ export class AdminProductService {
     });
 
     await this.invalidate();
+    if (opts?.manual) await this.perishable.invalidate(productId);
 
     const delta = input.stock - input.expectedStock;
     this.activity.record({
@@ -2030,9 +2046,10 @@ export class AdminProductService {
           virtualStock: Math.max(0, row.virtualStock + (input.stock - sole.stock)),
           expectedStock: sole.stock,
           reason: 'Physical stock edited',
+          expiresAt: input.expiresAt,
         },
         actorId,
-        { totalTo: input.stock },
+        { totalTo: input.stock, manual: true },
       );
     } else {
       this.activity.record({
@@ -2087,8 +2104,10 @@ export class AdminProductService {
             virtualStock: input.virtualStock ?? Math.max(0, row.virtualStock + d),
             expectedStock: row.stock,
             reason: 'Stock edited',
+            expiresAt: input.expiresAt,
           },
           actorId,
+          { manual: true },
         );
       } else {
         const list = await this.db.skuList.findUniqueOrThrow({
@@ -2101,7 +2120,7 @@ export class AdminProductService {
               {
                 skuListId: row.skuListId.toString(),
                 expectedStock: list.stock,
-                moves: [{ skuId: input.skuId, qty: d }],
+                moves: [{ skuId: input.skuId, qty: d, expiresAt: input.expiresAt }],
               },
             ],
             confirmExcess: input.confirmExcess,
@@ -2238,6 +2257,7 @@ export class AdminProductService {
     }
     const logs: Array<{ skuId: string; code: string; from: number; to: number; totalDelta: number }> = [];
     const bandIds: bigint[] = [];
+    const perishableProducts = new Set<number>();
     await this.db.$transaction(async (tx) => {
       const locked = await lockForAllocation(tx, listIds);
       const offers = new Set<string>();
@@ -2251,8 +2271,10 @@ export class AdminProductService {
           );
         }
         const moves = new Map<string, number>();
+        const expiries = new Map<string, Date>();
         for (const m of item.moves) {
           moves.set(m.skuId, (moves.get(m.skuId) ?? 0) + m.qty);
+          if (m.expiresAt) expiries.set(m.skuId, m.expiresAt);
         }
         for (const [skuId, n] of moves) {
           const row = l.rows.find((r) => r.skuId === skuId);
@@ -2277,6 +2299,9 @@ export class AdminProductService {
           }
           throw e;
         }
+        // Perishable: only the confirmed EXCESS is new physical units — it is
+        // dated across the raised rows; units from unallocated stay undated.
+        let excessLeft = plan.totalDelta;
         for (const r of plan.rows) {
           const d = r.to - r.from;
           const done = await tx.$executeRaw`
@@ -2287,6 +2312,22 @@ export class AdminProductService {
              WHERE id = ${BigInt(r.skuId)} AND stock = ${r.from} AND owner_key = 0`;
           if (done === 0) {
             throw AppException.conflict(`${l.code}: an owner's stock moved meanwhile. Reload and allocate again.`);
+          }
+          if (excessLeft > 0 && d > 0) {
+            const dated = Math.min(d, excessLeft);
+            excessLeft -= dated;
+            const owner = await tx.productSku.findUniqueOrThrow({
+              where: { id: BigInt(r.skuId) },
+              select: { productId: true },
+            });
+            await this.perishable.assertAndRecordIncrease(tx, {
+              productId: owner.productId,
+              skuId: BigInt(r.skuId),
+              delta: dated,
+              expiresAt: expiries.get(r.skuId),
+              actorId,
+            });
+            perishableProducts.add(owner.productId);
           }
           bandIds.push(BigInt(r.skuId));
           logs.push({ skuId: r.skuId, code: l.code, from: r.from, to: r.to, totalDelta: 0 });
@@ -2338,6 +2379,7 @@ export class AdminProductService {
       }
     }
     await this.invalidate();
+    for (const pid of perishableProducts) await this.perishable.invalidate(pid);
     void this.cache.bumpVersion('reports');
     if (bandIds.length) void this.stockBands.applyAndPublish(bandIds, actorId);
     return this.skuLists({ ids: input.items.map((i) => i.skuListId) }, actorId);
@@ -2506,6 +2548,8 @@ export class AdminProductService {
      * to diff against.
      */
     stockLog?: SkuStockDelta[],
+    /** Present on the Markets & SKUs save only: perishable increases need the SKU's `expiresAt`. */
+    perishable?: { actorId: bigint | null },
   ): Promise<void> {
     const offerData = {
       shipsFromCountryId: offer.shipsFromCountryId,
@@ -2616,6 +2660,13 @@ export class AdminProductService {
     // SKUs), so this stays off the hot path.
     let countryCode: string | undefined;
 
+    // Perishable products only: an existing row's delta is taken from its
+    // stock re-read under FOR UPDATE (product_skus before sku_list, as everywhere).
+    const perishableProduct =
+      perishable !== undefined &&
+      offer.skus.some((s) => s.stock !== undefined) &&
+      (await tx.product.findUnique({ where: { id: productId }, select: { perishable: true } }))?.perishable === true;
+
     for (const sku of offer.skus) {
       const merchantKey = sku.merchantId ? BigInt(sku.merchantId) : 0n;
       const lane = laneOf(sku.saleType, merchantKey, sku.varietyKey);
@@ -2647,6 +2698,12 @@ export class AdminProductService {
         // cannot have been repointed underneath us.
         const prior = priorByLane.get(lane);
         const revive = prior!.deletedAt !== null;
+        let lockedStock = prior!.stock;
+        if (perishableProduct && sku.stock !== undefined) {
+          const [cur] = await tx.$queryRaw<{ stock: number }[]>`
+            SELECT stock FROM product_skus WHERE id = ${id} FOR UPDATE`;
+          lockedStock = Number(cur?.stock ?? prior!.stock);
+        }
         if (
           stockLog &&
           sku.stock !== undefined &&
@@ -2699,6 +2756,15 @@ export class AdminProductService {
             ...(revive ? { deletedAt: null, deletedBy: null, deletedBatch: null } : {}),
           },
         });
+        if (perishable && sku.stock !== undefined) {
+          await this.perishable.assertAndRecordIncrease(tx, {
+            productId,
+            skuId: id,
+            delta: sku.stock - lockedStock,
+            expiresAt: sku.expiresAt,
+            actorId: perishable.actorId,
+          });
+        }
       } else {
         if (countryCode === undefined) {
           const country = await tx.country.findUnique({
@@ -2723,7 +2789,7 @@ export class AdminProductService {
         // The new row's units are new physical units on that shelf.
         addTotal(newListId, sku.stock ?? 0);
         touched.add(newListId);
-        await tx.productSku.create({
+        const created = await tx.productSku.create({
           data: {
             productId,
             countryId: offer.countryId,
@@ -2766,6 +2832,15 @@ export class AdminProductService {
             ...skuData,
           },
         });
+        if (perishable && sku.stock !== undefined) {
+          await this.perishable.assertAndRecordIncrease(tx, {
+            productId,
+            skuId: created.id,
+            delta: sku.stock,
+            expiresAt: sku.expiresAt,
+            actorId: perishable.actorId,
+          });
+        }
       }
     }
 
@@ -3029,6 +3104,7 @@ type PreparedSku = Omit<ProductSkuInput, 'stock' | 'virtualStock'> & {
   varietyJson: string | null;
   stock?: number;
   virtualStock?: number;
+  expiresAt?: Date | null;
 };
 
 /** One existing SKU's real-count move on a Markets & SKUs save — for the log. */
@@ -3050,6 +3126,7 @@ type AnyOfferInput = Omit<ProductOfferInput, 'skus'> & {
   skus: Array<Omit<ProductSkuInput, 'stock' | 'virtualStock'> & {
     stock?: number;
     virtualStock?: number;
+    expiresAt?: Date | null;
   }>;
 };
 
@@ -3062,6 +3139,7 @@ function toStockSku(row: {
   countryId: number;
   stock: number;
   virtualStock: number;
+  expiredStock: number;
   onRequest: boolean;
   active: boolean;
   ownerSellerId: bigint | null;
@@ -3079,6 +3157,7 @@ function toStockSku(row: {
     countryCode: row.country.code,
     stock: row.stock,
     virtualStock: row.virtualStock,
+    expiredStock: row.expiredStock,
     onRequest: row.onRequest,
     active: row.active,
     ownerSellerId: row.ownerSellerId === null ? undefined : String(row.ownerSellerId),

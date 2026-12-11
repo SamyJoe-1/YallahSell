@@ -10,10 +10,12 @@ import {
   bulkMoveProducts,
   type BulkProductsResult,
 } from "@/lib/api/admin-mutations";
+import { setProductsPerishable } from "@/lib/api/perishable";
+import { useI18n } from "@/lib/i18n";
 
-export type ProductBulkKind = "delete" | "pending" | "live";
+export type ProductBulkKind = "delete" | "pending" | "live" | "perishableOn" | "perishableOff";
 
-const COPY: Record<ProductBulkKind, { title: string; body: string; confirm: string }> = {
+const COPY: Record<"delete" | "pending" | "live", { title: string; body: string; confirm: string }> = {
   delete: {
     title: "Delete selected products?",
     body: "Products that are Live or Hidden are skipped automatically. The rest are archived and can be restored from the Archive.",
@@ -48,7 +50,14 @@ export function ProductBulkDialog({
 }) {
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState<BulkProductsResult | null>(null);
-  const copy = kind ? COPY[kind] : COPY.delete;
+  const { t } = useI18n();
+  const perishable = kind === "perishableOn" || kind === "perishableOff";
+  const copy =
+    kind === "perishableOn" || kind === "perishableOff"
+      ? kind === "perishableOn"
+        ? { title: t("per.markOnTitle"), body: t("per.markOnBody"), confirm: t("per.markOn") }
+        : { title: t("per.markOffTitle"), body: t("per.markOffBody"), confirm: t("per.markOff") }
+      : COPY[kind ?? "delete"];
 
   React.useEffect(() => {
     if (kind) setResult(null);
@@ -62,6 +71,18 @@ export function ProductBulkDialog({
   const run = (): void => {
     if (!kind) return;
     setBusy(true);
+    if (perishable) {
+      // All-or-nothing on the server; nothing is skipped per product.
+      setProductsPerishable(ids, kind === "perishableOn")
+        .then((n) => {
+          notify.success(t("per.marked", { n }));
+          onDone();
+          onClose();
+        })
+        .catch((e: unknown) => notify.error(friendlyMessage(e).message))
+        .finally(() => setBusy(false));
+      return;
+    }
     const call =
       kind === "delete"
         ? bulkDeleteProducts(ids)

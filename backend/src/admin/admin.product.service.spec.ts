@@ -35,6 +35,8 @@ describe('AdminProductService — skuCode', () => {
       {} as never,
       {} as never,
       {} as never,
+      // perishable — not reachable from skuCode().
+      {} as never,
     );
     return { service, tx, findFirst };
   }

@@ -386,6 +386,7 @@ export class AdminCatalogService {
         isDropshipping: true,
         isWholesale: true,
         availability: true,
+        perishable: true,
         status: true,
         createdAt: true,
         updatedAt: true,
@@ -436,6 +437,7 @@ export class AdminCatalogService {
         isDropshipping: p.isDropshipping,
         isWholesale: p.isWholesale,
         availability: p.availability,
+        perishable: p.perishable,
         status: p.status,
         countryCodes: p.offers.map((o) => o.country.code.toUpperCase()),
         markets: p.offers.map((o) => ({

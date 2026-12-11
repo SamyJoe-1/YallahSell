@@ -30,6 +30,7 @@ const CACHES: Array<[string, string | null]> = [
   ['ord:fprof:1:cod', 'orders.feeProfiles'],
   ['ord:picker:s2:v7:1:0:5:sku:0', 'pricing.sellPicker'],
   ['cat:reasons:all', 'orders.reasons'],
+  ['perishable:batches:12', 'perishable.batches'],
   ['qs:info:34707', 'qs.tracking'],
   ['qs:awb:34707', 'qs.tracking'],
   ['qs:track:9', 'qs.tracking'],

@@ -29,6 +29,7 @@ import {
 import { autoMap, type ColumnMap } from "@/components/orders/import/auto-map";
 import { ColumnMapper } from "@/components/orders/import/ColumnMapper";
 import { BulkResultDialog } from "./BulkResultDialog";
+import { isExpiryRequiredRow, useExpiryPrompt } from "@/components/stock/ExpiryDatePrompt";
 
 /**
  * Products ▸ Bulk actions — four steps, a clone of the order importer's shape.
@@ -49,6 +50,9 @@ const UPLOAD_SHARE = 0.6;
 
 export function BulkActionWizard() {
   const { t } = useI18n();
+  const expiry = useExpiryPrompt();
+  /** The progress overlay sits above modals; hidden while the expiry prompt asks. */
+  const [askingExpiry, setAskingExpiry] = React.useState(false);
   const router = useAppRouter();
   const me = useDashboardUser();
   const perms = me?.permissions ?? [];
@@ -223,19 +227,63 @@ export function BulkActionWizard() {
     let failed = 0;
 
     try {
-      for (let i = 0; i < mapped.length; i += BULK_CHUNK_ROWS) {
-        const rows = mapped.slice(i, i + BULK_CHUNK_ROWS);
-        const res = await runBulkChunk({
+      const send = (chunk: BulkRow[]) =>
+        runBulkChunk({
           action,
           markets,
           merchantId: servicesOn && merchantId ? merchantId : null,
-          rows,
+          rows: chunk,
         });
+      for (let i = 0; i < mapped.length; i += BULK_CHUNK_ROWS) {
+        const rows = mapped.slice(i, i + BULK_CHUNK_ROWS);
+        const res = await send(rows);
         updated += res.updated;
         unchanged += res.unchanged;
         failed += res.failed;
         outcomes.push(...res.outcomes);
         setRowsDone(i + rows.length);
+      }
+      // Perishable products: rows that RAISE stock are refused until they carry
+      // the expiry of the added units. Collected across ALL chunks, asked ONCE
+      // (one date for all + optional per-row overrides), then only those rows
+      // are re-sent; their new outcomes replace the refusals.
+      const needDate =
+        action === "stock" ? outcomes.filter((o) => o.status === "failed" && isExpiryRequiredRow(o.message)) : [];
+      if (needDate.length > 0) {
+        const byRow = new Map(mapped.map((r) => [r.row, r]));
+        setAskingExpiry(true);
+        const dates = await expiry.askAll(
+          needDate.map((o) => {
+            const r = byRow.get(o.row);
+            const sku = r?.sku || r?.productId || "";
+            return {
+              key: String(o.row),
+              skuCode: sku,
+              qty: 0,
+              label: t("per.promptBulkRow", { row: o.row, sku, stock: r?.stock ?? "" }),
+            };
+          }),
+        );
+        setAskingExpiry(false);
+        if (dates) {
+          const retry = needDate
+            .map((o) => byRow.get(o.row))
+            .filter((r): r is BulkRow => r !== undefined)
+            .map((r) => ({ ...r, expiresAt: dates[String(r.row)] }));
+          for (let i = 0; i < retry.length; i += BULK_CHUNK_ROWS) {
+            const again = await send(retry.slice(i, i + BULK_CHUNK_ROWS));
+            for (const o of again.outcomes) {
+              const at = outcomes.findIndex((x) => x.row === o.row);
+              if (at >= 0) {
+                outcomes[at] = o;
+                failed -= 1;
+              } else outcomes.push(o);
+            }
+            updated += again.updated;
+            unchanged += again.unchanged;
+            failed += again.failed;
+          }
+        }
       }
       setPhase("finish");
     } catch (e) {
@@ -333,6 +381,7 @@ export function BulkActionWizard() {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-3">
+      {expiry.element}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t("bulk.title")}</h1>
         <Link href="/products" className="text-sm underline">
@@ -589,7 +638,7 @@ export function BulkActionWizard() {
       </footer>
 
       <ProgressOverlay
-        open={running}
+        open={running && !askingExpiry}
         title={t("bulk.progressTitle")}
         subtitle={t("bulk.progressSub")}
         activeKey={phase}

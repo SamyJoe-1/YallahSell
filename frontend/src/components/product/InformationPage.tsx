@@ -25,6 +25,7 @@ import { notify, popup } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { ProductNav } from "./ProductNav";
+import { ProductPerishableIcon } from "@/components/stock/PerishableIcon";
 import { fetchProductForm, type ProductFormData } from "@/lib/api/products";
 import { saveProductContent } from "@/lib/api/product-pages";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -302,6 +303,7 @@ export function InformationPage({ productId }: { productId: number }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <LocalizedField
             label="Title"
+            labelAddon={<ProductPerishableIcon productId={productId} />}
             required
             value={title}
             onChange={changeTitle}

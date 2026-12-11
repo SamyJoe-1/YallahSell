@@ -156,6 +156,8 @@ model Product {
   /// storefront product, and no argument combination on the public API can
   /// surface one (see `CatalogService.PUBLIC_PRODUCT` / `publicProductSql`).
   availability    Boolean               @default(true)
+  /// 138: stock is tracked in expiring batches (`stock_batches`).
+  perishable      Boolean               @default(false)
   /// The approval workflow's current gate (009).
   ///
   /// `status = accepted_admin` is necessary but not sufficient for public
@@ -539,6 +541,8 @@ model ProductSku {
   /// because drop-shipping and Services are separate SKU rows, it is
   /// per-channel by construction. Not indexed — see 044.
   isFreeGift                                Boolean              @default(false) @map("is_free_gift")
+  /// 138: units written off as expired (perishable products); never sellable.
+  expiredStock                              Int                  @default(0) @map("expired_stock")
   /// 116: selective (hand-picked `sku_cross_sells`) | opened (every priced
   /// same-pool, same-country SKU is offered beside this one).
   crossSellMode                             CrossSellMode        @default(selective) @map("cross_sell_mode")
@@ -653,6 +657,8 @@ model ProductSku {
   skuList                                   SkuList              @relation("SkuListRows", fields: [skuListId, productId], references: [id, productId], onDelete: Cascade, map: "fk_sku_list_product_pin")
   skuListCountry                            SkuList              @relation("SkuListCountryPin", fields: [skuListId, countryId], references: [id, countryId], onDelete: Cascade, map: "fk_sku_list_country_pin")
   sellPrices                                ProductSellPrice[]
+  stockBatches                              StockBatch[]
+  perishableTracker                         PerishableTracker?
 
   @@unique([id, merchantKey], map: "uq_sku_id_merchant")
   /// Composite-FK target for the same-country cross-sell brace (036). `id`
@@ -4047,4 +4053,44 @@ model AgencySubscriptionCharge {
   @@index([agencyId, status], map: "idx_asc_agency")
   @@index([status, submittedAt], map: "idx_asc_status")
   @@map("agency_subscription_charges")
+}
+
+/// 138: one received lot of a perishable SKU. `remaining` drains FEFO; closed_* set on expiry/reset.
+model StockBatch {
+  id           BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
+  productSkuId BigInt                  @map("product_sku_id") @db.UnsignedBigInt
+  qty          Int
+  remaining    Int
+  expiresAt    DateTime                @map("expires_at") @db.DateTime(0)
+  source       StockBatchSource
+  createdBy    BigInt?                 @map("created_by")
+  createdAt    DateTime                @default(now()) @map("created_at") @db.Timestamp(0)
+  closedAt     DateTime?               @map("closed_at") @db.DateTime(0)
+  closedReason StockBatchClosedReason? @map("closed_reason")
+  expiredQty   Int?                    @map("expired_qty")
+  sku          ProductSku              @relation(fields: [productSkuId], references: [id], onDelete: Cascade, map: "fk_sb_sku")
+
+  @@index([closedAt, expiresAt], map: "idx_sb_closed_expires")
+  @@index([productSkuId, closedAt], map: "idx_sb_sku_closed")
+  @@map("stock_batches")
+}
+
+/// 138: per-SKU watermark the expiry tick compares live stock against.
+model PerishableTracker {
+  productSkuId BigInt     @id @map("product_sku_id") @db.UnsignedBigInt
+  lastStock    Int        @map("last_stock")
+  lastTickAt   DateTime   @map("last_tick_at") @db.DateTime(3)
+  sku          ProductSku @relation(fields: [productSkuId], references: [id], onDelete: Cascade, map: "fk_pt_sku")
+
+  @@map("perishable_trackers")
+}
+
+enum StockBatchSource {
+  manual
+  split
+}
+
+enum StockBatchClosedReason {
+  expired
+  reset
 }

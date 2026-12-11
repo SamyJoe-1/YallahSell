@@ -240,6 +240,16 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     impact: 'medium',
   },
 
+  {
+    id: 'perishable.batches',
+    label: 'Perishable stock batches',
+    description:
+      'Open expiry batches per product (perishable:batches:{productId}). Rebuilt from MySQL on the next read.',
+    strategy: { kind: 'pattern', patterns: async () => ['perishable:batches:*'] },
+    itemKeys: async (id) => [`perishable:batches:${id}`],
+    impact: 'low',
+  },
+
   // ── Identity ──────────────────────────────────────────────────────────────
   {
     id: 'authz',

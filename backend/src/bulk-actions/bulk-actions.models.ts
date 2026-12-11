@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsDate,
   IsIn,
   IsInt,
   IsOptional,
@@ -44,6 +45,8 @@ export class BulkActionRowInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) showStock?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) visibility?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) status?: string;
+  /** Stock action, perishable products only: expiry of the units this row ADDS. */
+  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
 }
 
 @InputType()

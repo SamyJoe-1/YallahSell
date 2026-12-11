@@ -62,6 +62,8 @@ export interface BulkRow {
   showStock?: string;
   visibility?: string;
   status?: string;
+  /** Stock action, perishable products: expiry (ISO) of the units this row adds. */
+  expiresAt?: string;
 }
 
 export interface BulkOutcome {

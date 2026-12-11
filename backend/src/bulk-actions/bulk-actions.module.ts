@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CacheModule } from '../cache/cache.module';
 import { StorefrontModule } from '../cache-admin/storefront.module';
+import { PerishableModule } from '../perishable/perishable.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { ActivityModule } from '../activity/activity.module';
@@ -16,6 +17,7 @@ import { BulkActionsService } from './bulk-actions.service';
   imports: [
     CacheModule,
     StorefrontModule,
+    PerishableModule,
     AuthModule,
     AuthzModule,
     ActivityModule,

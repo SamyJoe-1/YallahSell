@@ -378,6 +378,7 @@ type AdminProductHeader {
   isDropshipping: Boolean!
   isWholesale: Boolean!
   marketCount: Int!
+  perishable: Boolean
   skuCount: Int!
   slug: String!
   status: String!
@@ -433,6 +434,7 @@ type AdminProductRow {
   isDropshipping: Boolean!
   isWholesale: Boolean!
   markets: [AdminProductMarket!]!
+  perishable: Boolean
   servicesCurrencySymbol: String
   servicesPrice: String
   servicesUnits: Int
@@ -566,6 +568,7 @@ type AdminStockSku {
   code: String!
   countryCode: String!
   countryId: Int!
+  expiredStock: Int!
   id: ID!
   merchantId: String
   merchantName: String
@@ -1533,6 +1536,7 @@ type BulkActionResult {
 }
 
 input BulkActionRowInput {
+  expiresAt: DateTime
   productId: String
   productPrice: String
   row: Int!
@@ -3898,8 +3902,11 @@ type Mutation {
 
   """
   Phase 1 of a bulk import: group the sheet’s rows into orders (server-side phone normalisation) and validate the scope. Writes nothing.
+  perishableReset(productId: Int!, skuId: ID!): [PerishableBatch!]!
+  perishableSplit(input: PerishableSplitInput!): [PerishableBatch!]!
   """
   planOrderImport(input: PlanOrderImportInput!): OrderPlan!
+  productsSetPerishable(input: PerishableSetInput!): Int!
   qsDeleteAccount(id: Int!): Boolean!
   qsPushOrders(moveOrders: Boolean! = false, orderIds: [ID!]!): [QsPushResult!]!
   qsRenameProduct(accountId: Int!, name: String!, sku: String!): QsQuantity!
@@ -4066,6 +4073,7 @@ type Mutation {
   Edit ONE owner rows stock directly. A sole owner moves the physical total with it; with several owners the units come from (or return to) what is unallocated, and anything beyond that changes the physical total — refused (rule allocation_excess) until confirmExcess.
   """
   skuRowSetStock(input: SkuRowStockInput!): SkuListEntry!
+  skuSetExpiredStock(input: SkuExpiredStockInput!): SkuExpiredStock!
   startIntegrationListen(id: ID!): IntegrationListenState!
 
   """
@@ -5134,6 +5142,48 @@ type PerfQueryModel {
   sql: String!
 }
 
+type PerishableBatch {
+  closedAt: DateTime
+  closedReason: String
+  expiredQty: Int
+  expiresAt: DateTime!
+  id: ID!
+  qty: Int!
+  remaining: Int!
+  skuCode: String!
+  skuId: ID!
+  source: String!
+}
+
+input PerishablePartInput {
+  expiresAt: DateTime!
+  qty: Int!
+}
+
+input PerishableSetInput {
+  ids: [Int!]!
+  on: Boolean!
+}
+
+type PerishableSkuStatus {
+  expiredStock: Int!
+  skuId: ID!
+}
+
+input PerishableSplitInput {
+  parts: [PerishablePartInput!]!
+  productId: Int!
+  skuId: ID!
+}
+
+type PerishableStatus {
+  lastExpiredAt: DateTime
+  nextExpiryAt: DateTime
+  perishable: Boolean!
+  productId: Int!
+  skus: [PerishableSkuStatus!]!
+}
+
 input PermissionInput {
   description: String
   group: String!
@@ -5348,6 +5398,7 @@ input ProductMarketOfferInput {
 input ProductMarketSkuInput {
   active: Boolean! = true
   code: String
+  expiresAt: DateTime
   id: ID
   merchantId: String
   saleType: String! = "dropshipping"
@@ -6310,6 +6361,8 @@ type Query {
   perfLogDays: [String!]!
   perfLogEntries(input: PerfLogFilterInput!): PerfLogPage!
   perfLogHours(day: String!): [String!]!
+  perishableBatches(productId: Int!): [PerishableBatch!]!
+  perishableStatus(productIds: [Int!]!): [PerishableStatus!]!
   phoneCheck(input: PhoneCheckInput!): PhoneCheck!
   productPricing(productId: Int!): ProductPricingModel!
   profileFee(id: ID!): ProfileFee!
@@ -7014,6 +7067,17 @@ type SkuCrossSell {
   unitPrice: Money!
 }
 
+type SkuExpiredStock {
+  expiredStock: Int!
+  skuId: ID!
+}
+
+input SkuExpiredStockInput {
+  expectedValue: Int!
+  skuId: ID!
+  value: Int!
+}
+
 input SkuListAllocateInput {
   confirmExcess: Boolean! = false
   items: [SkuListAllocationInput!]!
@@ -7039,6 +7103,7 @@ type SkuListEntry {
 }
 
 input SkuListMoveInput {
+  expiresAt: DateTime
   qty: Int!
   skuId: ID!
 }
@@ -7056,6 +7121,7 @@ type SkuListOwner {
 
 input SkuListSetTotalInput {
   expectedStock: Int!
+  expiresAt: DateTime
   skuListId: ID!
   stock: Int!
 }
@@ -7068,6 +7134,7 @@ input SkuRowCodeInput {
 input SkuRowStockInput {
   confirmExcess: Boolean! = false
   expectedStock: Int!
+  expiresAt: DateTime
   skuId: ID!
   stock: Int!
   virtualStock: Int
@@ -7080,6 +7147,7 @@ type SkuSelection {
 
 input SkuStockInput {
   expectedStock: Int!
+  expiresAt: DateTime
   reason: String
   skuId: ID!
   stock: Int!

@@ -62,6 +62,7 @@ import { ActivityService } from '../activity/activity.service';
 import { SellPriceService } from '../pricing/sell-price.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
 import { StockBandService } from '../notifications/stock-band.service';
+import { PerishableService } from '../perishable/perishable.service';
 import { merchantRef } from '../common/merchant-ref';
 import { AuthzService } from '../authz/authz.service';
 import {
@@ -132,6 +133,7 @@ export class BulkActionsService {
     private readonly rules: SellRulesService,
     private readonly stockBands: StockBandService,
     private readonly authz: AuthzService,
+    private readonly perishable: PerishableService,
   ) {}
 
   /** Merchant typeahead for the Services market. Cold path, uncached. */
@@ -292,6 +294,7 @@ export class BulkActionsService {
 
     const ids = targets.map((t) => t.id);
     const changedIds: bigint[] = [];
+    const perishableProducts = new Set<number>();
     let same = 0;
 
     await this.db.$transaction(
@@ -317,6 +320,20 @@ export class BulkActionsService {
             where: { id: t.id },
             data: { stock: want, virtualStock: want, onRequest: false },
           });
+          try {
+            await this.perishable.assertAndRecordIncrease(tx, {
+              productId: t.productId,
+              skuId: t.id,
+              delta: want - Number(cur.stock),
+              expiresAt: row.expiresAt,
+              actorId: ctx.actorId,
+            });
+          } catch (e) {
+            // Shown on the row (a non-RowError reads "Unexpected error").
+            if (e instanceof AppException) throw new RowError(e.message);
+            throw e;
+          }
+          perishableProducts.add(t.productId);
           deltas.set(t.skuListId, (deltas.get(t.skuListId) ?? 0) + (want - Number(cur.stock)));
           changedIds.push(t.id);
           if (t.saleType === 'dropshipping') offers.add(`${t.productId}:${t.countryId}`);
@@ -337,6 +354,7 @@ export class BulkActionsService {
       },
       { timeout: 20_000 },
     );
+    for (const pid of perishableProducts) await this.perishable.invalidate(pid);
 
     if (changedIds.length) {
       ctx.touched.any = true;

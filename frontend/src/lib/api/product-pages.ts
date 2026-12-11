@@ -142,6 +142,8 @@ export interface MarketSkuInput {
   stock?: number;
   /** Which of the product's assigned traders this row belongs to. Drop-shipping only. */
   traderId?: number;
+  /** Perishable products: expiry (ISO) of the units this save adds to the row. */
+  expiresAt?: string;
 }
 
 export interface MarketOfferInput {
@@ -340,6 +342,8 @@ export interface AdjustStockInput {
    */
   expectedStock: number;
   reason?: string;
+  /** Perishable products: expiry (ISO) of the units this edit adds. */
+  expiresAt?: string;
 }
 
 /** Returns the SKU as it now stands — the committed truth, not what was typed. */

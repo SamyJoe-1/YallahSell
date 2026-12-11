@@ -15,6 +15,8 @@ import {
   type SkuStockDetail,
 } from "@/lib/api/product-pages";
 import type { StockSkuRow } from "@/lib/api/stock-report";
+import { useExpiryPrompt, withExpiry } from "@/components/stock/ExpiryDatePrompt";
+import { PerishableSkuActions } from "@/components/stock/PerishableSkuPanel";
 
 /**
  * Row actions for the Stock Management "Product List" — the same two things
@@ -36,9 +38,12 @@ export function StockSkuActions({
   canEdit,
   canSync,
   canAllocate,
+  perishable = false,
   onSaved,
 }: {
   row: StockSkuRow;
+  /** The SKU's product is perishable — the Edit dialog offers Reset expiry / Split. */
+  perishable?: boolean;
   canView: boolean;
   canEdit: boolean;
   /** `stock.sync` — admin only; the Syncing button does not exist without it. */
@@ -125,6 +130,7 @@ export function StockSkuActions({
           key={mode}
           mode={mode}
           row={row}
+          perishable={perishable}
           onClose={close}
           onSaved={() => {
             close();
@@ -139,11 +145,13 @@ export function StockSkuActions({
 function SkuDialog({
   mode,
   row,
+  perishable,
   onClose,
   onSaved,
 }: {
   mode: "view" | "edit";
   row: StockSkuRow;
+  perishable: boolean;
   onClose: () => void;
   onSaved: () => void;
 }): React.JSX.Element {
@@ -157,6 +165,7 @@ function SkuDialog({
   const [reason, setReason] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [expectedStock, setExpectedStock] = React.useState(0);
+  const expiry = useExpiryPrompt();
   /** Public − Real. Editing Real moves Public by the same amount, keeping this gap. */
   const gap = React.useRef(0);
 
@@ -204,13 +213,23 @@ function SkuDialog({
     setError(null);
     setBusy(true);
     try {
-      await adjustSkuStock(productId, {
-        skuId: row.skuId,
-        stock: s,
-        virtualStock: v,
-        expectedStock,
-        reason: reason.trim() || undefined,
-      });
+      const done = await withExpiry(
+        expiry.ask,
+        delta > 0 ? [{ key: row.skuId, skuCode: row.skuCode, qty: delta }] : [],
+        (dates) =>
+          adjustSkuStock(productId, {
+            skuId: row.skuId,
+            stock: s,
+            virtualStock: v,
+            expectedStock,
+            reason: reason.trim() || undefined,
+            expiresAt: dates?.[row.skuId],
+          }),
+      );
+      if (!done) {
+        setBusy(false);
+        return;
+      }
       notify.success("Stock adjusted");
       onSaved();
     } catch (err) {
@@ -245,6 +264,8 @@ function SkuDialog({
 
   const editable = !!detail && !owned;
   return (
+    <>
+    {expiry.element}
     <Modal
       open
       onClose={onClose}
@@ -325,8 +346,18 @@ function SkuDialog({
               {error}
             </p>
           )}
+          {editable && detail && perishable && (
+            <PerishableSkuActions
+              productId={productId}
+              skuId={row.skuId}
+              skuCode={row.skuCode}
+              stock={detail.sku.stock}
+              onChanged={onSaved}
+            />
+          )}
         </div>
       )}
     </Modal>
+    </>
   );
 }

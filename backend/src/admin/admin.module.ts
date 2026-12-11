@@ -14,6 +14,7 @@ import { AdminAccessService } from './admin.access.service';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheModule } from './admin.read-cache.module';
 import { StorefrontModule } from '../cache-admin/storefront.module';
+import { PerishableModule } from '../perishable/perishable.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { SoftDeleteModule } from '../soft-delete/soft-delete.module';
 import { AdminContentService } from './admin.content.service';
@@ -50,6 +51,7 @@ import { SkuListResolver } from '../sku-list/sku-list.resolver';
     CacheModule,
     AdminReadCacheModule,
     StorefrontModule,
+    PerishableModule,
     AuthModule,
     AuthzModule,
     // Provides WalletService for the `wallet-txn` export fetcher.

@@ -2,6 +2,7 @@
 import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
+import { useExpiryPrompt, withExpiry } from "@/components/stock/ExpiryDatePrompt";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
@@ -82,6 +83,7 @@ export function SkuStockPage({
   const [stock, setStock] = React.useState("0");
   const [virtual, setVirtual] = React.useState("0");
   const [reason, setReason] = React.useState("");
+  const expiry = useExpiryPrompt();
 
   /** What the server said when this page painted — the compare-and-swap value. */
   const expectedRef = React.useRef(0);
@@ -133,13 +135,21 @@ export function SkuStockPage({
     setBusy(true);
     setSaved(false);
     try {
-      const updated = await adjustSkuStock(productId, {
-        skuId,
-        stock: s,
-        virtualStock: v,
-        expectedStock: expectedRef.current,
-        reason: reason.trim() || undefined,
-      });
+      const added = s - expectedRef.current;
+      const updated = await withExpiry(
+        expiry.ask,
+        added > 0 && detail ? [{ key: skuId, skuCode: detail.sku.code, qty: added }] : [],
+        (dates) =>
+          adjustSkuStock(productId, {
+            skuId,
+            stock: s,
+            virtualStock: v,
+            expectedStock: expectedRef.current,
+            reason: reason.trim() || undefined,
+            expiresAt: dates?.[skuId],
+          }),
+      );
+      if (!updated) return;
       setSaved(true);
       setReason("");
       notify.success("Stock adjusted");
@@ -178,6 +188,7 @@ export function SkuStockPage({
 
   return (
     <div className="space-y-4">
+      {expiry.element}
       <ProductNav productId={productId} />
 
       {/*
