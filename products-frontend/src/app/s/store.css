@@ -973,6 +973,8 @@
 .st-cat-ring {
   display: grid;
   place-items: center;
+  /* A fixed track: without it a tall photo stretches the row and spills out. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: 88px;
   height: 88px;
   border-radius: 50%;
