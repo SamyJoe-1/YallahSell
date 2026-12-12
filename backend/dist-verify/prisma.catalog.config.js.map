@@ -1,1 +1,0 @@
-{"version":3,"file":"prisma.catalog.config.js","sourceRoot":"","sources":["../prisma.catalog.config.ts"],"names":[],"mappings":";;AAAA,yBAAuB;AACvB,0CAAkD;AAmBlD,kBAAe,IAAA,qBAAY,EAAC;IAC1B,MAAM,EAAE,8BAA8B;IACtC,UAAU,EAAE;QACV,GAAG,EAAE,IAAA,YAAG,EAAC,cAAc,CAAC;KACzB;CACF,CAAC,CAAC"}
