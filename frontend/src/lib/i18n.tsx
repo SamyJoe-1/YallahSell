@@ -1886,6 +1886,10 @@ const en = {
   "per.splitOver": "The batches add up to {sum}, more than the {stock} in stock.",
   "per.splitQtyMin": "Each quantity must be at least 1.",
   "per.splitDone": "Stock split into batches.",
+  "per.expiration": "Expiration",
+  "per.expirationTitle": "Expiration — {sku}",
+  "per.resetShort": "Reset",
+  "per.undatedHint": "A row with no date stays undated (never expires). Add a batch to split a row.",
   "per.expiredInvalid": "Enter a whole number, zero or more.",
 } as const;
 
@@ -3715,6 +3719,10 @@ const ar: Record<MessageKey, string> = {
   "per.splitOver": "مجموع الدفعات {sum}، أكثر من المخزون {stock}.",
   "per.splitQtyMin": "يجب أن تكون كل كمية 1 على الأقل.",
   "per.splitDone": "تم تقسيم المخزون إلى دفعات.",
+  "per.expiration": "الصلاحية",
+  "per.expirationTitle": "الصلاحية — {sku}",
+  "per.resetShort": "إعادة ضبط",
+  "per.undatedHint": "الصف بدون تاريخ يبقى بدون انتهاء. أضف دفعة لتقسيم صف.",
   "per.expiredInvalid": "أدخل عددًا صحيحًا، صفرًا أو أكثر.",
 };
 

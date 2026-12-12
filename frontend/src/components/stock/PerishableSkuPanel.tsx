@@ -3,9 +3,9 @@
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
-import { notify, popup } from "@/lib/notify";
+import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
-import { resetPerishable, setSkuExpiredStock } from "@/lib/api/perishable";
+import { setSkuExpiredStock } from "@/lib/api/perishable";
 import { SplitBatchesDialog } from "@/components/stock/SplitBatchesDialog";
 
 /** Mirrors SkuExpiredStockInput: whole number 0..100,000,000. */
@@ -125,38 +125,12 @@ export function PerishableSkuActions({
   onChanged: () => void;
 }) {
   const { t } = useI18n();
-  const [resetting, setResetting] = React.useState(false);
   const [splitOpen, setSplitOpen] = React.useState(false);
 
-  const reset = async (): Promise<void> => {
-    const ok = await popup.confirm({
-      type: "warning",
-      title: t("per.resetTitle", { sku: skuCode }),
-      message: t("per.resetBody"),
-      confirmText: t("per.reset"),
-      cancelText: t("per.cancel"),
-      showCancel: true,
-    });
-    if (!ok) return;
-    setResetting(true);
-    try {
-      await resetPerishable(productId, skuId);
-      notify.success(t("per.resetDone"));
-      onChanged();
-    } catch (err) {
-      notify.error(friendlyMessage(err).message);
-    } finally {
-      setResetting(false);
-    }
-  };
-
   return (
-    <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
-      <Button size="sm" variant="outline" loading={resetting} onClick={() => void reset()}>
-        {t("per.reset")}
-      </Button>
-      <Button size="sm" variant="outline" onClick={() => setSplitOpen(true)}>
-        {t("per.split")}
+    <>
+      <Button size="sm" variant="warning" className="h-7 px-2.5 text-xs" onClick={() => setSplitOpen(true)}>
+        {t("per.expiration")}
       </Button>
       <SplitBatchesDialog
         open={splitOpen}
@@ -167,6 +141,6 @@ export function PerishableSkuActions({
         onClose={() => setSplitOpen(false)}
         onDone={onChanged}
       />
-    </div>
+    </>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ProductPerishableIcon } from "@/components/stock/PerishableIcon";
 import { isExpiryRequired, useExpiryPrompt, withExpiry, type ExpiryRow } from "@/components/stock/ExpiryDatePrompt";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -711,7 +712,10 @@ export function SkusPage({ productId }: { productId: number }) {
             : "border-[var(--border)]"
         }`}
       >
-        <SectionTitle>Markets</SectionTitle>
+        <div className="mb-3 flex items-center gap-2">
+          <h2 className="text-sm font-semibold tracking-tight">Markets</h2>
+          <ProductPerishableIcon productId={productId} />
+        </div>
         <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2">
           <Checkbox
             label="Show price on marketplace"

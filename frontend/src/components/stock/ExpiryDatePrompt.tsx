@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { useI18n } from "@/lib/i18n";
 import { GraphQLError } from "@/lib/graphql";
 
@@ -46,13 +46,45 @@ export function isExpiryRequiredRow(message: string | null | undefined): boolean
 export function localNow(): string {
   const d = new Date();
   d.setSeconds(0, 0);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace("T", " ");
+}
+
+/** The app's flatpickr date+time field, with a label and an error line. */
+export function ExpiryField({
+  label,
+  value,
+  onChange,
+  error,
+  min,
+  ariaLabel,
+}: {
+  label?: string;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string;
+  min: string;
+  ariaLabel?: string;
+}): React.JSX.Element {
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-1">
+      {label && <span className="text-sm font-medium text-[var(--text)]">{label}</span>}
+      <DatePicker
+        mode="datetime"
+        value={value || undefined}
+        min={min}
+        placeholder="Pick expiry date & time"
+        onChange={(v) => onChange(v ?? "")}
+        aria-label={ariaLabel ?? label}
+      />
+      {error && <span className="text-xs text-[var(--danger)]">{error}</span>}
+    </div>
+  );
 }
 
 /** Validate one `datetime-local` value; returns the ISO string or an error key. */
 export function parseFutureLocal(v: string): { iso: string } | { error: "per.dateRequired" | "per.dateFuture" } {
   if (!v) return { error: "per.dateRequired" };
-  const t = new Date(v).getTime();
+  const t = new Date(v.replace(" ", "T")).getTime();
   if (Number.isNaN(t)) return { error: "per.dateRequired" };
   if (t <= Date.now()) return { error: "per.dateFuture" };
   return { iso: new Date(t).toISOString() };
@@ -189,32 +221,24 @@ export function ExpiryDatePrompt({
     >
       <form id="expiry-prompt-form" onSubmit={submit} noValidate className="flex flex-col gap-3">
         {applyAll && (
-          <Input
-            type="datetime-local"
-            required
+          <ExpiryField
             min={min}
-            autoFocus
             label={t("per.promptApplyAll", { n: rows?.length ?? 0 })}
             value={all}
-            onChange={(e) => setAll(e.target.value)}
+            onChange={setAll}
             error={allError}
-            dir="ltr"
           />
         )}
         {applyAll && <p className="text-xs text-[var(--text-muted)]">{t("per.promptOverrides")}</p>}
         <div className={applyAll ? "flex max-h-72 flex-col gap-3 overflow-y-auto pe-1" : "flex flex-col gap-3"}>
-          {rows?.map((r, i) => (
-            <Input
+          {rows?.map((r) => (
+            <ExpiryField
               key={r.key}
-              type="datetime-local"
-              required={!applyAll}
               min={min}
-              autoFocus={!applyAll && i === 0}
               label={r.label ?? t("per.promptRow", { qty: r.qty, sku: r.skuCode })}
               value={values[r.key] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [r.key]: e.target.value }))}
+              onChange={(val) => setValues((v) => ({ ...v, [r.key]: val }))}
               error={errors[r.key]}
-              dir="ltr"
             />
           ))}
         </div>

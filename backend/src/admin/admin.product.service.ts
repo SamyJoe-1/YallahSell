@@ -2126,6 +2126,7 @@ export class AdminProductService {
             confirmExcess: input.confirmExcess,
           },
           actorId,
+          { dateEveryIncrease: true },
         );
       }
     }
@@ -2250,6 +2251,8 @@ export class AdminProductService {
   async allocate(
     input: SkuListAllocateInput,
     actorId: bigint | null,
+    /** Direct row stock edit: every unit added to the row is dated, not just the excess. */
+    opts?: { dateEveryIncrease?: boolean },
   ): Promise<SkuListEntryModel[]> {
     const listIds = [...new Set(input.items.map((i) => BigInt(i.skuListId)))];
     if (listIds.length !== input.items.length) {
@@ -2301,7 +2304,7 @@ export class AdminProductService {
         }
         // Perishable: only the confirmed EXCESS is new physical units — it is
         // dated across the raised rows; units from unallocated stay undated.
-        let excessLeft = plan.totalDelta;
+        let excessLeft = opts?.dateEveryIncrease ? Number.MAX_SAFE_INTEGER : plan.totalDelta;
         for (const r of plan.rows) {
           const d = r.to - r.from;
           const done = await tx.$executeRaw`

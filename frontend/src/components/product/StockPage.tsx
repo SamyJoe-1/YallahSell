@@ -2,6 +2,7 @@
 import { hasMerchantActions } from "@/lib/dashboard-kind";
 
 import * as React from "react";
+import { ProductPerishableIcon } from "@/components/stock/PerishableIcon";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
@@ -18,6 +19,10 @@ import {
 import { useRowsViewport } from "@/lib/useRowsViewport";
 import { ProductNav } from "./ProductNav";
 import { isExpiryRequired, useExpiryPrompt } from "@/components/stock/ExpiryDatePrompt";
+import { PerishableSkuActions } from "@/components/stock/PerishableSkuPanel";
+import {
+  fetchPerishableStatus,
+} from "@/lib/api/perishable";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { StockMovementsTable } from "./StockMovementsTable";
 import {
@@ -55,6 +60,24 @@ import {
  * all of its SKUs while customers are buying them. A stock edit that changes
  * the SKU's physical total asks for a confirmation first (see `confirmTotalChange`).
  */
+/** Set when the product is perishable (drives the Expiration button). */
+const PerishCtx = React.createContext<{ reload: () => void } | null>(null);
+
+/** "Expiration" button for a perishable platform row. */
+function SkuBatchActions({ productId, sku }: { productId: number; sku: StockSku }) {
+  const p = React.useContext(PerishCtx);
+  if (!p || sku.ownerSellerId) return null;
+  return (
+    <PerishableSkuActions
+      productId={productId}
+      skuId={sku.id}
+      skuCode={sku.code}
+      stock={sku.stock}
+      onChanged={p.reload}
+    />
+  );
+}
+
 export function StockPage({ productId }: { productId: number }) {
   // The SKU editor is not a merchant surface — no link into it from here.
   const user = useDashboardUser();
@@ -73,6 +96,8 @@ export function StockPage({ productId }: { productId: number }) {
   const [saving, setSaving] = React.useState(false);
   const [deleteId, setDeleteId] = React.useState<string | null>(null);
 
+  const [perish, setPerish] = React.useState(false);
+
   const load = React.useCallback(() => {
     fetchProductStock(productId)
       .then((r) => {
@@ -82,7 +107,12 @@ export function StockPage({ productId }: { productId: number }) {
       .catch((e: unknown) =>
         setError(e instanceof Error ? e.message : "Could not load the stock."),
       );
-  }, [productId]);
+    if (isMerchant) return;
+    // Is the product perishable? (shows the Expiration button)
+    fetchPerishableStatus([productId])
+      .then(([st]) => setPerish(Boolean(st?.perishable)))
+      .catch(() => setPerish(false));
+  }, [productId, isMerchant]);
 
   React.useEffect(load, [load]);
 
@@ -262,7 +292,7 @@ export function StockPage({ productId }: { productId: number }) {
           )}
         </div>
       ) : (
-        <>
+        <PerishCtx.Provider value={perish ? { reload: load } : null}>
           <StockTables
             productId={productId}
             rows={rows}
@@ -280,7 +310,7 @@ export function StockPage({ productId }: { productId: number }) {
             productId={productId}
             ownerOf={(id) => rows.find((r) => r.id === id)?.merchantName}
           />
-        </>
+        </PerishCtx.Provider>
       )}
     </div>
   );
@@ -319,6 +349,7 @@ function ProductMovementsSection({
     <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3">
         <h2 className="text-sm font-semibold tracking-tight">Movement log</h2>
+        <ProductPerishableIcon productId={productId} />
       </div>
 
       {error ? (
@@ -601,6 +632,7 @@ function SkuSection({
                   )}
                   <td className="px-4 py-2.5 text-end">
                     <div className="flex items-center justify-end gap-1.5">
+                      <SkuBatchActions productId={productId} sku={sku} />
                       <Link href={`/products/${productId}/stock/${sku.id}`}>
                         <Button size="sm" variant="success" className="h-7 px-2.5 text-xs">
                           View
