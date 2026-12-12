@@ -113,6 +113,8 @@ export interface DataTableProps<Row> {
    *   always visible and the preset is labelled, not hidden.
    */
   defaultDatePreset?: DatePreset;
+  /** Column sorted (descending) until the user picks another. */
+  defaultSort?: string;
   /**
    * Suppress the `<h1>` + count row. For pages that carry their own heading
    * above the table (the Wallet page's card strip is its heading).
@@ -140,6 +142,8 @@ export interface DataTableProps<Row> {
    * full-height table.
    */
   visibleRows?: number;
+  /** Headers and cells never wrap; only a cell's own stacked lines break. */
+  singleLine?: boolean;
   /**
    * Show the dismissible "N new" pill beside the heading, for this section.
    *
@@ -183,10 +187,12 @@ export function DataTable<Row>({
   load,
   showDate = true,
   defaultDatePreset,
+  defaultSort,
   hideHeader = false,
   footer,
   footerSpan,
   visibleRows,
+  singleLine = false,
   signalSection,
   emptyHint,
   refreshKey = 0,
@@ -194,7 +200,7 @@ export function DataTable<Row>({
   const { t } = useI18n();
   const user = useDashboardUser();
   const permissions = React.useMemo(() => user?.permissions ?? [], [user]);
-  const table = useTableState(filters, defaultDatePreset);
+  const table = useTableState(filters, defaultDatePreset, defaultSort);
   const { state } = table;
 
   const [page, setPage] = React.useState<TablePage<Row> | null>(null);
@@ -616,7 +622,7 @@ export function DataTable<Row>({
               : "overflow-x-auto",
           )}
         >
-          <table className="w-full border-collapse text-sm">
+          <table className={cn("w-full border-collapse text-sm", singleLine && "whitespace-nowrap")}>
             <thead>
               <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60">
                 {showCheckbox && (

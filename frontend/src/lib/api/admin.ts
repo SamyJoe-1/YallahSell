@@ -79,6 +79,7 @@ export interface AdminUserRow {
   accountManagerId?: string | null;
   accountManagerLabel?: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface AccountManagerOption {
@@ -110,7 +111,7 @@ export async function fetchUsers(
                   referredBy: $referredBy, agencyId: $agencyId, accountManagerId: $accountManagerId) {
          rows { id username firstName lastName email phone avatar countryCode
                 status active emailVerified phoneVerified twoFactorEmail overrideCount
-                storeName accountManagerId accountManagerLabel createdAt
+                storeName accountManagerId accountManagerLabel createdAt updatedAt
                 roles { id key name scope } }
          ${PAGE_INFO}
        }
@@ -131,6 +132,56 @@ export async function fetchUsers(
   return res.adminUsers;
 }
 
+/** One merchant's order counts: rolling 48h and 30 days. */
+export interface MerchantStats {
+  merchantId: string;
+  orders48h: number;
+  orders30d: number;
+  confirmDenom: number;
+  confirmed: number;
+  cancelled: number;
+  shipDenom: number;
+  delivered: number;
+  returned: number;
+}
+
+export async function fetchMerchantStats(ids: string[]): Promise<MerchantStats[]> {
+  const res = await gql<{ adminMerchantStats: MerchantStats[] }>(
+    `query AdminMerchantStats($ids: [ID!]!) {
+       adminMerchantStats(ids: $ids) {
+         merchantId orders48h orders30d confirmDenom confirmed cancelled shipDenom delivered returned
+       }
+     }`,
+    { ids },
+    { auth: true },
+  );
+  return res.adminMerchantStats;
+}
+
+/** One product's order and stock activity, with what a unit sold for. */
+export interface ProductStats {
+  productId: number;
+  orders48h: number;
+  orders30d: number;
+  ordersTotal: number;
+  stockNet: number;
+  selling: Array<{ currencyCode: string; currencySymbol: string; price: string; units: number }>;
+}
+
+export async function fetchProductStats(ids: number[], allTime: boolean): Promise<ProductStats[]> {
+  const res = await gql<{ adminProductStats: ProductStats[] }>(
+    `query AdminProductStats($ids: [Int!]!, $allTime: Boolean) {
+       adminProductStats(ids: $ids, allTime: $allTime) {
+         productId orders48h orders30d ordersTotal stockNet
+         selling { currencyCode currencySymbol price units }
+       }
+     }`,
+    { ids, allTime },
+    { auth: true },
+  );
+  return res.adminProductStats;
+}
+
 /**
  * ONE user, in the same shape a table row has.
  *
@@ -143,7 +194,7 @@ export async function fetchUser(id: string): Promise<AdminUserRow> {
        adminUser(id: $id) {
          id username firstName lastName email phone avatar countryCode
          status active emailVerified phoneVerified twoFactorEmail overrideCount
-         storeName accountManagerId accountManagerLabel createdAt
+         storeName accountManagerId accountManagerLabel createdAt updatedAt
          roles { id key name scope }
        }
      }`,
@@ -262,10 +313,10 @@ export async function fetchProducts(
   }>(
     `query AdminProducts(${LIST_VARS}, $countryCode: String, $categoryIds: [Int!],
                          $status: String, $inStock: Boolean,
-                         $saleType: String, $merchantId: String, $traderIds: [Int!]) {
+                         $saleType: String, $merchantId: String, $traderIds: [Int!], $period: String) {
        adminProducts(${LIST_ARGS}, countryCode: $countryCode, categoryIds: $categoryIds,
                      status: $status, inStock: $inStock,
-                     saleType: $saleType, merchantId: $merchantId, traderIds: $traderIds) {
+                     saleType: $saleType, merchantId: $merchantId, traderIds: $traderIds, period: $period) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 status countryCodes markets { code name flagSvg } traders { id name code }
                 skuCount availableUnits fromPrice currencyCode currencySymbol
@@ -283,6 +334,7 @@ export async function fetchProducts(
       status: q.get("status") || undefined,
       inStock: bool(q.get("inStock")),
       saleType: q.get("saleType") || undefined,
+      period: q.get("period") || undefined,
       // A STRING on the wire: user ids are BIGINT and a JS number stops being
       // exact above 2^53.
       merchantId: q.get("merchantId") || undefined,

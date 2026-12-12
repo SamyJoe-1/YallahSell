@@ -1,0 +1,30 @@
+import type { AuthContextUser } from '../auth/auth.types';
+import { AuthzService } from '../authz/authz.service';
+import { ClientsService } from './clients.service';
+import { AdminExportService } from '../admin/admin.export.service';
+import { ExportJobModel } from '../admin/admin.models';
+import { ClientExportArgs, ClientListArgs, ClientOrderCreatedModel, ClientOrderDefaultsModel, ClientOrderModel, ClientPageModel, ClientPartnerModel, ClientProfileModel, ClientTabCountsModel, CreateClientInput, CreateClientOrderInput, ImportClientsInput, ImportClientsResultModel } from './clients.models';
+import { ClientGroupRefModel } from './client-groups.models';
+export declare class ClientsResolver {
+    private readonly service;
+    private readonly authz;
+    private readonly exports;
+    private static readonly EXPORT_COLUMNS;
+    constructor(service: ClientsService, authz: AuthzService, exports: AdminExportService);
+    private viewer;
+    clients(args: ClientListArgs, me: AuthContextUser): Promise<ClientPageModel>;
+    clientGroupFilterOptions(me: AuthContextUser): Promise<ClientGroupRefModel[]>;
+    clientTabCounts(me: AuthContextUser): Promise<ClientTabCountsModel>;
+    clientProfile(id: string, me: AuthContextUser): Promise<ClientProfileModel>;
+    clientMerchants(id: string, me: AuthContextUser): Promise<ClientPartnerModel[]>;
+    clientAgents(id: string, me: AuthContextUser): Promise<ClientPartnerModel[]>;
+    clientOrders(id: string, me: AuthContextUser): Promise<ClientOrderModel[]>;
+    clientOrderDefaults(id: string, me: AuthContextUser): Promise<ClientOrderDefaultsModel>;
+    clientsStartExport(args: ClientExportArgs, me: AuthContextUser): Promise<ExportJobModel>;
+    clientsExportJob(id: string, me: AuthContextUser): Promise<ExportJobModel>;
+    setClientsHidden(ids: string[], hidden: boolean, me: AuthContextUser): Promise<number>;
+    deleteClient(id: string, me: AuthContextUser): Promise<boolean>;
+    createClientOrder(input: CreateClientOrderInput, me: AuthContextUser): Promise<ClientOrderCreatedModel>;
+    createClient(input: CreateClientInput, me: AuthContextUser): Promise<ClientProfileModel>;
+    importClients(input: ImportClientsInput, me: AuthContextUser): Promise<ImportClientsResultModel>;
+}

@@ -186,7 +186,7 @@ export default function AgencyMerchantsPage() {
             icon: <ChartIcon />,
             tone: "success",
             permission: "reports.viewAgency",
-            onSelect: (u) => router.push(`/reports?merchantId=${u.id}`),
+            onSelect: (u) => router.push(`/reports?merchant=${u.id}`),
           },
           {
             key: "wallet",

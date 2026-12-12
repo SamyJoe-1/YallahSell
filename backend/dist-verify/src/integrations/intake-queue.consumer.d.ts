@@ -1,0 +1,30 @@
+import { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { OrderIngestService } from '../orders/order-ingest.service';
+import { IntakeQueueService } from './intake-queue.service';
+import { GoogleSheetPollerService } from './google-sheet-poller.service';
+import { AutoDispatchService } from './auto-dispatch.service';
+export declare class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
+    private readonly queue;
+    private readonly ingest;
+    private readonly sheetPoller;
+    private readonly autoDispatch;
+    private static readonly logger;
+    private static readonly TICK_MS;
+    private static readonly BATCH;
+    private static readonly DONE_WINDOW_MS;
+    private static readonly DONE_MAX_ATTEMPTS;
+    private timer?;
+    private draining;
+    private doneBuf;
+    private doneTimer?;
+    private doneAttempts;
+    constructor(queue: IntakeQueueService, ingest: OrderIngestService, sheetPoller: GoogleSheetPollerService, autoDispatch: AutoDispatchService);
+    onModuleInit(): void;
+    onModuleDestroy(): void;
+    kick(): void;
+    private drain;
+    private process;
+    private armDoneFlush;
+    private flushDone;
+    private collectStamp;
+}

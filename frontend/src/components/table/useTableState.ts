@@ -65,6 +65,7 @@ function parse(
   params: URLSearchParams,
   filters: FilterDef[],
   defaultPreset: DatePreset,
+  defaultSort?: string,
 ): TableState {
   const values: Record<string, string | string[] | undefined> = {};
   for (const f of filters) {
@@ -81,7 +82,7 @@ function parse(
   return {
     page: Math.max(1, Number(params.get("page") ?? 1) || 1),
     perPage: Number(params.get("perPage") ?? DEFAULT_PER_PAGE) || DEFAULT_PER_PAGE,
-    sort: params.get("sort") ?? undefined,
+    sort: params.get("sort") ?? defaultSort,
     dir: dirRaw === "asc" ? "asc" : "desc",
     datePreset: (params.get("date") as DatePreset) || defaultPreset,
     dateFrom: params.get("from") ?? undefined,
@@ -100,13 +101,15 @@ export function useTableState(
    * is in effect.
    */
   defaultPreset: DatePreset = DEFAULT_PRESET,
+  /** Column sorted (descending) while the URL names none. */
+  defaultSort?: string,
 ): UseTableStateResult {
   const pathname = usePathname();
   const params = useSearchParams();
 
   const state = React.useMemo(
-    () => parse(new URLSearchParams(params.toString()), filters, defaultPreset),
-    [params, filters, defaultPreset],
+    () => parse(new URLSearchParams(params.toString()), filters, defaultPreset, defaultSort),
+    [params, filters, defaultPreset, defaultSort],
   );
 
   const commit = React.useCallback(
@@ -181,10 +184,12 @@ export function useTableState(
     // "newest / biggest first" is what someone means the first time they click.
     setSort: (key) =>
       commit((p) => {
-        const cur = p.get("sort");
+        const cur = p.get("sort") ?? defaultSort;
         const dir = p.get("dir") === "asc" ? "asc" : "desc";
-        if (cur === key) p.set("dir", dir === "asc" ? "desc" : "asc");
-        else {
+        if (cur === key) {
+          p.set("sort", key);
+          p.set("dir", dir === "asc" ? "desc" : "asc");
+        } else {
           p.set("sort", key);
           p.set("dir", "desc");
         }

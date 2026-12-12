@@ -46,6 +46,9 @@ const CACHES: Array<[string, string | null]> = [
   ['inv:list2:nopii|1|25|desc|', 'invoices'],
   // reports / insights / stock
   ['rpt:v7:abc', 'reports'],
+  ['rpt:v7:mst:495000:abc', 'reports'],
+  ['rpt:v7:mst:495000:all', 'reports'],
+  ['rpt:v7:pst:495000:win:every', 'reports'],
   ['stk:mv:v7:abc', 'reports'],
   ['stk:sk:v7:abc', 'reports'],
   ['ins:v7:abc', 'insights'],

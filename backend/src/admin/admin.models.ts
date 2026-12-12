@@ -89,6 +89,40 @@ export class AdminUserRowModel {
    *  manager row was archived. */
   @Field({ nullable: true }) accountManagerLabel?: string;
   @Field() createdAt!: string;
+  @Field() updatedAt!: string;
+}
+
+/** Average price one unit sold for, in one currency (Products Stats). */
+@ObjectType('AdminProductSelling')
+export class AdminProductSellingModel {
+  @Field() currencyCode!: string;
+  @Field() currencySymbol!: string;
+  @Field() price!: string;
+  @Field(() => Int) units!: number;
+}
+
+@ObjectType('AdminProductStats')
+export class AdminProductStatsModel {
+  @Field(() => Int) productId!: number;
+  @Field(() => Int) orders48h!: number;
+  @Field(() => Int) orders30d!: number;
+  @Field(() => Int) ordersTotal!: number;
+  @Field(() => Int) stockNet!: number;
+  @Field(() => [AdminProductSellingModel]) selling!: AdminProductSellingModel[];
+}
+
+/** One merchant's order counts — rolling 48h and 30 days (Merchants page). */
+@ObjectType('AdminMerchantStats')
+export class AdminMerchantStatsModel {
+  @Field() merchantId!: string;
+  @Field(() => Int) orders48h!: number;
+  @Field(() => Int) orders30d!: number;
+  @Field(() => Int) confirmDenom!: number;
+  @Field(() => Int) confirmed!: number;
+  @Field(() => Int) cancelled!: number;
+  @Field(() => Int) shipDenom!: number;
+  @Field(() => Int) delivered!: number;
+  @Field(() => Int) returned!: number;
 }
 
 /** One assignable account manager, for the Assign dialog's picker. */

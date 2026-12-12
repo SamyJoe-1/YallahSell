@@ -1,0 +1,15 @@
+import { Prisma } from '../prisma/catalog/generated';
+export type ChargeStatus = 'due' | 'submitted' | 'paid' | 'rejected' | 'void';
+export type SubPeriod = 'monthly' | 'yearly' | 'manual';
+export declare function canMove(from: ChargeStatus, to: ChargeStatus): boolean;
+export declare const isOpen: (s: ChargeStatus) => boolean;
+export declare const YMD: RegExp;
+export declare function parseYmd(v: string): Date;
+export declare function toYmd(d: Date): string;
+export declare function addMonths(ymd: string, months: number): string;
+export declare function addPeriod(ymd: string, period: SubPeriod): string;
+export declare function daysLeft(expires: string, today: string): number;
+export declare function nextExpiry(oldExpiry: string, today: string, period: SubPeriod): string;
+export declare function canPay(chargeStatus: ChargeStatus | null, left: number): boolean;
+export declare function stageFor(left: number): 0 | 1 | 2 | 3 | 4;
+export declare function toBase(amountSrc: Prisma.Decimal, rate: Prisma.Decimal): Prisma.Decimal;

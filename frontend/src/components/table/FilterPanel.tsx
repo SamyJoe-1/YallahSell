@@ -384,7 +384,7 @@ export function FilterPanel({
                     }
                     onChange={(o) => set(f.key, o?.value || undefined)}
                     options={groupOptions(f.options ?? [])}
-                    placeholder={t("table.any")}
+                    placeholder={f.placeholder ?? t("table.any")}
                     isClearable
                     isSearchable={f.searchable !== false}
                     filterOption={(o, input) => matchOption(o.data, input)}

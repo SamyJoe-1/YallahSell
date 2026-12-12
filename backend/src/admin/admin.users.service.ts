@@ -6,10 +6,11 @@ import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
 import { CacheService } from '../cache/cache.service';
-import { AdminUsersArgs } from './admin.args';
+import { AdminUsersArgs, SortDir } from './admin.args';
 import { AdminUserPageModel, AdminUserRowModel } from './admin.models';
 import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 import { searchWhere } from '../common/search-query';
+import { AdminMerchantStatsService } from './admin.merchant-stats';
 
 /**
  * Roles whose holders may be picked as an account manager — "moderation or
@@ -25,6 +26,10 @@ const MANAGER_ROLE_KEYS = ['moderation', 'admin', 'super-admin', 'developer'];
  *  AdminCrudService). */
 const ACCT_MGR_KEY = 'adm:acctmgr:all';
 const ACCT_MGR_TTL = 86_400;
+
+/** Sorts no single SQL `ORDER BY` can do: order data lives in the other database,
+ *  and the account manager is a bare id with no relation to order by. */
+type ComputedSort = 'accountManager' | 'orders48h' | 'stats30d';
 
 /**
  * The Users list.
@@ -58,6 +63,7 @@ export class AdminUsersService {
     private readonly counts: AdminCountService,
     private readonly reads: AdminReadCacheService,
     private readonly cache: CacheService,
+    private readonly merchantStats: AdminMerchantStatsService,
   ) {}
 
   /**
@@ -100,7 +106,9 @@ export class AdminUsersService {
     rows: Array<{ accountManagerId: bigint | null }>,
   ): Promise<Map<string, string>> {
     const wanted = new Set(
-      rows.flatMap((r) => (r.accountManagerId ? [String(r.accountManagerId)] : [])),
+      rows.flatMap((r) =>
+        r.accountManagerId ? [String(r.accountManagerId)] : [],
+      ),
     );
     if (wanted.size === 0) return new Map();
 
@@ -147,7 +155,7 @@ export class AdminUsersService {
     args: AdminUsersArgs,
     viewerId: bigint,
   ): Promise<AdminUserPageModel> {
-    const where = this.buildWhere(args);
+    const where = this.buildWhere(args, await this.busyIdsFor(args, viewerId));
 
     // PII is resolved ONCE per request, not per row: the check is a cached
     // Redis GET, but calling it 200 times per page is still 200 awaits.
@@ -155,6 +163,8 @@ export class AdminUsersService {
     // Resolved BEFORE the cache lookup because it is part of the cache key —
     // it decides which generation of this page the viewer is allowed to see.
     const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
+
+    const computed = await this.computedSort(args, viewerId);
 
     return this.reads.read(
       'users.list',
@@ -164,9 +174,18 @@ export class AdminUsersService {
         dir: args.dir,
         page: args.page,
         perPage: args.perPage,
+        // Order writes do not bump the admin namespace, so an order-based
+        // sort carries its own freshness stamp.
+        activity:
+          computed && computed !== 'accountManager'
+            ? await this.merchantStats.stamp()
+            : undefined,
       },
       canViewPii ? ['pii'] : [],
       async () => {
+        if (computed) {
+          return this.computedPage(args, where, computed, canViewPii);
+        }
         // COUNT FIRST, then page. Not for elegance: the requested page may not
         // exist, and `paginate` can only clamp it once the total is known.
         // Issuing both in parallel would mean fetching the wrong offset and
@@ -199,6 +218,95 @@ export class AdminUsersService {
         };
       },
     );
+  }
+
+  private async computedSort(
+    args: AdminUsersArgs,
+    viewerId: bigint,
+  ): Promise<ComputedSort | null> {
+    if (args.sort === 'accountManager') return 'accountManager';
+    if (args.sort !== 'orders48h' && args.sort !== 'stats30d') return null;
+    // The order would reveal the numbers; without the grant it stays default.
+    return (await this.authz.hasAll(viewerId, ['reports.view']))
+      ? args.sort
+      : null;
+  }
+
+  /**
+   * One page of a computed sort: rank every matching id, then load that page.
+   * Reads two narrow columns for the whole filtered set.
+   */
+  private async computedPage(
+    args: AdminUsersArgs,
+    where: Prisma.UserWhereInput,
+    sort: ComputedSort,
+    canViewPii: boolean,
+  ): Promise<AdminUserPageModel> {
+    const found = await this.prisma.user.findMany({
+      where,
+      select: { id: true, accountManagerId: true },
+    });
+    const keys = await this.sortKeys(sort, found);
+    const sign = args.dir === SortDir.asc ? 1 : -1;
+    const ordered = found
+      .map((u) => u.id)
+      .sort((a, b) => {
+        const x = keys.get(String(a));
+        const y = keys.get(String(b));
+        // No value (unassigned, nothing shipped) sorts last in BOTH directions.
+        if (x === undefined || y === undefined) {
+          if (x !== y) return x === undefined ? 1 : -1;
+        } else if (x !== y) {
+          return x < y ? -sign : sign;
+        }
+        return a < b ? 1 : -1;
+      });
+
+    const { skip, take, info } = paginate(args, ordered.length);
+    const ids = ordered.slice(skip, skip + take);
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: AdminUsersService.ROW_SELECT,
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const page = ids.flatMap((id) => byId.get(id) ?? []);
+    const managers = await this.managerLabelMap(page);
+
+    return {
+      rows: page.map((u) => this.toRow(u, canViewPii, managers)),
+      pageInfo: info,
+    };
+  }
+
+  /** user id → the value it sorts on. An absent id has nothing to sort by. */
+  private async sortKeys(
+    sort: ComputedSort,
+    users: Array<{ id: bigint; accountManagerId: bigint | null }>,
+  ): Promise<Map<string, string | number>> {
+    const keys = new Map<string, string | number>();
+    if (sort === 'accountManager') {
+      const names = await this.managerLabelMap(users);
+      for (const u of users) {
+        const name =
+          u.accountManagerId && names.get(String(u.accountManagerId));
+        if (name) keys.set(String(u.id), name.toLowerCase());
+      }
+      return keys;
+    }
+
+    const stats = new Map(
+      (await this.merchantStats.all()).map((s) => [s.merchantId, s]),
+    );
+    for (const u of users) {
+      const s = stats.get(String(u.id));
+      if (sort === 'orders48h') {
+        keys.set(String(u.id), s?.orders48h ?? 0);
+      } else if (s && s.shipDenom > 0) {
+        // "Stats" sorts by delivery rate.
+        keys.set(String(u.id), s.delivered / s.shipDenom);
+      }
+    }
+    return keys;
   }
 
   /**
@@ -268,6 +376,7 @@ export class AdminUsersService {
     phoneVerifiedAt: true,
     twoFactorEmail: true,
     createdAt: true,
+    updatedAt: true,
     roleId: true,
     accountManagerId: true,
     profile: { select: { storeName: true } },
@@ -297,6 +406,7 @@ export class AdminUsersService {
       phoneVerifiedAt: Date | null;
       twoFactorEmail: boolean;
       createdAt: Date;
+      updatedAt: Date;
       roleId: bigint | null;
       accountManagerId: bigint | null;
       profile: { storeName: string | null } | null;
@@ -344,11 +454,14 @@ export class AdminUsersService {
       })),
       overrideCount: u._count.permissions,
       storeName: u.profile?.storeName ?? undefined,
-      accountManagerId: u.accountManagerId ? String(u.accountManagerId) : undefined,
+      accountManagerId: u.accountManagerId
+        ? String(u.accountManagerId)
+        : undefined,
       accountManagerLabel: u.accountManagerId
         ? (managers?.get(String(u.accountManagerId)) ?? undefined)
         : undefined,
       createdAt: u.createdAt.toISOString(),
+      updatedAt: u.updatedAt.toISOString(),
     };
   }
 
@@ -363,13 +476,18 @@ export class AdminUsersService {
    * means the opposite.
    */
   async permissionOverrides(userId: bigint): Promise<string[]> {
-    return this.reads.read('users.permissionOverrides', { userId }, [], async () => {
-      const rows = await this.prisma.userPermission.findMany({
-        where: { userId, effect: 'allow', permission: { deletedAt: null } },
-        select: { permissionId: true },
-      });
-      return rows.map((r) => String(r.permissionId));
-    });
+    return this.reads.read(
+      'users.permissionOverrides',
+      { userId },
+      [],
+      async () => {
+        const rows = await this.prisma.userPermission.findMany({
+          where: { userId, effect: 'allow', permission: { deletedAt: null } },
+          select: { permissionId: true },
+        });
+        return rows.map((r) => String(r.permissionId));
+      },
+    );
   }
 
   /**
@@ -386,7 +504,27 @@ export class AdminUsersService {
     return tokens.map((t) => BigInt(t));
   }
 
-  private buildWhere(args: AdminUsersArgs): Prisma.UserWhereInput {
+  /**
+   * `idle` / `busy` are order activity, not a `users.status` value. It reveals
+   * who is ordering, so it needs the same grant as the order numbers.
+   */
+  private async busyIdsFor(
+    args: AdminUsersArgs,
+    viewerId: bigint,
+  ): Promise<bigint[] | null> {
+    if (args.status !== 'idle' && args.status !== 'busy') return null;
+    if (!(await this.authz.hasAll(viewerId, ['reports.view']))) {
+      throw AppException.forbidden();
+    }
+    return (await this.merchantStats.all())
+      .filter((s) => s.orders48h > 0)
+      .map((s) => BigInt(s.merchantId));
+  }
+
+  private buildWhere(
+    args: AdminUsersArgs,
+    busy: bigint[] | null,
+  ): Prisma.UserWhereInput {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
     const where: Prisma.UserWhereInput = {
       // Soft-deleted users are gone from every list. Restoring one is a
@@ -406,7 +544,10 @@ export class AdminUsersService {
     // Same reasoning for a pasted id list: "these exact users", wherever created.
     const bulkIds = AdminUsersService.bulkIdList(args.search);
     if (!picked && !bulkIds && (w.gte || w.lt)) {
-      where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
+      where.createdAt = {
+        ...(w.gte && { gte: w.gte }),
+        ...(w.lt && { lt: w.lt }),
+      };
     }
 
     // Digits only → id lookup; anything else → text over the identity columns
@@ -419,18 +560,18 @@ export class AdminUsersService {
     const found = bulkIds
       ? { OR: [{ id: { in: bulkIds } }] }
       : searchWhere<Prisma.UserWhereInput>(
-      args.search,
-      (q) => [
-        // Username first: it is the only one of these a viewer without
-        // `users.viewPii` can actually see on screen.
-        { username: { contains: q } },
-        { firstName: { contains: q } },
-        { lastName: { contains: q } },
-        { email: { contains: q } },
-        { phone: { contains: q } },
-      ],
-      (id) => ({ id }),
-    );
+          args.search,
+          (q) => [
+            // Username first: it is the only one of these a viewer without
+            // `users.viewPii` can actually see on screen.
+            { username: { contains: q } },
+            { firstName: { contains: q } },
+            { lastName: { contains: q } },
+            { email: { contains: q } },
+            { phone: { contains: q } },
+          ],
+          (id) => ({ id }),
+        );
     // Digits-only is an id lookup by the shared rule, but a phone typed without
     // "+" or spaces is digits-only too — so for users, 4+ digits ALSO matches
     // phone (short ones stay id-only: "12" as a phone fragment is noise).
@@ -440,7 +581,11 @@ export class AdminUsersService {
     }
     if (found) {
       where.AND = [
-        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
         ...('AND' in found ? found.AND : [found]),
       ];
     }
@@ -451,13 +596,31 @@ export class AdminUsersService {
       where.roles = { some: { role: { key: { in: args.roleKeys } } } };
     }
 
-    if (args.status) where.status = args.status as Prisma.UserWhereInput['status'];
+    if (busy) {
+      // An enabled, active-status account, split by whether it ordered. In
+      // `AND` so the Access filter and a pasted id list still apply on top.
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        {
+          status: 'active',
+          active: true,
+          id: args.status === 'busy' ? { in: busy } : { notIn: busy },
+        },
+      ];
+    } else if (args.status) {
+      where.status = args.status as Prisma.UserWhereInput['status'];
+    }
     if (args.active !== undefined) where.active = args.active;
     // Affiliate (099) — indexed by users_referred_by_idx.
     if (args.referredBy) where.referredBy = BigInt(args.referredBy);
     // Agency (127) — indexed by idx_users_agency.
     if (args.agencyId) where.agencyId = BigInt(args.agencyId);
-    if (args.accountManagerId) where.accountManagerId = BigInt(args.accountManagerId);
+    if (args.accountManagerId)
+      where.accountManagerId = BigInt(args.accountManagerId);
     if (args.countryCode) where.countryCode = args.countryCode.toUpperCase();
     if (args.verified !== undefined) {
       where.emailVerifiedAt = args.verified ? { not: null } : null;

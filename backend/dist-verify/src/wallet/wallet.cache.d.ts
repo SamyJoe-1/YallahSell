@@ -1,0 +1,10 @@
+export declare const walletOverviewKey: (userId: bigint | string) => string;
+export declare const WALLET_OVERVIEW_TTL: number;
+export declare const walletLifetimeKey: (userId: bigint | string) => string;
+export declare const walletFeesNs: (userId: bigint | string) => string;
+export declare const WALLET_LIFETIME_TTL: number;
+export declare const WALLET_LIST_NS = "wallet-list";
+export declare const walletListKey: (version: number, signature: string) => string;
+export declare const WALLET_LIST_TTL: number;
+export declare const walletListStableKey: (kind: string, signature: string) => string;
+export declare const WALLET_STAMP_NS: readonly ["wallet-list", "admincount"];

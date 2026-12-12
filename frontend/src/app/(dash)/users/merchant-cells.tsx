@@ -1,0 +1,91 @@
+import { DateCell, EditIcon, Pill, StatusPill } from "@/components/table/cells";
+import type { AdminUserRow, MerchantStats } from "@/lib/api/admin";
+import type { useI18n } from "@/lib/i18n";
+
+/** Cells for the Merchants page. A row without `stats` shows a dash. */
+export type MerchantRow = AdminUserRow & { stats?: MerchantStats };
+
+type T = ReturnType<typeof useI18n>["t"];
+
+const dash = <span className="text-xs text-[var(--text-muted)]">—</span>;
+
+/**
+ * Orders in the last 48h, and how that pace compares with the 30-day daily
+ * average: (48h ÷ 2) against (30d ÷ 30), as a signed percentage.
+ */
+export function OrdersPaceCell({
+  stats,
+  t,
+}: {
+  stats?: Pick<MerchantStats, "orders48h" | "orders30d">;
+  t: T;
+}) {
+  if (!stats) return dash;
+  const daily = stats.orders30d / 30;
+  const change = daily > 0 ? Math.round((stats.orders48h / 2 / daily - 1) * 100) : null;
+  return (
+    <span
+      className="flex items-center gap-1.5 whitespace-nowrap"
+      title={t("cell.ordersPace", { n: stats.orders48h, avg: Math.round(daily * 10) / 10 })}
+    >
+      <span className="text-sm font-semibold tabular-nums">{stats.orders48h}</span>
+      {change !== null && (
+        <Pill tone={change > 0 ? "success" : change < 0 ? "danger" : "neutral"}>
+          <span dir="ltr">{change > 0 ? `+${change}%` : `${change}%`}</span>
+        </Pill>
+      )}
+    </span>
+  );
+}
+
+const pct = (n: number, of: number): string => (of > 0 ? `${Math.round((n / of) * 100)}%` : "—");
+
+export function RatesCell({ stats, t }: { stats?: MerchantStats; t: T }) {
+  if (!stats || stats.orders30d === 0) return dash;
+  const rate = (label: string, value: string, color: string) => (
+    <span>
+      <span className="text-[var(--text-muted)]">{label}: </span>
+      <span className={`font-semibold tabular-nums ${color}`}>{value}</span>
+    </span>
+  );
+  return (
+    <span className="flex flex-col whitespace-nowrap text-[10.5px] leading-snug">
+      <span className="flex gap-2">
+        {rate(t("cell.rate.confirm"), pct(stats.confirmed, stats.confirmDenom), "text-info")}
+        {rate(t("cell.rate.cancelled"), pct(stats.cancelled, stats.orders30d), "text-danger")}
+      </span>
+      <span className="flex gap-2">
+        {rate(t("cell.rate.delivery"), pct(stats.delivered, stats.shipDenom), "text-success")}
+        {rate(t("cell.rate.returned"), pct(stats.returned, stats.shipDenom), "text-warning")}
+      </span>
+    </span>
+  );
+}
+
+/** Disabled wins; an active account with nothing in 48h is "Idle". */
+export function MerchantStatusCell({ row, t }: { row: MerchantRow; t: T }) {
+  if (!row.active) return <Pill tone="danger">{t("users.access.disabled")}</Pill>;
+  if (row.status === "active" && row.stats?.orders48h === 0) {
+    return (
+      <Pill tone="warning" title={t("cell.idleHint")}>
+        {t("cell.idle")}
+      </Pill>
+    );
+  }
+  return <StatusPill status={row.status} />;
+}
+
+export function RegisteredCell({ row, t }: { row: MerchantRow; t: T }) {
+  return (
+    <span className="flex flex-col leading-tight">
+      <DateCell iso={row.createdAt} />
+      <span
+        className="mt-0.5 flex items-center gap-1 text-[var(--text-muted)] opacity-80"
+        title={t("cell.lastUpdated")}
+      >
+        <DateCell iso={row.updatedAt} />
+        <EditIcon />
+      </span>
+    </span>
+  );
+}

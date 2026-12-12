@@ -1,0 +1,1 @@
+{"version":3,"file":"user-scope-permissions.js","sourceRoot":"","sources":["../../../src/authz/user-scope-permissions.ts"],"names":[],"mappings":";;;AAuBa,QAAA,8BAA8B,GAAwB,IAAI,GAAG,CAAC;IACzE,gBAAgB;IAChB,aAAa,EAAE,6BAA6B,EAAE,eAAe;IAC7D,eAAe,EAAE,kBAAkB;IACnC,iBAAiB;IACjB,aAAa,EAAE,gBAAgB;IAC/B,mBAAmB,EAAE,qBAAqB;IAC1C,oBAAoB,EAAE,sBAAsB;CAC7C,CAAC,CAAC"}

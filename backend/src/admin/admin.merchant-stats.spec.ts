@@ -1,0 +1,58 @@
+import { AdminMerchantStatsService } from './admin.merchant-stats';
+import type { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import type { CacheService } from '../cache/cache.service';
+
+describe('AdminMerchantStatsService', () => {
+  const queries: unknown[][] = [];
+  const db = {
+    $queryRaw: (sql: { values: unknown[] }) => {
+      queries.push(sql.values);
+      return Promise.resolve([
+        { merchant_id: 7n, orders48h: '20', orders30d: 360n, delivered: '4' },
+      ]);
+    },
+  } as unknown as CatalogPrismaService;
+  const cache = {
+    version: () => Promise.resolve(1),
+    getOrLoad: (_k: string, _t: number, load: () => Promise<unknown>) => load(),
+  } as unknown as CacheService;
+  const service = new AdminMerchantStatsService(db, cache);
+
+  beforeAll(() =>
+    jest.useFakeTimers({ now: new Date('2026-12-12T09:30:00Z') }),
+  );
+  afterAll(() => jest.useRealTimers());
+
+  it('counts a rolling 48h and the calendar days of "Last 30 days"', async () => {
+    await service.stats(['7']);
+    const dates = queries[0]
+      .filter((v): v is Date => v instanceof Date)
+      .map((d) => d.toISOString());
+    expect(dates).toEqual([
+      '2026-12-10T09:00:00.000Z',
+      '2026-11-13T00:00:00.000Z',
+    ]);
+  });
+
+  it('gives a merchant with no orders a zero row', async () => {
+    const [busy, quiet] = await service
+      .stats(['7', '8'])
+      .then((rows) => [
+        rows.find((r) => r.merchantId === '7'),
+        rows.find((r) => r.merchantId === '8'),
+      ]);
+    expect(busy).toMatchObject({ orders48h: 20, orders30d: 360, delivered: 4 });
+    expect(quiet).toMatchObject({ orders48h: 0, orders30d: 0 });
+  });
+
+  it('aggregates every merchant when no page is given', async () => {
+    const rows = await service.all();
+    expect(rows.map((r) => [r.merchantId, r.orders48h])).toEqual([['7', 20]]);
+  });
+
+  it('asks nothing for an empty page', async () => {
+    const before = queries.length;
+    expect(await service.stats([])).toEqual([]);
+    expect(queries.length).toBe(before);
+  });
+});

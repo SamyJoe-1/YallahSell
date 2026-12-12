@@ -293,6 +293,18 @@ type AdminMerchantOption {
   username: String
 }
 
+type AdminMerchantStats {
+  cancelled: Int!
+  confirmDenom: Int!
+  confirmed: Int!
+  delivered: Int!
+  merchantId: String!
+  orders30d: Int!
+  orders48h: Int!
+  returned: Int!
+  shipDenom: Int!
+}
+
 type AdminOption {
   id: Int!
   label: String!
@@ -449,6 +461,13 @@ type AdminProductRow {
   updatedAt: String!
 }
 
+type AdminProductSelling {
+  currencyCode: String!
+  currencySymbol: String!
+  price: String!
+  units: Int!
+}
+
 type AdminProductSku {
   active: Boolean!
   code: String!
@@ -463,6 +482,15 @@ type AdminProductSku {
   traderPrice: String
   varietyKey: String!
   virtualStock: Int!
+}
+
+type AdminProductStats {
+  orders30d: Int!
+  orders48h: Int!
+  ordersTotal: Int!
+  productId: Int!
+  selling: [AdminProductSelling!]!
+  stockNet: Int!
 }
 
 type AdminProductStockMovements {
@@ -626,6 +654,7 @@ type AdminUserRow {
   status: String!
   storeName: String
   twoFactorEmail: Boolean!
+  updatedAt: String!
   username: String!
 }
 
@@ -5829,6 +5858,7 @@ type Query {
   adminExchangeRateHistory(countryId: Int, limit: Int): [ExchangeRateHistoryRow!]!
   adminExportJob(id: ID!): ExportJob!
   adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
+  adminMerchantStats(ids: [ID!]!): [AdminMerchantStats!]!
   adminPermissionGroups: [String!]!
   adminPermissions(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, group: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
   adminProductDuplicates(input: ProductDuplicatesInput!): [ProductDuplicateModel!]!
@@ -5836,10 +5866,11 @@ type Query {
   adminProductHeader(productId: Int!): AdminProductHeader!
   adminProductMerchants(limit: Int, search: String): [AdminMerchantOption!]!
   adminProductPrivateLink(productId: Int!): String!
+  adminProductStats(allTime: Boolean! = false, ids: [Int!]!): [AdminProductStats!]!
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
   adminProductStockMovements(limit: Int, productId: Int!): AdminProductStockMovements!
-  adminProducts(availability: Boolean, categoryId: Int, categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, savedByMerchantId: String, search: String, sort: String, status: String, traderIds: [Int!]): AdminProductPage!
+  adminProducts(availability: Boolean, categoryId: Int, categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, period: String, saleType: String, savedByMerchantId: String, search: String, sort: String, status: String, traderIds: [Int!]): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRole(id: ID!): AdminRoleRow!
   adminRoleOptions: [AdminRoleOption!]!

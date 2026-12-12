@@ -5,6 +5,8 @@ import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { AdminResolver } from './admin.resolver';
 import { AdminUsersService } from './admin.users.service';
+import { AdminMerchantStatsService } from './admin.merchant-stats';
+import { AdminProductStatsService } from './admin.product-stats';
 import { AdminAgentsService } from './admin.agents.service';
 import { AgencyMerchantsService } from '../agency/agency-merchants.service';
 import { AgencyMerchantsResolver } from '../agency/agency-merchants.resolver';
@@ -73,12 +75,14 @@ import { SkuListResolver } from '../sku-list/sku-list.resolver';
   providers: [
     AdminResolver,
     AdminUsersService,
+    AdminMerchantStatsService,
     // The supervisor-facing Agents page (own grants, scoped to the agent team).
     AdminAgentsService,
     AdminAgentsResolver,
     AgencyMerchantsService,
     AgencyMerchantsResolver,
     AdminCatalogService,
+    AdminProductStatsService,
     AdminAccessService,
     AdminCountService,
     AdminMutationsService,

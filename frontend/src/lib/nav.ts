@@ -151,7 +151,7 @@ export const NAV_SECTIONS: NavSection[] = [
         badgeKey: "user",
         children: [
           { key: "users-all", labelKey: "nav.allUsers", href: "/users" },
-          { key: "users-merchants", labelKey: "nav.merchants", href: "/users?group=merchants" },
+          { key: "users-merchants", labelKey: "nav.merchants", href: "/users/merchants" },
           { key: "users-agents", labelKey: "nav.agents", href: "/agents", permission: "agents.view" },
           { key: "users-finance", labelKey: "nav.finance", href: "/users?group=finance" },
         ],
@@ -181,6 +181,12 @@ export const NAV_SECTIONS: NavSection[] = [
         badgeKey: "product",
         children: [
           { key: "products-all", labelKey: "nav.allProducts", href: "/products" },
+          {
+            key: "products-stats",
+            labelKey: "nav.productsStats",
+            href: "/products/stats",
+            permission: "reports.view",
+          },
           {
             key: "products-export",
             labelKey: "nav.exportCenter",

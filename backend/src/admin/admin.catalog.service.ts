@@ -30,10 +30,14 @@ import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 import { intId, searchWhere } from '../common/search-query';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
+import { AdminProductStatsService } from './admin.product-stats';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 import { mintPrivateLinkToken } from '../catalog/private-link';
-import { PRODUCT_STATUSES, type ProductStatus } from '../catalog/product-status';
+import {
+  PRODUCT_STATUSES,
+  type ProductStatus,
+} from '../catalog/product-status';
 
 /** "0–1" / "3" — one formatter, so no screen invents its own range. */
 function range(min: number, max: number): string {
@@ -71,6 +75,7 @@ export class AdminCatalogService {
     private readonly db: CatalogPrismaService,
     private readonly counts: AdminCountService,
     private readonly reads: AdminReadCacheService,
+    private readonly productStats: AdminProductStatsService,
   ) {}
 
   // ── Products ───────────────────────────────────────────────────────────────
@@ -149,11 +154,27 @@ export class AdminCatalogService {
    * a "this month" view cannot serve last month's rows after midnight on the
    * 1st. Same reasoning as `AdminAccessService.roles`.
    */
+  /** Sorts over order data that no product column holds (Products Stats). */
+  private static readonly ACTIVITY_SORTS = ['orders', 'stock', 'activity'];
+
+  /** True when a list request depends on order data, not just the catalogue. */
+  static usesActivity(args: AdminProductsArgs): boolean {
+    return (
+      args.status === 'busy' ||
+      args.status === 'idle' ||
+      AdminCatalogService.ACTIVITY_SORTS.includes(args.sort ?? '')
+    );
+  }
+
   async products(args: AdminProductsArgs): Promise<AdminProductPageModel> {
     return this.reads.read(
       'products.list',
       {
         args,
+        // Order writes do not bump the admin namespace.
+        activity: AdminCatalogService.usesActivity(args)
+          ? await this.productStats.stamp()
+          : undefined,
         window: resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo),
       },
       [],
@@ -178,6 +199,33 @@ export class AdminCatalogService {
       );
       return new Set();
     }
+  }
+
+  private async rankByActivity(
+    where: Prisma.ProductWhereInput,
+    args: AdminProductsArgs,
+  ): Promise<number[]> {
+    const allTime = args.period === 'all';
+    const [products, activity] = await Promise.all([
+      this.db.product.findMany({ where, select: { id: true, status: true } }),
+      this.productStats.all(allTime),
+    ]);
+    const stats = new Map(activity.map((s) => [s.productId, s]));
+    const key = (p: { id: number; status: ProductStatus }): number => {
+      const s = stats.get(p.id);
+      if (args.sort === 'stock') return s?.stockNet ?? 0;
+      if (args.sort === 'orders') {
+        return (allTime ? s?.ordersTotal : s?.orders48h) ?? 0;
+      }
+      // Status: Pending, then Idle, then Active.
+      if (p.status !== 'accepted_admin') return 0;
+      return s && s.orders48h > 0 ? 2 : 1;
+    };
+    const sign = args.dir === 'asc' ? 1 : -1;
+    return products
+      .map((p) => ({ id: p.id, key: key(p) }))
+      .sort((a, b) => (a.key - b.key) * sign || b.id - a.id)
+      .map((p) => p.id);
   }
 
   private async loadProducts(
@@ -278,7 +326,25 @@ export class AdminCatalogService {
     if (args.availability !== undefined) where.availability = args.availability;
     // Combined Status filter: pipeline statuses, plus listed/hidden which are
     // "approved" split by the storefront toggle. Unknown values are ignored.
-    if (args.status === 'listed' || args.status === 'hidden') {
+    // Products Stats: its three states. Active / Idle split the approved
+    // products by whether anything ordered them in the last 48h.
+    if (args.status === 'busy' || args.status === 'idle') {
+      const busy = (await this.productStats.all(false))
+        .filter((s) => s.orders48h > 0)
+        .map((s) => s.productId);
+      where.status = 'accepted_admin';
+      const and = Array.isArray(where.AND)
+        ? where.AND
+        : where.AND
+          ? [where.AND]
+          : [];
+      where.AND = [
+        ...and,
+        { id: args.status === 'busy' ? { in: busy } : { notIn: busy } },
+      ];
+    } else if (args.status === 'unapproved') {
+      where.status = { not: 'accepted_admin' };
+    } else if (args.status === 'listed' || args.status === 'hidden') {
       where.status = 'accepted_admin';
       where.availability = args.status === 'listed';
     } else if (
@@ -313,7 +379,9 @@ export class AdminCatalogService {
     // 127 — an agency's explicit set. A picked merchant INTERSECTS it (never
     // replaces it): a merchant outside the set yields an empty owner list.
     const scopeIds = args.agencyMerchantIds?.map((s) => BigInt(s)) ?? null;
-    let ownerIds: bigint[] | null = args.merchantId ? [BigInt(args.merchantId)] : null;
+    let ownerIds: bigint[] | null = args.merchantId
+      ? [BigInt(args.merchantId)]
+      : null;
     if (scopeIds) {
       ownerIds = ownerIds
         ? ownerIds.filter((i) => scopeIds.some((s) => s === i))
@@ -334,7 +402,11 @@ export class AdminCatalogService {
         },
       };
       if (savedIds && savedIds.size > 0) {
-        const and = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
+        const and = Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : [];
         where.AND = [...and, { OR: [own, { id: { in: [...savedIds] } }] }];
       } else {
         where.product_skus = own.product_skus;
@@ -367,15 +439,20 @@ export class AdminCatalogService {
     );
     const { skip, take, info } = paginate(args, total);
 
-    const rows = await this.db.product.findMany({
-      where,
+    // A sort over order data ranks every matching id first, then loads the page.
+    const ranked = AdminCatalogService.ACTIVITY_SORTS.includes(args.sort ?? '')
+      ? (await this.rankByActivity(where, args)).slice(skip, skip + take)
+      : null;
+
+    const found = await this.db.product.findMany({
+      where: ranked ? { id: { in: ranked } } : where,
       orderBy: orderBy(
         AdminCatalogService.PRODUCT_SORTS,
         args.sort,
         args.dir,
         'createdAt',
       ),
-      skip,
+      skip: ranked ? 0 : skip,
       take,
       select: {
         id: true,
@@ -416,6 +493,9 @@ export class AdminCatalogService {
         },
       },
     });
+
+    const byId = new Map(found.map((p) => [p.id, p]));
+    const rows = ranked ? ranked.flatMap((id) => byId.get(id) ?? []) : found;
 
     const mapped = rows.map((p) => {
       // Cheapest offer across countries. Computed in memory from rows already
@@ -663,7 +743,10 @@ export class AdminCatalogService {
             deletedAt: null,
             active: true,
             ...(merchantId
-              ? { saleType: 'wholesale' as const, merchantId: BigInt(merchantId) }
+              ? {
+                  saleType: 'wholesale' as const,
+                  merchantId: BigInt(merchantId),
+                }
               : {}),
           },
           // Enum order puts drop-shipping first, so it wins a duplicate variant.

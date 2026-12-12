@@ -67,6 +67,8 @@ import {
   AdminRoleRowModel,
   AdminUserPageModel,
   AdminUserRowModel,
+  AdminMerchantStatsModel,
+  AdminProductStatsModel,
   AdminBannerRowModel,
   AdminCategoryRowModel,
   AdminCollectionRowModel,
@@ -94,6 +96,8 @@ import {
 } from './admin.models';
 import { AdminRateSyncService } from './admin.rate-sync.service';
 import { AdminUsersService } from './admin.users.service';
+import { AdminMerchantStatsService } from './admin.merchant-stats';
+import { AdminProductStatsService } from './admin.product-stats';
 import { FeeWaiverService } from '../orders/fee-waiver.service';
 import { FeeWaiverModel } from './fee-waiver.model';
 import { AdminCatalogService } from './admin.catalog.service';
@@ -180,6 +184,8 @@ const APPROVED_ONLY = { key: 'status', value: 'approved' } as const;
 export class AdminResolver {
   constructor(
     private readonly users: AdminUsersService,
+    private readonly merchantStats: AdminMerchantStatsService,
+    private readonly productStats: AdminProductStatsService,
     private readonly catalog: AdminCatalogService,
     private readonly access: AdminAccessService,
     private readonly exports: AdminExportService,
@@ -293,6 +299,46 @@ export class AdminResolver {
     return this.users.list(args, me.id);
   }
 
+  /** Orders, stock movement and selling price for one page of Products Stats. */
+  @Query(() => [AdminProductStatsModel])
+  @Permissions('products.view', 'reports.view')
+  adminProductStats(
+    @Args('ids', { type: () => [Int] }) ids: number[],
+    @Args('allTime', { type: () => Boolean, defaultValue: false })
+    allTime: boolean,
+  ): Promise<AdminProductStatsModel[]> {
+    if (ids.length > 200 || !ids.every((i) => i > 0)) {
+      throw AppException.validation('Invalid product ids.');
+    }
+    return this.productStats.stats(ids, allTime);
+  }
+
+  /** Filtering or sorting on order data reveals it, so it needs the grant. */
+  private async assertActivityAccess(
+    args: AdminProductsArgs,
+    viewerId: bigint,
+  ): Promise<void> {
+    if (
+      AdminCatalogService.usesActivity(args) &&
+      !(await this.authz.hasAll(viewerId, ['reports.view']))
+    ) {
+      throw AppException.forbidden();
+    }
+  }
+
+  /** Order activity for the merchants on one page of the Merchants list. */
+  @Query(() => [AdminMerchantStatsModel])
+  @Permissions('users.view', 'reports.view')
+  adminMerchantStats(
+    @Args('ids', { type: () => [ID] }) ids: string[],
+  ): Promise<AdminMerchantStatsModel[]> {
+    // One page of the list, never more.
+    if (ids.length > 200 || !ids.every((i) => /^\d{1,18}$/.test(i))) {
+      throw AppException.validation('Invalid merchant ids.');
+    }
+    return this.merchantStats.stats(ids);
+  }
+
   /**
    * ONE user, for the create/edit form now that it lives on its own route
    * rather than in a modal over the table.
@@ -385,6 +431,7 @@ export class AdminResolver {
     } else {
       args.savedByMerchantId = undefined;
     }
+    await this.assertActivityAccess(args, me.id);
     const page = await this.catalog.products(args);
     // The cached page carries only the creator's id; the label depends on the
     // viewer's `users.viewPii`, so it is resolved here, per request, and the
@@ -1924,6 +1971,7 @@ export class AdminResolver {
         };
       case 'products':
         return async (page, perPage) => {
+          await this.assertActivityAccess(base as AdminProductsArgs, me.id);
           const agencyIds = await this.agencyProductScope(me);
           const r = await this.catalog.products({
             ...withPage(base as AdminProductsArgs, page, perPage),

@@ -380,6 +380,12 @@ export class AdminProductsArgs extends AdminListArgs {
   @IsBoolean()
   inStock?: boolean;
 
+  /** Products Stats: `all` sorts on all-time figures instead of 48h / 7d. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['all'])
+  period?: string;
+
   /**
    * "This merchant's products" — products carrying at least one live wholesale
    * SKU owned by him.

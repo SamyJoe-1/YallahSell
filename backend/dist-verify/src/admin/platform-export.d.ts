@@ -1,0 +1,10 @@
+import { type ShopifyProduct } from './shopify-export';
+export type Row = Record<string, string>;
+export declare const EASYORDER_COLUMNS: string[];
+export declare const LIGHTFUNNELS_COLUMNS: string[];
+export declare function toEasyOrderRows(products: ShopifyProduct[]): Row[];
+export declare function toLightFunnelsRows(products: ShopifyProduct[]): Row[];
+export declare function rowsToCsv(columns: readonly string[], rows: Row[]): Buffer;
+export declare function rowsToJson(rows: object[]): Buffer;
+export declare function rowsToXml(columns: readonly string[], rows: Row[]): Buffer;
+export declare function rowsToXls(columns: readonly string[], rows: object[]): Buffer;
