@@ -3,7 +3,7 @@
  * product-template layout out (one row per variant/image, grouped by URL handle).
  */
 
-export const SHOPIFY_FORMATS = ['csv', 'xlsx', 'pdf', 'xml'] as const;
+export const SHOPIFY_FORMATS = ['csv', 'xlsx', 'xls', 'pdf', 'xml', 'json', 'url'] as const;
 export type ShopifyFormat = (typeof SHOPIFY_FORMATS)[number];
 
 export interface ShopifyVariant {

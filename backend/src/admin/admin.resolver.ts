@@ -136,6 +136,7 @@ import {
   type ExportColumn,
   type ExportFetcher,
   type ExportSheet,
+  type ExportExt,
 } from './admin.export.service';
 import { absoluteMediaUrl, productPublicUrl } from '../common/public-urls';
 import { PdfDocumentService } from '../export/pdf-document.service';
@@ -150,6 +151,18 @@ import {
   type ShopifyFormat,
   type ShopifyProduct,
 } from './shopify-export';
+import {
+  EASYORDER_COLUMNS,
+  LIGHTFUNNELS_COLUMNS,
+  rowsToCsv,
+  rowsToJson,
+  rowsToXls,
+  rowsToXml,
+  toEasyOrderRows,
+  toLightFunnelsRows,
+} from './platform-export';
+
+type ExportPlatform = 'shopify' | 'easyorder' | 'lightfunnels';
 
 /**
  * Every admin list and its export, behind one guard pair.
@@ -190,12 +203,18 @@ export class AdminResolver {
    * 127 — the caller's agency merchant ids (sorted strings) when it holds
    * `products.viewAgency` AND its agency is active; otherwise null.
    */
-  private async agencyProductScope(me: AuthContextUser): Promise<string[] | null> {
+  private async agencyProductScope(
+    me: AuthContextUser,
+  ): Promise<string[] | null> {
     const held = await this.authz.getEffectivePermissions(me.id);
     if (!held.has('products.viewAgency')) return null;
     const sc = await this.scope.resolve(
       me.id,
-      { all: 'products.viewAll', agency: 'products.viewAgency', self: 'products.view' },
+      {
+        all: 'products.viewAll',
+        agency: 'products.viewAgency',
+        self: 'products.view',
+      },
       held,
     );
     return sc.kind === 'agency' ? sc.ids.map(String).sort() : null;
@@ -978,7 +997,11 @@ export class AdminResolver {
     // An ACTIVE agency may act as one of ITS merchants: same merchant-shaped
     // save, owned by that merchant. Never trusted — asserted against the scope.
     let ownerId = me.id;
-    if (isMerchant && input.merchantId && input.merchantId !== me.id.toString()) {
+    if (
+      isMerchant &&
+      input.merchantId &&
+      input.merchantId !== me.id.toString()
+    ) {
       const sc = await this.scope.resolve(me.id, {
         all: 'products.viewAll',
         agency: 'products.viewAgency',
@@ -1488,7 +1511,13 @@ export class AdminResolver {
     ],
     'wallet-txn': [
       { key: 'id', label: 'ID', type: 'int', width: 10 },
-      { key: 'createdAt', label: 'Date', type: 'date', width: 20, filter: true },
+      {
+        key: 'createdAt',
+        label: 'Date',
+        type: 'date',
+        width: 20,
+        filter: true,
+      },
       { key: 'month', label: 'Month', width: 16, filter: true },
       { key: 'docType', label: 'Document', width: 14 },
       { key: 'kind', label: 'Kind', width: 14 },
@@ -1497,11 +1526,35 @@ export class AdminResolver {
       { key: 'orderReference', label: 'Reference', width: 20 },
       { key: 'epoch', label: 'Epoch', type: 'int', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
-      { key: 'codAmount', label: 'COD Amount', type: 'number', width: 14, sumIf: APPROVED_ONLY },
-      { key: 'productCost', label: 'Product Cost', type: 'number', width: 14, sumIf: APPROVED_ONLY },
+      {
+        key: 'codAmount',
+        label: 'COD Amount',
+        type: 'number',
+        width: 14,
+        sumIf: APPROVED_ONLY,
+      },
+      {
+        key: 'productCost',
+        label: 'Product Cost',
+        type: 'number',
+        width: 14,
+        sumIf: APPROVED_ONLY,
+      },
       // Delivery includes the call-center leg (same figure as the drawer).
-      { key: 'deliveryFee', label: 'Delivery Fee', type: 'number', width: 14, sumIf: APPROVED_ONLY },
-      { key: 'rtoFee', label: 'RTO Fee', type: 'number', width: 12, sumIf: APPROVED_ONLY },
+      {
+        key: 'deliveryFee',
+        label: 'Delivery Fee',
+        type: 'number',
+        width: 14,
+        sumIf: APPROVED_ONLY,
+      },
+      {
+        key: 'rtoFee',
+        label: 'RTO Fee',
+        type: 'number',
+        width: 12,
+        sumIf: APPROVED_ONLY,
+      },
       // One column per fee the platform can charge, then the total — see the
       // `wallet-txn` fetcher, which fills `fee:<key>` from order_fees.
       ...FEE_OPTIONS.map((o) => ({
@@ -1511,10 +1564,34 @@ export class AdminResolver {
         width: 16,
         sumIf: APPROVED_ONLY,
       })),
-      { key: 'feeOther', label: 'Other fees', type: 'number', width: 14, sumIf: APPROVED_ONLY },
-      { key: 'feesTotal', label: 'Total Fees', type: 'number', width: 14, sumIf: APPROVED_ONLY },
-      { key: 'grossSrc', label: 'Due COD', type: 'number', width: 14, sumIf: APPROVED_ONLY },
-      { key: 'grossBase', label: 'Due COD (USD)', type: 'number', width: 17, sumIf: APPROVED_ONLY },
+      {
+        key: 'feeOther',
+        label: 'Other fees',
+        type: 'number',
+        width: 14,
+        sumIf: APPROVED_ONLY,
+      },
+      {
+        key: 'feesTotal',
+        label: 'Total Fees',
+        type: 'number',
+        width: 14,
+        sumIf: APPROVED_ONLY,
+      },
+      {
+        key: 'grossSrc',
+        label: 'Due COD',
+        type: 'number',
+        width: 14,
+        sumIf: APPROVED_ONLY,
+      },
+      {
+        key: 'grossBase',
+        label: 'Due COD (USD)',
+        type: 'number',
+        width: 17,
+        sumIf: APPROVED_ONLY,
+      },
       { key: 'currencyCode', label: 'Currency', width: 10 },
       { key: 'note', label: 'Note', width: 30 },
       { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
@@ -1621,12 +1698,30 @@ export class AdminResolver {
       (kind === 'wallet-txn' &&
         (await this.authz.hasAll(me.id, ['wallet.export'])));
     if (!allowed) throw AppException.forbidden();
-    if (kind === 'shopify-products') {
-      const ext = format ?? 'csv';
+    if (
+      kind === 'shopify-products' ||
+      kind === 'easyorder-products' ||
+      kind === 'lightfunnels-products'
+    ) {
+      const platform = kind.replace('-products', '') as ExportPlatform;
+      const day = new Date().toISOString().slice(0, 10);
+      const fallback = platform === 'easyorder' ? 'xlsx' : 'csv';
+      const asked = format ?? fallback;
+      // 'url' hands back two shared links instead of a file.
+      const ext = asked === 'url' ? fallback : asked;
+      const filename = `${platform}-products-${day}.${ext}`;
+      const encode = (products: ShopifyProduct[]): Promise<Buffer> =>
+        platform === 'shopify'
+          ? this.encodeShopify(ext, products)
+          : this.encodePlatform(platform, ext, products);
       return this.startShopifyExport(args as AdminProductsArgs, me, {
-        filename: `shopify-products-${new Date().toISOString().slice(0, 10)}.${ext}`,
-        ext,
-        build: (products) => this.encodeShopify(ext, products),
+        filename: asked === 'url' ? `${platform}-links-${day}.json` : filename,
+        ext: asked === 'url' ? 'json' : ext,
+        build:
+          asked === 'url'
+            ? async (products) =>
+                this.shareLinks(await encode(products), filename, ext, products)
+            : encode,
       });
     }
     if (kind === 'shopify-inventory') {
@@ -1664,7 +1759,7 @@ export class AdminResolver {
     me: AuthContextUser,
     out: {
       filename: string;
-      ext: ShopifyFormat;
+      ext: ExportExt;
       build: (
         products: ShopifyProduct[],
         progress: (done: number, total: number) => Promise<void>,
@@ -1709,6 +1804,45 @@ export class AdminResolver {
     );
   }
 
+  /** The export file and the product page list, each behind a temporary link. */
+  private async shareLinks(
+    buf: Buffer,
+    filename: string,
+    ext: ExportExt,
+    products: ShopifyProduct[],
+  ): Promise<Buffer> {
+    const pages = products
+      .filter((p) => p.published)
+      .map((p) => productPublicUrl(p.handle))
+      .filter(Boolean)
+      .join('\n');
+    const file = await this.exports.publishLink(buf, filename, ext);
+    const productLinks = await this.exports.publishLink(
+      Buffer.from(pages, 'utf8'),
+      'product-links.txt',
+      'txt',
+    );
+    return Buffer.from(JSON.stringify({ file, productLinks }), 'utf8');
+  }
+
+  private encodePlatform(
+    platform: Exclude<ExportPlatform, 'shopify'>,
+    format: ShopifyFormat,
+    products: ShopifyProduct[],
+  ): Promise<Buffer> {
+    // The PDF is for reading, not importing: one layout serves every platform.
+    if (format === 'pdf') return this.encodeShopify(format, products);
+    const [columns, rows] =
+      platform === 'easyorder'
+        ? [EASYORDER_COLUMNS, toEasyOrderRows(products)]
+        : [LIGHTFUNNELS_COLUMNS, toLightFunnelsRows(products)];
+    if (format === 'xlsx') return this.exports.encodePlain(columns, rows);
+    if (format === 'csv') return Promise.resolve(rowsToCsv(columns, rows));
+    if (format === 'json') return Promise.resolve(rowsToJson(rows));
+    if (format === 'xls') return Promise.resolve(rowsToXls(columns, rows));
+    return Promise.resolve(rowsToXml(columns, rows));
+  }
+
   private encodeShopify(
     format: ShopifyFormat,
     products: ShopifyProduct[],
@@ -1716,13 +1850,11 @@ export class AdminResolver {
     if (format === 'xml') return Promise.resolve(toXml(products));
     const rows = toShopifyRows(products);
     if (format === 'csv') return Promise.resolve(toCsv(rows));
-    if (format === 'xlsx') {
-      return this.exports.encode(
-        'shopify-products.xlsx',
-        SHOPIFY_COLUMNS.map((c) => ({ key: c, label: c, width: 22 })),
-        rows,
-      );
-    }
+    if (format === 'json') return Promise.resolve(rowsToJson(rows));
+    if (format === 'xls')
+      return Promise.resolve(rowsToXls(SHOPIFY_COLUMNS, rows));
+    if (format === 'xlsx')
+      return this.exports.encodePlain(SHOPIFY_COLUMNS, rows);
     // PDF is for reading, not importing: only the columns that fit on a page.
     return this.pdf.render({
       title: 'Shopify products',
@@ -1972,7 +2104,11 @@ export class AdminResolver {
             const t = d instanceof Date ? d : new Date(String(d));
             return Number.isNaN(t.getTime())
               ? null
-              : t.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+              : t.toLocaleString('en-US', {
+                  month: 'long',
+                  year: 'numeric',
+                  timeZone: 'UTC',
+                });
           };
           const { fees: byRow, orders: byOrder } = await this.wallet.feesByRow(
             r.rows,

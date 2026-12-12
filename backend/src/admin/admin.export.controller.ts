@@ -6,6 +6,26 @@ import {
 } from '../auth/guards/http-auth.guard';
 import { AdminExportService } from './admin.export.service';
 
+/** Shared export links. No login: the random, expiring token is the access. */
+@Controller('exports/link')
+export class ExportLinkController {
+  constructor(private readonly exports: AdminExportService) {}
+
+  @Get(':token')
+  async open(
+    @Param('token') token: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buf, filename, contentType } = await this.exports.openLink(token);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(buf);
+  }
+}
+
 /**
  * The one REST endpoint in an otherwise GraphQL API, and it earns the exception:
  * a browser downloads a file by navigating to a URL that returns bytes with a

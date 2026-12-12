@@ -427,6 +427,35 @@ async function injectLogo(buf, anchors) {
  * `type: 'image'` — the row value is an http(s) URL, written into the cell as
  * `=IMAGE("<url>", 1)`. See the block at the top of this file.
  */
+/**
+ * A bare sheet for files that get imported elsewhere: header on row 1, every
+ * cell as text, no logo, filter or totals. Body: { sheetName?, columns:
+ * string[], rows: object[] }.
+ */
+app.post('/export-plain', async (req, res) => {
+  const { sheetName, columns, rows } = req.body || {};
+  if (!Array.isArray(columns) || !columns.length || !Array.isArray(rows)) {
+    return res.status(400).json({ error: 'Body must have "columns" and "rows" arrays.' });
+  }
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
+  try {
+    const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useSharedStrings: false });
+    const sheet = wb.addWorksheet(String(sheetName || 'Sheet1').slice(0, 31));
+    sheet.addRow(columns.map(String)).commit();
+    for (const row of rows) {
+      sheet.addRow(columns.map((c) => String(row?.[c] ?? ''))).commit();
+    }
+    sheet.commit();
+    await wb.commit();
+  } catch (err) {
+    console.error('[exporter] plain failed:', err);
+    res.destroy();
+  }
+});
+
 app.post('/export', async (req, res) => {
   // `totals` (optional, default true): false omits the summary row.
   const { filename, sheetName, columns, rows, extraSheets, totals } = req.body || {};

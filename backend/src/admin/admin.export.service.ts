@@ -1,6 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises';
+import {
+  mkdir,
+  writeFile,
+  readFile,
+  unlink,
+  readdir,
+  stat,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
@@ -61,13 +68,16 @@ export interface ExportColumn {
   filter?: boolean;
 }
 
-export type ExportExt = 'xlsx' | 'pdf' | 'csv' | 'xml';
+export type ExportExt = 'xlsx' | 'xls' | 'pdf' | 'csv' | 'xml' | 'json' | 'txt';
 
 const CONTENT_TYPES: Record<ExportExt, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pdf: 'application/pdf',
   csv: 'text/csv; charset=utf-8',
   xml: 'application/xml; charset=utf-8',
+  xls: 'application/vnd.ms-excel',
+  json: 'application/json; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
 };
 
 interface JobState {
@@ -122,6 +132,8 @@ export class AdminExportService {
   private static readonly NS = 'export';
   /** A finished file is downloaded within seconds, or it is abandoned. */
   private static readonly JOB_TTL_SEC = 1800;
+  /** How long a shared file link works. */
+  private static readonly LINK_TTL_SEC = 86_400;
   /** Rows per fetch. Big enough to be few round trips, small enough that a
    *  chunk fits comfortably in memory and progress moves visibly. */
   private static readonly CHUNK = 500;
@@ -306,6 +318,76 @@ export class AdminExportService {
       return Buffer.from(await res.arrayBuffer());
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /** Header on row 1 and nothing else: a file another platform can import. */
+  async encodePlain(
+    columns: readonly string[],
+    rows: object[],
+  ): Promise<Buffer> {
+    const res = await fetch(`${this.serviceUrl}/export-plain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sheetName: 'Products', columns, rows }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!res.ok) throw new Error(`exporter responded ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  /**
+   * Put a file behind a public address anyone holding it can open for 24h.
+   * The token is the only credential, so it is random and expires with the key.
+   */
+  async publishLink(
+    buf: Buffer,
+    filename: string,
+    ext: ExportExt,
+  ): Promise<string> {
+    const token = randomUUID();
+    await mkdir(this.dir, { recursive: true });
+    await this.sweepLinks();
+    await writeFile(join(this.dir, `link-${token}`), buf);
+    await this.cache.set(
+      `${AdminExportService.NS}:link:${token}`,
+      { filename, ext },
+      AdminExportService.LINK_TTL_SEC,
+    );
+    const base =
+      process.env.PUBLIC_API_URL ??
+      `http://localhost:${process.env.PORT ?? '4000'}`;
+    return `${base.replace(/\/+$/, '')}/exports/link/${token}`;
+  }
+
+  async openLink(
+    token: string,
+  ): Promise<{ buf: Buffer; filename: string; contentType: string }> {
+    const link = await this.cache.get<{ filename: string; ext: ExportExt }>(
+      `${AdminExportService.NS}:link:${token}`,
+    );
+    // The key is checked first: only a token we issued ever reaches the disk.
+    if (!link) throw AppException.notFound('This link has expired.');
+    return {
+      buf: await readFile(join(this.dir, `link-${token}`)),
+      filename: link.filename,
+      contentType: CONTENT_TYPES[link.ext],
+    };
+  }
+
+  /** Delete shared files whose link has already expired. */
+  private async sweepLinks(): Promise<void> {
+    const cutoff = Date.now() - AdminExportService.LINK_TTL_SEC * 1000;
+    for (const name of await readdir(this.dir)) {
+      if (!name.startsWith('link-')) continue;
+      const path = join(this.dir, name);
+      try {
+        if ((await stat(path)).mtimeMs < cutoff) await unlink(path);
+      } catch (e) {
+        this.logger.warn(
+          `sweep ${name}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
     }
   }
 

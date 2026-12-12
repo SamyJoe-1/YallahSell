@@ -140,8 +140,8 @@ export async function startExport(
    * these; empty/undefined exports the whole filtered view.
    */
   ids?: string[],
-  /** `shopify-products` only. */
-  format?: "csv" | "xlsx" | "pdf" | "xml",
+  /** Export Center kinds only. */
+  format?: "csv" | "xlsx" | "xls" | "pdf" | "xml" | "json" | "url",
 ): Promise<ExportJob> {
   const res = await gql<{ adminStartExport: ExportJob }>(
     `mutation StartExport($kind: String!, $page: Int, $perPage: Int, $search: String,

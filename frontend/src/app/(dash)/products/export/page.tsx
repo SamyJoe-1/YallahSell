@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Copy, ExternalLink } from "lucide-react";
 import { FilterPanel } from "@/components/table/FilterPanel";
 import type { TableState } from "@/components/table/types";
 import { Button } from "@/components/ui/Button";
@@ -16,13 +17,21 @@ import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { useProductFilters } from "../useProductFilters";
 
-const PLATFORMS = [{ key: "shopify", label: "Shopify" }] as const;
+const PLATFORMS = [
+  { key: "shopify", label: "Shopify", format: "csv", logo: "/platforms/shopify.png" },
+  { key: "easyorder", label: "EasyOrder", format: "xlsx", logo: "/platforms/easyorder.svg" },
+  { key: "lightfunnels", label: "LightFunnels", format: "csv", logo: "/platforms/lightfunnels.svg" },
+] as const;
+type Platform = (typeof PLATFORMS)[number]["key"];
 
 const FORMATS = [
   { value: "csv", label: "CSV" },
   { value: "xlsx", label: "XLSX" },
+  { value: "xls", label: "XLS" },
   { value: "pdf", label: "PDF" },
   { value: "xml", label: "XML" },
+  { value: "json", label: "JSON" },
+  { value: "url", label: "URL" },
 ] as const;
 type Format = (typeof FORMATS)[number]["value"];
 
@@ -52,31 +61,57 @@ function saveFile(file: { url: string; name: string }): void {
   a.click();
 }
 
-function ShopifyIcon() {
+interface Links {
+  file: string;
+  productLinks: string;
+}
+
+const LINK_BUTTON =
+  "flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)]";
+
+function LinkField({ label, url }: { label: string; url: string }) {
+  const copy = (): void => {
+    navigator.clipboard.writeText(url).then(
+      () => notify.success("Copied"),
+      () => notify.error("Could not copy"),
+    );
+  };
   return (
-    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M5 7h14l1.2 14H3.8L5 7Z" fill="#95BF47" />
-      <path d="M8.5 9V6.5a3.5 3.5 0 0 1 7 0V9" stroke="#5E8E3E" strokeWidth="1.6" strokeLinecap="round" />
-      <path
-        d="M14.2 12.4c-.5-.4-1.2-.6-1.9-.6-1.4 0-2.3.7-2.3 1.8 0 2 2.9 1.7 2.900 3 0 .5-.4.8-1.1.8-.8 0-1.5-.3-2-.8"
-        stroke="#fff"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-    </svg>
+    <div className="space-y-1">
+      <p className="text-xs font-semibold uppercase">{label}</p>
+      <div className="relative">
+        <input
+          readOnly
+          value={url}
+          aria-label={label}
+          dir="ltr"
+          onFocus={(e) => e.target.select()}
+          className="h-11 w-full truncate rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] pl-3 pr-20 text-sm text-[var(--text-body)]"
+        />
+        <div className="absolute right-1.5 top-1.5 flex gap-1">
+          <button type="button" onClick={copy} className={LINK_BUTTON} aria-label="Copy">
+            <Copy size={15} />
+          </button>
+          <a href={url} target="_blank" rel="noopener noreferrer" className={LINK_BUTTON} aria-label="Open">
+            <ExternalLink size={15} />
+          </a>
+        </div>
+      </div>
+    </div>
   );
 }
 
 export default function ExportCenterPage() {
   const { t } = useI18n();
   const filters = useProductFilters();
-  const [platform, setPlatform] = React.useState<string>("shopify");
+  const [platform, setPlatform] = React.useState<Platform>("shopify");
   const [selection, setSelection] = React.useState<TableState>(NO_FILTERS);
   const [counting, setCounting] = React.useState(false);
   const [total, setTotal] = React.useState<number | null>(null);
   const [format, setFormat] = React.useState<Format>("csv");
   const [job, setJob] = React.useState<ExportJob | null>(null);
   const [running, setRunning] = React.useState(false);
+  const [links, setLinks] = React.useState<Links | null>(null);
   const [fetchingInventory, setFetchingInventory] = React.useState(false);
   /** The finished file, kept so it can be downloaded again. */
   const [file, setFile] = React.useState<{ url: string; name: string } | null>(null);
@@ -102,7 +137,8 @@ export default function ExportCenterPage() {
     try {
       const page = await fetchProducts(toParams(selection));
       setJob(null);
-      setFormat("csv");
+      setLinks(null);
+      setFormat(PLATFORMS.find((p) => p.key === platform)!.format);
       setTotal(page.pageInfo.total);
     } catch (e) {
       notify.error(friendlyMessage(e).message);
@@ -139,17 +175,24 @@ export default function ExportCenterPage() {
     if (!res.ok) throw new Error(t("export.downloadFailed"));
     return {
       url: URL.createObjectURL(await res.blob()),
-      name: next.filename ?? `shopify-products.${format}`,
+      name: next.filename ?? `${platform}-products.${format}`,
     };
   };
 
   const run = async (): Promise<void> => {
     setRunning(true);
     setFile(null);
+    setLinks(null);
     try {
-      const started = await startExport("shopify-products", selection, undefined, format);
+      const started = await startExport(`${platform}-products`, selection, undefined, format);
       const ready = await collect(started, setJob);
       if (!ready) return;
+      if (format === "url") {
+        // The "file" of a URL export is the two links themselves.
+        setLinks((await (await fetch(ready.url)).json()) as Links);
+        URL.revokeObjectURL(ready.url);
+        return;
+      }
       setFile(ready);
       saveFile(ready);
     } catch (e) {
@@ -175,14 +218,12 @@ export default function ExportCenterPage() {
   };
 
   const close = (): void => setTotal(null);
-  const done = Boolean(job && file && !running);
+  const done = Boolean(job && (file || links) && !running);
   const percent = job?.percent ?? 0;
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-      <h1 className="text-xl font-bold">{t("nav.exportCenter")}</h1>
-
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+      <div className="flex flex-wrap gap-3">
         {PLATFORMS.map((p) => {
           const on = platform === p.key;
           return (
@@ -192,18 +233,19 @@ export default function ExportCenterPage() {
               aria-pressed={on}
               onClick={() => setPlatform(p.key)}
               className={cn(
-                "relative flex aspect-square flex-col items-center justify-center gap-3 rounded-[var(--radius-lg)] border-2 bg-[var(--surface)]",
+                "relative flex h-24 w-32 flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border-2 bg-[var(--surface)]",
                 on ? "border-primary-600" : "border-[var(--border)]",
               )}
             >
               {on && (
-                <span className="absolute end-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-white">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+                <span className="absolute end-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
                     <path d="m5 13 4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </span>
               )}
-              <ShopifyIcon />
+              {/* eslint-disable-next-line @next/next/no-img-element -- tiny local logos, nothing to optimise */}
+              <img src={p.logo} alt="" width={36} height={36} className="h-9 w-9 object-contain" />
               <span className="text-sm font-semibold">{p.label}</span>
             </button>
           );
@@ -230,8 +272,8 @@ export default function ExportCenterPage() {
         t={t}
       />
 
-      <div className="flex flex-col items-center gap-3">
-        <Button className="h-14 w-full max-w-xs text-base" onClick={() => void review()} disabled={counting}>
+      <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+        <Button className="h-11 w-full max-w-xs text-base" onClick={() => void review()} disabled={counting}>
           {counting && <Spinner />}
           {t("table.export")}
         </Button>
@@ -255,9 +297,11 @@ export default function ExportCenterPage() {
               <Button size="sm" variant="outline" onClick={close}>
                 {t("common.close")}
               </Button>
-              <Button size="sm" onClick={() => file && saveFile(file)}>
-                {t("export.download")}
-              </Button>
+              {file && (
+                <Button size="sm" onClick={() => saveFile(file)}>
+                  {t("export.download")}
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -289,7 +333,13 @@ export default function ExportCenterPage() {
                 ? t("export.ready", { n: job.rowsDone })
                 : t("export.progress", { done: job.rowsDone, total: job.rowsTotal || "…", pct: percent })}
             </p>
-            {done && (
+            {done && links && (
+              <div className="space-y-3">
+                <LinkField label="File URL" url={links.file} />
+                <LinkField label="Product links URL" url={links.productLinks} />
+              </div>
+            )}
+            {done && file && platform === "shopify" && (
               <div className="space-y-2 border-t border-[var(--border)] pt-3">
                 <p className="text-sm text-[var(--text-body)]">
                   In case of multiple locations
@@ -322,6 +372,9 @@ export default function ExportCenterPage() {
               menuPortalTarget={typeof document === "undefined" ? null : document.body}
               styles={{ menuPortal: (base) => ({ ...base, zIndex: 100 }) }}
             />
+            {platform === "lightfunnels" && (
+              <p className="text-sm text-[var(--text-body)]">LightFunnels has no file import yet.</p>
+            )}
           </div>
         )}
       </Modal>

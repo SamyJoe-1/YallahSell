@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { CacheModule } from '../cache/cache.module';
 import { AuthModule } from '../auth/auth.module';
 import { AdminExportService } from '../admin/admin.export.service';
-import { AdminExportController } from '../admin/admin.export.controller';
+import {
+  AdminExportController,
+  ExportLinkController,
+} from '../admin/admin.export.controller';
 import { PdfDocumentService } from './pdf-document.service';
 
 /**
@@ -21,7 +24,7 @@ import { PdfDocumentService } from './pdf-document.service';
 @Module({
   // AuthModule: the download route's `HttpAuthGuard` needs `TokenService`.
   imports: [CacheModule, AuthModule],
-  controllers: [AdminExportController],
+  controllers: [AdminExportController, ExportLinkController],
   providers: [AdminExportService, PdfDocumentService],
   exports: [AdminExportService, PdfDocumentService],
 })
