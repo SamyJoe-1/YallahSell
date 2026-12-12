@@ -416,7 +416,7 @@ export default function IntegrationsPage() {
         label: t("col.platform"),
         kind: "select",
         options: (
-          ["shopify", "easy_order", "custom", "google_sheet"] as const
+          ["shopify", "easy_order", "custom", "google_sheet", "lightfunnels"] as const
         ).map((v) => ({ value: v, label: t(TYPE_LABEL[v]) })),
       },
       {

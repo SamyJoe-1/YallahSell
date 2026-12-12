@@ -295,6 +295,7 @@ export async function connectLightfunnels(input: {
   market: IntegrationMarket;
   feeProfileId: number;
   skuIds: string[];
+  userId?: string;
 }): Promise<string> {
   const res = await gql<{ connectLightfunnels: string }>(
     `mutation ConnectLightfunnels($input: ConnectLightfunnelsInput!) {

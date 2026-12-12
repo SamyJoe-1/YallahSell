@@ -49,7 +49,7 @@ import { MappingEditor } from "./MappingEditor";
 import { ProductScopePicker } from "./ProductScopePicker";
 import { ShopifyVerifyDialog } from "./ShopifyVerifyDialog";
 
-const TYPES: IntegrationType[] = ["shopify", "easy_order", "custom", "google_sheet"];
+const TYPES: IntegrationType[] = ["shopify", "easy_order", "custom", "google_sheet", "lightfunnels"];
 
 /** Platforms with a how-to video, shown on the step after picking one. */
 const TYPE_VIDEO: Partial<Record<IntegrationType, string>> = {
@@ -361,7 +361,13 @@ export function IntegrationWizard({
     return () => window.clearTimeout(id);
   }, [type, googleAccountId, spreadsheetId, sheetName, probeSheet]);
 
+  // Lightfunnels is created by installing its app, not by this form: the install endpoint sends
+  // the merchant to the consent screen and back to /lightfunnels/setup.
   const pickType = (next: IntegrationType): void => {
+    if (next === "lightfunnels" && !editing) {
+      window.location.assign("/api/integrations/lightfunnels/install");
+      return;
+    }
     setType(next);
     setTypePicked(true);
     if (!editing) window.setTimeout(() => setStep(1), 500);
@@ -589,6 +595,7 @@ export function IntegrationWizard({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {step === 0 && (
           <StepPlatform
+            types={TYPES}
             value={type}
             picked={typePicked}
             onPick={pickType}
@@ -660,7 +667,9 @@ export function IntegrationWizard({
                 onChange={(v) => setType(v as IntegrationType)}
                 disabled={editing}
                 hint={editing ? LOCKED_ON_EDIT : undefined}
-                options={TYPES.map((v) => ({ value: v, label: t(TYPE_LABEL[v]) }))}
+                options={(editing ? TYPES : TYPES.filter((v) => v !== "lightfunnels")).map(
+                  (v) => ({ value: v, label: t(TYPE_LABEL[v]) }),
+                )}
               />
               {type === "google_sheet" && (
                 <div>
@@ -795,12 +804,14 @@ export function IntegrationWizard({
  * scrollable — when it doesn't.
  */
 function StepPlatform({
+  types,
   value,
   picked,
   onPick,
   locked,
   t,
 }: {
+  types: IntegrationType[];
   value: IntegrationType;
   picked: boolean;
   onPick: (t: IntegrationType) => void;
@@ -809,8 +820,8 @@ function StepPlatform({
 }) {
   return (
     <div className="flex min-h-full flex-col items-center py-4">
-      <div className="m-auto grid w-full max-w-sm grid-cols-2 gap-3 sm:max-w-lg sm:gap-4 lg:max-w-4xl lg:grid-cols-4">
-        {TYPES.map((type) => {
+      <div className="m-auto grid w-full max-w-sm grid-cols-2 gap-3 sm:max-w-lg sm:gap-4 lg:max-w-5xl lg:grid-cols-5">
+        {types.map((type) => {
           const on = picked && value === type;
           return (
             <button
@@ -982,7 +993,8 @@ function SetupFields({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {isPushType(type) && (
+      {/* Lightfunnels webhooks are registered by us; rotating the URL would silently break them. */}
+      {isPushType(type) && type !== "lightfunnels" && (
         <WebhookField
           url={webhookUrl}
           path={webhookPath}

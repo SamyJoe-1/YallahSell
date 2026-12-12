@@ -3899,11 +3899,11 @@ type Mutation {
     """Only orders with no assigned operator. Takes precedence over agentId."""
     unassigned: Boolean
   ): ExportJob!
+  perishableReset(productId: Int!, skuId: ID!): [PerishableBatch!]!
+  perishableSplit(input: PerishableSplitInput!): [PerishableBatch!]!
 
   """
   Phase 1 of a bulk import: group the sheet’s rows into orders (server-side phone normalisation) and validate the scope. Writes nothing.
-  perishableReset(productId: Int!, skuId: ID!): [PerishableBatch!]!
-  perishableSplit(input: PerishableSplitInput!): [PerishableBatch!]!
   """
   planOrderImport(input: PlanOrderImportInput!): OrderPlan!
   productsSetPerishable(input: PerishableSetInput!): Int!

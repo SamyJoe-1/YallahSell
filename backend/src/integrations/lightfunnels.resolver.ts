@@ -5,6 +5,7 @@ import {
   IsArray,
   IsEnum,
   IsInt,
+  IsOptional,
   IsPositive,
   IsString,
   Length,
@@ -38,12 +39,19 @@ export class ConnectLightfunnelsInput {
   @ArrayMaxSize(5000)
   @IsString({ each: true })
   skuIds!: string[];
+
+  /** Staff/agency only: the merchant to connect. `save` checks the caller may act for them. */
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  userId?: string;
 }
 
 /**
  * The ONLY GraphQL surface of the Lightfunnels install (136) — the setup page's single mutation.
- * Same permission as creating any other connection; the merchant is forced as the owner by
- * `IntegrationsService.save`. Deliberately not listed in the integrations wizard.
+ * Same permission as creating any other connection; ownership is decided by
+ * `IntegrationsService.save` (a merchant is always the owner; staff/agency may name one).
  */
 @Resolver()
 @UseGuards(GqlAuthGuard, PermissionsGuard)

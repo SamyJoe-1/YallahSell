@@ -1,7 +1,8 @@
 @echo off
 rem Low-RAM run of infra + apps, budgeted for 3GB total. Slower is expected.
 rem No dev servers (they alone exceed 3GB): runs production builds, so NO hot reload.
-rem   run_light.bat         start (builds only what has never been built)
+rem   run_light.bat         asks: run, or build then run
+rem   run_light.bat run     start (builds only what has never been built)
 rem   run_light.bat build   rebuild everything first (needed after code changes)
 rem Stop with killer.bat then infra-killer.bat. Do not run alongside run.bat/infra.bat.
 rem
@@ -24,14 +25,20 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+set "MODE=%~1"
+if defined MODE goto :mode_set
+choice /c RB /n /m "[R] Run   [B] Build then run: "
+if errorlevel 2 set MODE=build
+:mode_set
+
 set NEXT_TELEMETRY_DISABLED=1
 set KAFKA_BROKERS=
 
 rem Build one at a time, before anything else is running.
 set NODE_OPTIONS=--max-old-space-size=2048
-call :build backend dist\src\main.js %1 || goto :fail
-call :build frontend .next\server %1 || goto :fail
-call :build products-frontend .next\server %1 || goto :fail
+call :build backend dist\src\main.js %MODE% || goto :fail
+call :build frontend .next\server %MODE% || goto :fail
+call :build products-frontend .next\server %MODE% || goto :fail
 
 echo Starting MySQL and Redis...
 start "redis-wsl" /min wsl -d Ubuntu -u root -- bash -c "service redis-server start; exec sleep infinity"

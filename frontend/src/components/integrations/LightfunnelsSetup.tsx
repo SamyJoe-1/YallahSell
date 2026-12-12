@@ -18,14 +18,16 @@ import {
   clearLightfunnelsGrant,
   pendingLightfunnelsGrant,
 } from "@/lib/lightfunnelsGrant";
+import { fetchOrderMarketers } from "@/lib/api/orders";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { PlatformLogo } from "./PlatformLogo";
 import { ProductScopePicker } from "./ProductScopePicker";
 
 /**
  * The one-screen setup that finishes a Lightfunnels install (136).
  *
- * Reached only from the install redirect (never listed in the wizard). The merchant has already
- * approved the app inside Lightfunnels; all that is left is what an order needs and the install
+ * Reached from the install redirect. The app has already been
+ * approved inside Lightfunnels; all that is left is what an order needs and the install
  * cannot know: which country, which market, which of our products this store may sell. The price
  * list is not a choice here — it is the country's standard one for the market, same as the wizard
  * forces for a merchant.
@@ -33,6 +35,22 @@ import { ProductScopePicker } from "./ProductScopePicker";
 export function LightfunnelsSetup() {
   const { locale } = useI18n();
   const router = useAppRouter();
+  const me = useDashboardUser();
+  // Same rule as the wizard: staff and agencies name the merchant the store belongs to.
+  const picksMerchant = (me?.permissions ?? []).some(
+    (p) => p === "integrations.viewAll" || p === "integrations.viewAgency",
+  );
+  const [userId, setUserId] = React.useState("");
+  const [merchantLabel, setMerchantLabel] = React.useState("");
+  const [merchants, setMerchants] = React.useState<{ id: string; label: string }[]>([]);
+  const searchMerchants = React.useCallback((q: string) => {
+    fetchOrderMarketers(q, 50)
+      .then(setMerchants)
+      .catch(() => setMerchants([]));
+  }, []);
+  React.useEffect(() => {
+    if (picksMerchant) searchMerchants("");
+  }, [picksMerchant, searchMerchants]);
 
   const [grant, setGrant] = React.useState<string | null | undefined>(undefined);
   const [storeName, setStoreName] = React.useState("Lightfunnels");
@@ -53,6 +71,7 @@ export function LightfunnelsSetup() {
 
   // Country/market define the legal SKU set, so changing either drops the selection.
   const scope = `${countryId}:${market}`;
+  React.useEffect(() => setSkuIds([]), [userId]);
   const lastScope = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (lastScope.current !== null && lastScope.current !== scope) setSkuIds([]);
@@ -87,6 +106,10 @@ export function LightfunnelsSetup() {
       notify.error("Enter a store name.");
       return;
     }
+    if (picksMerchant && !userId) {
+      notify.error("Pick which merchant this connection belongs to.");
+      return;
+    }
     if (!countryId) {
       notify.error("Pick a country.");
       return;
@@ -104,6 +127,7 @@ export function LightfunnelsSetup() {
         market,
         feeProfileId: Number(feeProfileId),
         skuIds,
+        userId: picksMerchant ? userId : undefined,
       });
       clearLightfunnelsGrant();
       notify.success("Lightfunnels connected. New orders will arrive automatically.");
@@ -143,6 +167,24 @@ export function LightfunnelsSetup() {
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2">
+        {picksMerchant && (
+          <div className="sm:col-span-2">
+            <SearchSelectField
+              label="Merchant"
+              name="userId"
+              required
+              invalid={false}
+              value={userId}
+              onChange={(v) => {
+                setUserId(v);
+                setMerchantLabel(merchants.find((m) => m.id === v)?.label ?? "");
+              }}
+              onSearch={searchMerchants}
+              selectedLabel={merchantLabel}
+              options={merchants.map((m) => ({ value: m.id, label: m.label }))}
+            />
+          </div>
+        )}
         <TextField
           label="Store name"
           name="storeName"
@@ -167,6 +209,7 @@ export function LightfunnelsSetup() {
         <div className="sm:col-span-2">
           <ProductScopePicker
             countryId={countryId ? Number(countryId) : null}
+            userId={picksMerchant && userId ? userId : undefined}
             market={market}
             onMarketChange={setMarket}
             value={skuIds}

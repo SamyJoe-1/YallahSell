@@ -51,6 +51,7 @@ export interface ConnectLightfunnelsArgs {
   market: IntegrationMarket;
   feeProfileId: number;
   skuIds: string[];
+  userId?: string;
 }
 
 @Injectable()
@@ -153,6 +154,7 @@ export class LightfunnelsService {
         market: args.market,
         feeProfileId: args.feeProfileId,
         skuIds: args.skuIds,
+        userId: args.userId,
       });
       const saved = await this.integrations.save(input, actorId, { lightfunnelsInstall: true });
       createdTargetId =

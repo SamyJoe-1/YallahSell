@@ -22,6 +22,22 @@ export class LightfunnelsController {
     private readonly config: ConfigService,
   ) {}
 
+  /**
+   * The app's "App URL": the store's Install button only opens this, so it has to start
+   * OAuth itself by sending the merchant to the consent screen.
+   */
+  @Get('install')
+  install(@Res() res: Response): void {
+    const clientId = process.env.LIGHTFUNNELS_CLIENT_ID?.trim();
+    const redirectUri = process.env.LIGHTFUNNELS_REDIRECT_URI?.trim();
+    if (!clientId || !redirectUri) {
+      const origin = this.config.get<string[]>('frontendOrigins')?.[0] ?? '';
+      return res.redirect(`${origin}/lightfunnels/connect?status=error`);
+    }
+    const query = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope: 'orders' });
+    res.redirect(`https://app.lightfunnels.com/admin/oauth?${query}`);
+  }
+
   @Get('callback')
   async callback(
     @Res() res: Response,
