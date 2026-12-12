@@ -1,6 +1,9 @@
+import { Test } from '@nestjs/testing';
 import { rm } from 'node:fs/promises';
+import request from 'supertest';
 import { join } from 'node:path';
 import type { CacheService } from '../cache/cache.service';
+import { ExportLinkController } from './admin.export.controller';
 import { AdminExportService } from './admin.export.service';
 
 describe('shared export links', () => {
@@ -25,6 +28,41 @@ describe('shared export links', () => {
       await rm(join(process.cwd(), 'storage', 'exports', `link-${token}`), {
         force: true,
       });
+    }
+  });
+
+  it('shows the JSON in the browser instead of downloading it', async () => {
+    const url = await service.publishLink(
+      Buffer.from('[{"name":"تيشيرت"}]'),
+      'products.json',
+      'json',
+    );
+    const path = url.slice(url.indexOf('/exports/link/'));
+    const moduleRef = await Test.createTestingModule({
+      controllers: [ExportLinkController],
+      providers: [{ provide: AdminExportService, useValue: service }],
+    }).compile();
+    const app = await moduleRef.createNestApplication().init();
+    try {
+      const res = await request(app.getHttpServer()).get(path).expect(200);
+      expect(res.headers['content-type']).toBe(
+        'application/json; charset=utf-8',
+      );
+      expect(res.headers['content-disposition']).toMatch(/^inline/);
+      expect(res.body).toEqual([{ name: 'تيشيرت' }]);
+    } finally {
+      await app.close();
+      await rm(
+        join(
+          process.cwd(),
+          'storage',
+          'exports',
+          `link-${path.split('/').pop()}`,
+        ),
+        {
+          force: true,
+        },
+      );
     }
   });
 });

@@ -68,7 +68,7 @@ export interface ExportColumn {
   filter?: boolean;
 }
 
-export type ExportExt = 'xlsx' | 'xls' | 'pdf' | 'csv' | 'xml' | 'json' | 'txt';
+export type ExportExt = 'xlsx' | 'xls' | 'pdf' | 'csv' | 'xml' | 'json';
 
 const CONTENT_TYPES: Record<ExportExt, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -77,7 +77,6 @@ const CONTENT_TYPES: Record<ExportExt, string> = {
   xml: 'application/xml; charset=utf-8',
   xls: 'application/vnd.ms-excel',
   json: 'application/json; charset=utf-8',
-  txt: 'text/plain; charset=utf-8',
 };
 
 interface JobState {

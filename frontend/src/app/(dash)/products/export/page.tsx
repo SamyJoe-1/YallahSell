@@ -62,7 +62,6 @@ function saveFile(file: { url: string; name: string }): void {
 }
 
 interface Links {
-  file: string;
   productLinks: string;
 }
 
@@ -188,7 +187,7 @@ export default function ExportCenterPage() {
       const ready = await collect(started, setJob);
       if (!ready) return;
       if (format === "url") {
-        // The "file" of a URL export is the two links themselves.
+        // The "file" of a URL export is the link itself.
         setLinks((await (await fetch(ready.url)).json()) as Links);
         URL.revokeObjectURL(ready.url);
         return;
@@ -335,7 +334,6 @@ export default function ExportCenterPage() {
             </p>
             {done && links && (
               <div className="space-y-3">
-                <LinkField label="File URL" url={links.file} />
                 <LinkField label="Product links URL" url={links.productLinks} />
               </div>
             )}

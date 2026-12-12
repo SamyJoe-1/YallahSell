@@ -1707,8 +1707,8 @@ export class AdminResolver {
       const day = new Date().toISOString().slice(0, 10);
       const fallback = platform === 'easyorder' ? 'xlsx' : 'csv';
       const asked = format ?? fallback;
-      // 'url' hands back two shared links instead of a file.
-      const ext = asked === 'url' ? fallback : asked;
+      // 'url' hands back a shared link to the JSON export, not a file.
+      const ext = asked === 'url' ? 'json' : asked;
       const filename = `${platform}-products-${day}.${ext}`;
       const encode = (products: ShopifyProduct[]): Promise<Buffer> =>
         platform === 'shopify'
@@ -1719,8 +1719,14 @@ export class AdminResolver {
         ext: asked === 'url' ? 'json' : ext,
         build:
           asked === 'url'
-            ? async (products) =>
-                this.shareLinks(await encode(products), filename, ext, products)
+            ? async (products) => {
+                const productLinks = await this.exports.publishLink(
+                  await encode(products),
+                  filename,
+                  'json',
+                );
+                return Buffer.from(JSON.stringify({ productLinks }), 'utf8');
+              }
             : encode,
       });
     }
@@ -1802,27 +1808,6 @@ export class AdminResolver {
         return out.build(products, progress);
       },
     );
-  }
-
-  /** The export file and the product page list, each behind a temporary link. */
-  private async shareLinks(
-    buf: Buffer,
-    filename: string,
-    ext: ExportExt,
-    products: ShopifyProduct[],
-  ): Promise<Buffer> {
-    const pages = products
-      .filter((p) => p.published)
-      .map((p) => productPublicUrl(p.handle))
-      .filter(Boolean)
-      .join('\n');
-    const file = await this.exports.publishLink(buf, filename, ext);
-    const productLinks = await this.exports.publishLink(
-      Buffer.from(pages, 'utf8'),
-      'product-links.txt',
-      'txt',
-    );
-    return Buffer.from(JSON.stringify({ file, productLinks }), 'utf8');
   }
 
   private encodePlatform(
