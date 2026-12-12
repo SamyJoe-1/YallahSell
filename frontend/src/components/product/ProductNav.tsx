@@ -125,7 +125,7 @@ export function ProductNav({ productId }: { productId: number }) {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="inline-flex flex-wrap items-stretch overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-xs)]">
+      <div className="inline-flex flex-wrap items-stretch overflow-hidden max-sm:flex max-sm:w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-xs)]">
         {visible.map((p) => {
           const href = p.href(productId);
           // `startsWith`, so /stock/842 keeps the Stock button lit rather than
@@ -141,7 +141,7 @@ export function ProductNav({ productId }: { productId: number }) {
                 // `--brand`, not `--color-primary` — the latter is not a token
                 // (only the -50…-950 steps are), so it resolved to nothing and
                 // the active tab rendered as white text on the plain surface.
-                "h-9 border-e border-[var(--border)] px-4 text-xs font-semibold leading-9 transition last:border-e-0",
+                "h-9 whitespace-nowrap border-e border-[var(--border)] px-4 text-center max-sm:flex-auto max-sm:px-2 text-xs font-semibold leading-9 transition last:border-e-0",
                 active
                   ? "bg-[var(--brand)] text-white shadow-[inset_0_-2px_0_0_rgba(0,0,0,0.18)]"
                   : "text-[var(--text-body)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-heading)]",

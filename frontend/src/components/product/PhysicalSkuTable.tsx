@@ -84,8 +84,8 @@ export function PhysicalSkuTable({
 
   return (
     <div className="rounded-[var(--radius-md)] border border-[var(--border)]">
-      <table className="w-full text-[12.5px]">
-        <thead>
+      <table className="w-full text-[12.5px] max-sm:block">
+        <thead className="max-sm:hidden">
           <tr className="text-[10.5px] uppercase tracking-wide text-[var(--text-muted)]">
             <th className="px-3 py-1.5 text-start font-semibold">SKU</th>
             <th className="px-3 py-1.5 text-end font-semibold">Total stock</th>
@@ -93,20 +93,25 @@ export function PhysicalSkuTable({
             <th className="px-3 py-1.5" />
           </tr>
         </thead>
-        <tbody>
+        <tbody className="max-sm:block">
           {rows.map((e) => (
-            <tr key={e.id} className="border-t border-[var(--border)]/60">
-              <td className="px-3 py-1.5">
-                <span className="flex items-center gap-2">
+            <tr
+              key={e.id}
+              // Below `sm` each row is a card: SKU on its own line, then the numbers.
+              className="border-t border-[var(--border)]/60 max-sm:flex max-sm:flex-wrap max-sm:items-start max-sm:gap-4 max-sm:p-3 max-sm:first:border-t-0"
+            >
+              <td className="px-3 py-1.5 max-sm:w-full max-sm:p-0">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <CountryFlag code={e.countryCode} size={14} className="rounded-[2px]" />
-                  <span className="font-mono font-semibold text-[var(--text)]">{e.code}</span>
+                  <span className="whitespace-nowrap font-mono font-semibold text-[var(--text)]">{e.code}</span>
                   <span className="text-[10.5px] text-[var(--text-muted)]">
                     {[e.isDropshipping && "Drop-shipping", e.isServices && "Services"].filter(Boolean).join(" · ")}
                     {e.owners.length > 1 ? ` · ${e.owners.length} owners` : ""}
                   </span>
                 </span>
               </td>
-              <td className="px-3 py-1.5 text-end">
+              <td className="px-3 py-1.5 text-end max-sm:p-0 max-sm:text-start">
+                <span className="mb-1 block text-[10.5px] font-normal uppercase text-[var(--text-muted)] sm:hidden">Total stock</span>
                 {canStock ? (
                   <input
                     type="number"
@@ -128,16 +133,17 @@ export function PhysicalSkuTable({
               </td>
               <td
                 className={cn(
-                  "px-3 py-1.5 text-end font-semibold tabular-nums",
+                  "px-3 py-1.5 text-end font-semibold tabular-nums max-sm:p-0 max-sm:text-start",
                   e.unallocated > 0 && "text-warning",
                   e.unallocated < 0 && "text-danger",
                   e.unallocated === 0 && "text-[var(--text-muted)]",
                 )}
               >
+                <span className="mb-1 block text-[10.5px] font-normal uppercase text-[var(--text-muted)] sm:hidden">Unallocated</span>
                 {e.unallocated > 0 ? "+" : ""}
                 {e.unallocated}
               </td>
-              <td className="px-3 py-1.5 text-end">
+              <td className="px-3 py-1.5 text-end max-sm:ms-auto max-sm:self-end max-sm:p-0">
                 {canStock && e.unallocated !== 0 && (
                   <Button
                     size="sm"
