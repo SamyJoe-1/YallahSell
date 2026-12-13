@@ -70,17 +70,18 @@ export function ManagedMerchantsModal({
     <Modal
       open={!!manager}
       onClose={onClose}
-      size="lg"
+      size="xl"
       title={manager ? t("users.managedTitle", { name: name(manager) }) : ""}
       loading={loading && rows.length === 0}
     >
       {error && <p className="text-sm text-danger">{error}</p>}
-      <ul className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+      {/* One grid for all cards: columns line up and each is as wide as its
+          longest value, so no name or email is cut off. */}
+      <ul className="flex max-h-[60vh] flex-col gap-2 overflow-auto sm:grid sm:grid-cols-[repeat(4,minmax(max-content,auto))] sm:content-start sm:gap-x-4">
         {rows.map((u) => (
           <li
             key={u.id}
-            // Fixed tracks from `sm` up, so every card's columns line up.
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[var(--border)] px-3 py-2.5 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_5.5rem_5.5rem]"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[var(--border)] px-3 py-2.5 sm:col-span-4 sm:grid sm:grid-cols-subgrid"
           >
             {/* The table's User cell, so it looks the same as on Merchants. */}
             <span className="flex min-w-0 flex-1 items-center gap-2">

@@ -15,6 +15,20 @@ type T = ReturnType<typeof useI18n>["t"];
 
 const dash = <span className="text-xs text-[var(--text-muted)]">—</span>;
 
+type CountWidgetProps = { tone: "info" | "warning"; icon?: React.ReactNode };
+
+/** A count in a coloured chip; fixed width so the rates beside them line up. */
+export function CountWidget({ tone, icon, count }: CountWidgetProps & { count: number }) {
+  return (
+    <span className="inline-flex min-w-[3.75rem] *:w-full *:justify-center">
+      <Pill tone={tone}>
+        {icon}
+        <span className="text-sm tabular-nums">{count}</span>
+      </Pill>
+    </span>
+  );
+}
+
 /**
  * Orders in the last 48h, and how that pace compares with the 30-day daily
  * average: (48h ÷ 2) against (30d ÷ 30), as a signed percentage.
@@ -23,11 +37,14 @@ export function OrdersPaceCell({
   stats,
   t,
   hint = "cell.ordersPace",
+  widget,
 }: {
   stats?: Pick<MerchantStats, "orders48h" | "orders30d">;
   t: T;
   /** Tooltip, with `{n}` and `{avg}`. */
   hint?: "cell.ordersPace" | "cell.callsPace";
+  /** Put the count in a coloured widget, with an optional icon. */
+  widget?: CountWidgetProps;
 }) {
   if (!stats) return dash;
   const daily = stats.orders30d / 30;
@@ -37,7 +54,11 @@ export function OrdersPaceCell({
       className="flex items-center gap-1.5 whitespace-nowrap"
       title={t(hint, { n: stats.orders48h, avg: Math.round(daily * 10) / 10 })}
     >
-      <span className="text-sm font-semibold tabular-nums">{stats.orders48h}</span>
+      {widget ? (
+        <CountWidget {...widget} count={stats.orders48h} />
+      ) : (
+        <span className="text-sm font-semibold tabular-nums">{stats.orders48h}</span>
+      )}
       {change !== null && (
         <Pill tone={change > 0 ? "success" : change < 0 ? "danger" : "neutral"}>
           <span dir="ltr">{change > 0 ? `+${change}%` : `${change}%`}</span>

@@ -3,13 +3,14 @@
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  CountWidget,
   MerchantStatusCell,
   OrdersPaceCell,
   RatesCell,
   RegisteredCell,
 } from "../users/merchant-cells";
 import { DataTable } from "@/components/table/DataTable";
-import { EditIcon, Num, TwoLine, Pill } from "@/components/table/cells";
+import { EditIcon, TwoLine, Pill } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import type { MerchantStats } from "@/lib/api/admin";
 import { Avatar } from "@/components/profile/Avatar";
@@ -174,33 +175,32 @@ export default function AgentsPage() {
         render: (u) => {
           const s = u.stats;
           if (!s) return "—";
-          // The phone icon marks the calls line; orders keeps an empty slot so
-          // the numbers line up.
-          const line = (mark: React.ReactNode, value: React.ReactNode) => (
-            <span className="flex items-center gap-1.5">
-              <span className="flex w-3.5 justify-center text-[var(--text-muted)]">{mark}</span>
-              {value}
-            </span>
-          );
+          const orders = { tone: "info" as const };
+          const calls = {
+            tone: "warning" as const,
+            icon: (
+              <span title={t("cell.calls")} aria-label={t("cell.calls")} role="img">
+                <PhoneIcon />
+              </span>
+            ),
+          };
           return (
-            <span className="flex flex-col gap-0.5">
-              {line(
-                null,
-                u.allTime ? <Num>{s.orders}</Num> : <OrdersPaceCell stats={s} t={t} />,
-              )}
-              {line(
-                <span title={t("cell.calls")} aria-label={t("cell.calls")} role="img">
-                  <PhoneIcon />
-                </span>,
-                u.allTime ? (
-                  <Num>{s.calls ?? 0}</Num>
-                ) : (
+            <span className="flex flex-col gap-1">
+              {u.allTime ? (
+                <>
+                  <CountWidget {...orders} count={s.orders} />
+                  <CountWidget {...calls} count={s.calls ?? 0} />
+                </>
+              ) : (
+                <>
+                  <OrdersPaceCell stats={s} t={t} widget={orders} />
                   <OrdersPaceCell
                     stats={{ orders48h: s.calls48h ?? 0, orders30d: s.calls30d ?? 0 }}
                     t={t}
                     hint="cell.callsPace"
+                    widget={calls}
                   />
-                ),
+                </>
               )}
             </span>
           );
