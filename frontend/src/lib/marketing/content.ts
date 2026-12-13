@@ -17,7 +17,7 @@ import type { Locale } from "@/lib/i18n";
 export const SITE = {
   name: "YallahSell",
   url: "https://yallahsell.com",
-  email: "info@yallahsell.com",
+  email: "support@yallahsell.com",
   phone: "+966570473343",
   phoneDisplay: "+(966) 57 047 3343",
   whatsapp: "https://wa.me/966570473343",
