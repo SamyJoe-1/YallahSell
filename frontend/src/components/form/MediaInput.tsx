@@ -4,7 +4,6 @@ import * as React from "react";
 import { FieldShell, controlClass } from "./Field";
 import { notify } from "@/lib/notify";
 import {
-  uploadMedia,
   uploadMediaWithProgress,
   MEDIA_IMAGE_ACCEPT,
   MEDIA_VIDEO_ACCEPT,
@@ -12,6 +11,7 @@ import {
   MEDIA_IMAGE_LABEL,
   MEDIA_ANY_LABEL,
   MEDIA_MAX_MB,
+  MEDIA_MAX_VIDEO_MB,
 } from "@/lib/api/media";
 
 /**
@@ -194,8 +194,6 @@ export function MediaInput({
   const [dragging, setDragging] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
-  /** True while the CURRENT upload is the cancellable, progress-reporting one. */
-  const [withProgress, setWithProgress] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
@@ -256,45 +254,24 @@ export function MediaInput({
       setUploadError(null);
       setProgress(0);
 
-      // Only images get real progress + cancel — video keeps using the plain,
-      // fire-and-forget upload.
-      const progressive = !file.type.startsWith("video/");
-      setWithProgress(progressive);
-
-      if (progressive) {
-        const controller = new AbortController();
-        abortRef.current = controller;
-        try {
-          const url = await uploadMediaWithProgress(file, folder, {
-            onProgress: setProgress,
-            signal: controller.signal,
-          });
-          onChange(url);
-        } catch (e) {
-          // A user-initiated cancel leaves the field exactly as it was — no
-          // error banner for a click they made on purpose.
-          if (e instanceof DOMException && e.name === "AbortError") {
-            return;
-          }
-          failed(e);
-        } finally {
-          abortRef.current = null;
-          setBusy(false);
-          setProgress(0);
-        }
-        return;
-      }
-
+      const controller = new AbortController();
+      abortRef.current = controller;
       try {
-        const url = await uploadMedia(file, folder);
+        const url = await uploadMediaWithProgress(file, folder, {
+          onProgress: setProgress,
+          signal: controller.signal,
+        });
         onChange(url);
       } catch (e) {
-        // Local to the field. A failed upload must not clear a URL the user
-        // already had — losing existing work to a network blip is worse than
-        // the blip.
-        setUploadError(e instanceof Error ? e.message : "Upload failed");
+        // A user-initiated cancel leaves the field exactly as it was — no
+        // error banner for a click they made on purpose.
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        // A failed upload must not clear a URL the user already had.
+        failed(e);
       } finally {
+        abortRef.current = null;
         setBusy(false);
+        setProgress(0);
       }
     },
     [folder, onChange, allowedTypes, supportedLabel, failed],
@@ -408,34 +385,30 @@ export function MediaInput({
               </div>
             )}
             {busy ? (
-              withProgress ? (
-                <div
-                  className="flex w-full items-center gap-3"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between text-[11px] text-[var(--text-body)]">
-                      <span>Uploading…</span>
-                      <span>{Math.round(progress)}%</span>
-                    </div>
-                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--color-primary)] transition-[width]"
-                        style={{ width: `${Math.round(progress)}%` }}
-                      />
-                    </div>
+              <div
+                className="flex w-full items-center gap-3"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex-1">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-body)]">
+                    <span>Uploading…</span>
+                    <span>{Math.round(progress)}%</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={cancel}
-                    className="shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-danger hover:bg-danger/10"
-                  >
-                    Cancel
-                  </button>
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--color-primary)] transition-[width]"
+                      style={{ width: `${Math.round(progress)}%` }}
+                    />
+                  </div>
                 </div>
-              ) : (
-                <span className="text-xs text-[var(--text-body)]">Uploading…</span>
-              )
+                <button
+                  type="button"
+                  onClick={cancel}
+                  className="shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-danger hover:bg-danger/10"
+                >
+                  Cancel
+                </button>
+              </div>
             ) : value ? (
               <div className="flex w-full items-center gap-3">
                 {shown === "image" ? (
@@ -475,7 +448,12 @@ export function MediaInput({
                 <DropzoneIcon />
                 {/* Icon, then the supported types + size, then the one prompt. */}
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  {supportedLabel} · up to {MEDIA_MAX_MB}MB
+                  {supportedLabel} · up to{" "}
+                  {!accept.includes("video/")
+                    ? `${MEDIA_MAX_MB}MB`
+                    : accept.includes("image/")
+                      ? `${MEDIA_MAX_MB}MB (video ${MEDIA_MAX_VIDEO_MB}MB)`
+                      : `${MEDIA_MAX_VIDEO_MB}MB`}
                 </span>
                 <span className="text-xs text-[var(--text-muted)]">
                   {accept.includes("video/") && accept.includes("image/")

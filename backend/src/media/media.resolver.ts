@@ -9,8 +9,11 @@ import {
 import { Injectable, Logger, UseGuards } from '@nestjs/common';
 import { IsIn, IsString, MaxLength } from 'class-validator';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, statfs, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { type Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -78,6 +81,10 @@ const MAGIC: Record<string, (b: Buffer) => boolean> = {
 
 /** 8MB decoded. Base64 arrives ~33% larger; the guard is on the DECODED size. */
 const MAX_BYTES = 8 * 1024 * 1024;
+
+/** Videos only, through `storeVideo` (REST, streamed). */
+const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+const VIDEO_TYPES = ['video/mp4', 'video/webm'];
 
 /** Folders the dashboard may write to. Not a free-text path. */
 const FOLDERS = [
@@ -365,16 +372,25 @@ export class MediaResolver {
     @Args('input') input: UploadMediaInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
+    const folder = await this.folderFor(input.folder, me);
+    return this.store(input, folder, MAX_BYTES, me);
+  }
+
+  /** Which folder this user may write `requested` media to; throws if none. */
+  private async folderFor(
+    requested: string,
+    me: AuthContextUser,
+  ): Promise<string> {
     // 087 — the landing/store door. Anyone who may build landing pages (a
     // merchant his own, staff anyone's) uploads store and page media here, and
     // ONLY here: the folder is pinned, so this grant cannot reach products/,
     // banners/ or any other section. This is what the store logo, banners and
     // landing images had been missing — they asked for `landing` and the
     // folder allow-list refused it for everyone.
-    if (input.folder === 'landing') {
+    if (requested === 'landing') {
       const ok = await this.authz.hasAny(me.id, ['landing-pages.manage']);
       if (!ok) throw AppException.forbidden();
-      return this.store(input, 'landing', MAX_BYTES, me);
+      return 'landing';
     }
     const canManage = await this.authz.hasAny(me.id, ['products.manage']);
     // Blog editors (covers, inline images, ad creatives) are PINNED to `blog/`,
@@ -393,12 +409,84 @@ export class MediaResolver {
       throw AppException.forbidden();
 
     // A merchant may only attach product media; the folder is not his to pick.
-    const folder = isBlogEditor
-      ? 'blog'
-      : isMerchant
-        ? 'products'
-        : input.folder;
-    return this.store(input, folder, MAX_BYTES, me);
+    if (isBlogEditor) return 'blog';
+    if (isMerchant) return 'products';
+    if (!FOLDERS.includes(requested)) {
+      throw AppException.validation('Unknown upload folder.');
+    }
+    return requested;
+  }
+
+  /**
+   * The streamed twin of `store()` for videos: same permission, allow-list,
+   * magic-byte, UUID-name, rate, disk-floor and quota rules, but the bytes go
+   * to a dot-prefixed temp file (never served) and are renamed once they pass.
+   */
+  async storeVideo(
+    req: Readable & {
+      headers: Record<string, string | string[] | undefined>;
+      user: { id: bigint; roleId: bigint | null };
+    },
+    requested: string,
+    filename: string,
+  ): Promise<UploadedMediaModel> {
+    const me = req.user as AuthContextUser;
+    const folder = await this.folderFor(requested, me);
+    const type = String(req.headers['content-type'] ?? '');
+    if (!VIDEO_TYPES.includes(type)) {
+      throw AppException.validation('Only MP4 and WebM videos are accepted.');
+    }
+    const tooLarge = (): Error =>
+      AppException.validation(
+        `File is too large (${VIDEO_MAX_BYTES / 1048576}MB maximum).`,
+      );
+    if (Number(req.headers['content-length']) > VIDEO_MAX_BYTES) {
+      throw tooLarge();
+    }
+
+    const name = `${randomUUID()}.${MIME_EXT[type]}`;
+    const dir = path.join(process.cwd(), 'storage', 'uploads', folder);
+    const tmp = path.join(dir, `.${name}.part`);
+    await mkdir(dir, { recursive: true });
+
+    const hash = createHash('sha256');
+    let bytes = 0;
+    let head = Buffer.alloc(0);
+    let undo: (() => Promise<void>) | undefined;
+    try {
+      await pipeline(
+        req,
+        new Transform({
+          transform(chunk: Buffer, _enc, done) {
+            bytes += chunk.length;
+            if (bytes > VIDEO_MAX_BYTES) return done(tooLarge());
+            if (head.length < 12) head = Buffer.concat([head, chunk]);
+            hash.update(chunk);
+            done(null, chunk);
+          },
+        }),
+        createWriteStream(tmp),
+      );
+      if (bytes === 0) throw AppException.validation('File is empty.');
+      if (!MAGIC[type](head)) {
+        throw AppException.validation(`This file is not a valid ${type}.`);
+      }
+      undo = await this.reserve(me, bytes, dir);
+      await rename(tmp, path.join(dir, name));
+    } catch (e) {
+      await undo?.();
+      await rm(tmp, { force: true });
+      throw e;
+    }
+
+    return this.recordUpload(
+      `/uploads/${folder}/${name}`,
+      name,
+      filename.slice(0, 255),
+      bytes,
+      hash.digest('hex'),
+      me,
+    );
   }
 
   /**
@@ -541,21 +629,39 @@ export class MediaResolver {
 
     const url = `/uploads/${folder}/${name}`;
 
+    return this.recordUpload(
+      url,
+      name,
+      input.filename,
+      buf.length,
+      createHash('sha256').update(buf).digest('hex'),
+      me,
+    );
+  }
+
+  private recordUpload(
+    url: string,
+    name: string,
+    filename: string,
+    bytes: number,
+    sha256: string,
+    me: AuthContextUser,
+  ): UploadedMediaModel {
     this.activity.record({
       action: 'media.created',
       entityType: 'media',
       entityId: name,
-      entityLabel: input.filename.slice(0, 255),
-      summary: `Uploaded ${input.filename} (${Math.round(buf.length / 1024)}KB)`,
+      entityLabel: filename.slice(0, 255),
+      summary: `Uploaded ${filename} (${Math.round(bytes / 1024)}KB)`,
       actorId: me.id,
       // The hash lets an auditor tell "the same file re-uploaded" from "a
       // different file with the same name".
-      diff: { sha256: [null, createHash('sha256').update(buf).digest('hex')] },
+      diff: { sha256: [null, sha256] },
     });
 
     MediaResolver.logger.log(
-      `uploaded ${url} (${buf.length} bytes) by user ${me.id}`,
+      `uploaded ${url} (${bytes} bytes) by user ${me.id}`,
     );
-    return { url, bytes: buf.length };
+    return { url, bytes: bytes };
   }
 }

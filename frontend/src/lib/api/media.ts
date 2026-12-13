@@ -1,6 +1,6 @@
 import { gql } from "../graphql";
 import { authStore } from "../auth-store";
-import { graphqlUrl } from "../api-url";
+import { downloadUrl, graphqlUrl } from "../api-url";
 import { getPerfHeaders } from "../perf";
 
 /**
@@ -46,6 +46,60 @@ export const MEDIA_ANY_ACCEPT = MEDIA_ALL_TYPES.join(",");
 export const MEDIA_IMAGE_LABEL = "JPG, PNG, WebP, GIF, SVG";
 export const MEDIA_ANY_LABEL = "JPG, PNG, WebP, GIF, SVG, MP4, WebM";
 export const MEDIA_MAX_MB = 8;
+export const MEDIA_MAX_VIDEO_MB = 50;
+
+/** Videos skip base64/GraphQL: the file itself is the request body. */
+function uploadVideo(
+  file: File,
+  folder: string,
+  opts: { onProgress?: (pct: number) => void; signal?: AbortSignal } = {},
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (file.size > MEDIA_MAX_VIDEO_MB * 1024 * 1024) {
+      reject(
+        new Error(
+          `${file.name} is ${Math.ceil(file.size / 1024 / 1024)}MB — the limit is ${MEDIA_MAX_VIDEO_MB}MB.`,
+        ),
+      );
+      return;
+    }
+    if (opts.signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      "POST",
+      `${downloadUrl("/media/video")}?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(file.name)}`,
+    );
+    xhr.setRequestHeader("Authorization", `Bearer ${authStore.access ?? ""}`);
+    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) opts.onProgress?.((e.loaded / e.total) * 100);
+    };
+    const onAbort = () => xhr.abort();
+    opts.signal?.addEventListener("abort", onAbort);
+    xhr.onloadend = () => opts.signal?.removeEventListener("abort", onAbort);
+    xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+    xhr.onerror = () => reject(new Error("Unable to reach the server"));
+    xhr.onload = () => {
+      const body = xhr.response as { url?: string; message?: string } | null;
+      if (xhr.status >= 200 && xhr.status < 300 && body?.url) {
+        resolve(toAbsolute(body.url));
+        return;
+      }
+      reject(
+        new Error(
+          xhr.status === 413
+            ? `${file.name} is too large to send. The limit is ${MEDIA_MAX_VIDEO_MB}MB.`
+            : (body?.message ?? `The upload did not complete (HTTP ${xhr.status}).`),
+        ),
+      );
+    };
+    xhr.send(file);
+  });
+}
 
 /**
  * Refuse an unsupported file BEFORE it is base64-encoded and sent.
@@ -90,6 +144,7 @@ function toBase64(file: File): Promise<string> {
 
 export async function uploadMedia(file: File, folder: string): Promise<string> {
   assertSupportedMedia(file);
+  if (file.type.startsWith("video/")) return uploadVideo(file, folder);
   if (file.size > MAX_BYTES) {
     throw new Error(
       `${file.name} is ${Math.round(file.size / 1024 / 1024)}MB — the limit is 8MB.`,
@@ -258,6 +313,10 @@ export function uploadMediaWithProgress(
       assertSupportedMedia(file);
     } catch (e) {
       reject(e instanceof Error ? e : new Error("Unsupported file type"));
+      return;
+    }
+    if (file.type.startsWith("video/")) {
+      uploadVideo(file, folder, opts).then(resolve, reject);
       return;
     }
     if (file.size > MAX_BYTES) {
