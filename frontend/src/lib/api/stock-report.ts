@@ -38,6 +38,7 @@ export type StockSkuSortField =
   | "SKU"
   | "PRODUCT"
   | "OWNERSHIP"
+  | "CREATED"
   | "STOCK"
   | "BAND"
   | "COUNTRY";
@@ -56,6 +57,8 @@ export interface StockReportFilterInput {
   orderIds?: number[];
   /** Omitted = both types. */
   saleType?: StockSaleTypeFilter;
+  /** All-time order history. Undefined = all SKUs. */
+  hasOrders?: boolean;
   stockLevel: StockLevelFilter;
 }
 

@@ -89,6 +89,7 @@ type AdminAgentRow {
   lastName: String!
   phone: String
   status: String!
+  updatedAt: String!
   username: String!
 }
 
@@ -287,6 +288,11 @@ type AdminLaneRow {
   unreachable: Boolean!
 }
 
+type AdminManagedCount {
+  managerId: String!
+  merchants: Int!
+}
+
 type AdminMerchantOption {
   id: ID!
   label: String!
@@ -294,11 +300,15 @@ type AdminMerchantOption {
 }
 
 type AdminMerchantStats {
+  calls: Int
+  calls30d: Int
+  calls48h: Int
   cancelled: Int!
   confirmDenom: Int!
   confirmed: Int!
   delivered: Int!
   merchantId: String!
+  orders: Int!
   orders30d: Int!
   orders48h: Int!
   returned: Int!
@@ -3635,7 +3645,7 @@ type Mutation {
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
-  adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, categoryIds: [Int!], countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, format: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
+  adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, categoryIds: [Int!], countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, format: String, group: String, hasAccount: Boolean, hasOrders: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
   adminSyncExchangeRates: ExchangeRateSyncResult!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateAgent(input: UpdateAgentInput!): ID!
@@ -5842,7 +5852,8 @@ type Query {
   adminActivityActors(search: String): [AdminActivityActor!]!
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
   adminAgent(id: ID!): AdminAgentRow!
-  adminAgents(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
+  adminAgentStats(allTime: Boolean, ids: [ID!]!): [AdminMerchantStats!]!
+  adminAgents(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, period: String, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
   adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
   adminAreas(active: Boolean, cityId: ID, countryId: Int, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminAreaPage!
@@ -5858,7 +5869,8 @@ type Query {
   adminExchangeRateHistory(countryId: Int, limit: Int): [ExchangeRateHistoryRow!]!
   adminExportJob(id: ID!): ExportJob!
   adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
-  adminMerchantStats(ids: [ID!]!): [AdminMerchantStats!]!
+  adminManagedCounts(ids: [ID!]!): [AdminManagedCount!]!
+  adminMerchantStats(allTime: Boolean, ids: [ID!]!): [AdminMerchantStats!]!
   adminPermissionGroups: [String!]!
   adminPermissions(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, group: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
   adminProductDuplicates(input: ProductDuplicatesInput!): [ProductDuplicateModel!]!
@@ -5870,7 +5882,7 @@ type Query {
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
   adminProductStockMovements(limit: Int, productId: Int!): AdminProductStockMovements!
-  adminProducts(availability: Boolean, categoryId: Int, categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, period: String, saleType: String, savedByMerchantId: String, search: String, sort: String, status: String, traderIds: [Int!]): AdminProductPage!
+  adminProducts(availability: Boolean, categoryId: Int, categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, hasOrders: Boolean, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, period: String, saleType: String, savedByMerchantId: String, search: String, sort: String, status: String, traderIds: [Int!]): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRole(id: ID!): AdminRoleRow!
   adminRoleOptions: [AdminRoleOption!]!
@@ -5882,7 +5894,7 @@ type Query {
   adminUser(id: ID!): AdminUserRow!
   adminUserFeeWaiver(userId: ID!): FeeWaiverModel!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
-  adminUsers(accountManagerId: String, active: Boolean, agencyId: String, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
+  adminUsers(accountManagerId: String, active: Boolean, agencyId: String, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], managesIds: [String!], page: Int! = 1, perPage: Int! = 25, period: String, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
 
   """
   Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.
@@ -7304,6 +7316,7 @@ input StockReportFilterInput {
   agencyId: ID
   countryIds: [Int!]
   from: String!
+  hasOrders: Boolean
   merchantId: ID
   orderIds: [Int!]
   productId: ID
@@ -7339,8 +7352,8 @@ type StockSkuPageModel {
 input StockSkuQueryArgs {
   page: Int! = 1
   pageSize: Int! = 25
-  sortDir: StockSortDir! = ASC
-  sortField: StockSkuSortField! = STOCK
+  sortDir: StockSortDir! = DESC
+  sortField: StockSkuSortField! = CREATED
 }
 
 type StockSkuRowModel {
@@ -7365,6 +7378,7 @@ type StockSkuRowModel {
 
 enum StockSkuSortField {
   BAND
+  CREATED
   COUNTRY
   OWNERSHIP
   PRODUCT

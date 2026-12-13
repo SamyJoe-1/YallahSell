@@ -36,6 +36,7 @@ const EXTRA_EXPORT_FIELDS = [
   "categoryIds",
   "availability",
   "inStock",
+  "hasOrders",
   "merchantId",
   "saleType",
   "traderIds",
@@ -78,6 +79,7 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
       return `$${f}: [Int!]`;
     case "availability":
     case "inStock":
+    case "hasOrders":
     case "verified":
     case "active":
     case "hasAccount":
@@ -88,7 +90,7 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
 }).join(", ");
 const EXTRA_EXPORT_ARGS = EXTRA_EXPORT_FIELDS.map((f) => `${f}: $${f}`).join(", ");
 
-const BOOL_FIELDS = new Set(["availability", "inStock", "verified", "active", "hasAccount"]);
+const BOOL_FIELDS = new Set(["availability", "inStock", "hasOrders", "verified", "active", "hasAccount"]);
 
 /**
  * The Wallet page's own filter panel uses `status` / `kind` as its

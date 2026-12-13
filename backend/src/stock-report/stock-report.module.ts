@@ -7,6 +7,7 @@ import { StockReportResolver } from './stock-report.resolver';
 import { StockReportService } from './stock-report.service';
 import { StockReportExportService } from './stock-report-export.service';
 import { StockReportExportController } from './stock-report.export.controller';
+import { HasOrdersSyncService } from './has-orders-sync.service';
 import { MyProductsSkusService } from './my-products-skus.service';
 
 /**
@@ -35,6 +36,7 @@ import { MyProductsSkusService } from './my-products-skus.service';
     StockReportService,
     StockReportExportService,
     MyProductsSkusService,
+    HasOrdersSyncService,
   ],
   exports: [StockReportService],
 })

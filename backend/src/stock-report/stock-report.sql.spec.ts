@@ -65,3 +65,31 @@ describe('skuScopeWhere — merchant ownership broadening (059/A, 059/B)', () =>
     expect(sql).not.toContain('s.merchant_id');
   });
 });
+
+describe('skuScopeWhere — order history (all time)', () => {
+  const input = (hasOrders?: boolean, merchantId?: string): StockReportFilterInput => ({
+    from: '2026-01-01',
+    to: '2026-01-31',
+    stockLevel: StockLevelFilter.ALL,
+    hasOrders,
+    merchantId,
+  });
+  const where = (i: StockReportFilterInput) =>
+    skuScopeWhere(toScope(i), { withLevel: false });
+
+  it('omitted = no order predicate', () => {
+    expect(where(input()).sql).not.toContain('order_items');
+  });
+
+  it('staff read the stored flag, never bounded by the date range', () => {
+    const yes = where(input(true));
+    expect(yes.sql).toContain('s.has_orders = 1');
+    expect(yes.sql).not.toContain('order_items');
+    expect(yes.values).toHaveLength(0);
+    expect(where(input(false)).sql).toContain('NOT (s.has_orders = 1)');
+  });
+
+  it('a merchant-scoped viewer is answered from their own orders only', () => {
+    expect(where(input(true, '42')).sql).toContain('ho.merchant_id IN');
+  });
+});

@@ -37,6 +37,8 @@ export interface StockFilters {
   orderIds: number[];
   /** Undefined = both Drop-shipping and Services. */
   saleType?: StockSaleTypeFilter;
+  /** true = ordered at least once (all time), false = never. Undefined = all. */
+  hasOrders?: boolean;
   stockLevel: StockLevelFilter;
 }
 
@@ -52,6 +54,7 @@ const OWNED_KEYS = [
   "sku",
   "oid",
   "lvl",
+  "ordered",
 ] as const;
 
 const DEFAULT_PRESET: DatePresetKey = "last_30";
@@ -82,7 +85,9 @@ function parseFilters(params: URLSearchParams): StockFilters {
     .filter((n) => Number.isInteger(n) && n > 0);
   const lvlRaw = (params.get("lvl") ?? "").toUpperCase() as StockLevelFilter;
   const typeRaw = (params.get("type") ?? "").toUpperCase();
+  const ordered = params.get("ordered");
   return {
+    hasOrders: ordered === "1" ? true : ordered === "0" ? false : undefined,
     saleType:
       typeRaw === "DROPSHIPPING" || typeRaw === "SERVICES" ? typeRaw : undefined,
     preset,
@@ -115,6 +120,7 @@ function toQuery(f: StockFilters, current: URLSearchParams): string {
   if (f.orderIds.length) params.set("oid", f.orderIds.join(","));
   if (f.stockLevel !== DEFAULT_LEVEL) params.set("lvl", f.stockLevel);
   if (f.saleType) params.set("type", f.saleType.toLowerCase());
+  if (f.hasOrders != null) params.set("ordered", f.hasOrders ? "1" : "0");
 
   const q = params.toString();
   return q ? `?${q}` : "";
@@ -192,6 +198,7 @@ export function useStockFilters(): StockFilterData {
     filters.skuIds.length > 0 ||
     filters.orderIds.length > 0 ||
     !!filters.saleType ||
+    filters.hasOrders != null ||
     filters.stockLevel !== DEFAULT_LEVEL;
 
   const activeCount =
@@ -203,6 +210,7 @@ export function useStockFilters(): StockFilterData {
     (filters.skuIds.length > 0 ? 1 : 0) +
     (filters.orderIds.length > 0 ? 1 : 0) +
     (filters.saleType ? 1 : 0) +
+    (filters.hasOrders != null ? 1 : 0) +
     (filters.stockLevel !== DEFAULT_LEVEL ? 1 : 0);
 
   const range = React.useMemo(
@@ -222,6 +230,7 @@ export function useStockFilters(): StockFilterData {
         sk: filters.skuIds,
         oid: filters.orderIds,
         ty: filters.saleType ?? null,
+        ho: filters.hasOrders ?? null,
         lvl: filters.stockLevel,
       }),
     [range.from, range.to, filters],
@@ -242,6 +251,7 @@ export function useStockFilters(): StockFilterData {
         skuIds: filters.skuIds.length ? filters.skuIds : undefined,
         orderIds: filters.orderIds.length ? filters.orderIds : undefined,
         saleType: filters.saleType,
+        hasOrders: filters.hasOrders,
         stockLevel: filters.stockLevel,
       };
     },

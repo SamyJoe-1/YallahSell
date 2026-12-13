@@ -9,6 +9,7 @@ import {
 } from '@nestjs/graphql';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -115,6 +116,7 @@ export enum StockSkuSortField {
   STOCK = 'STOCK',
   BAND = 'BAND',
   COUNTRY = 'COUNTRY',
+  CREATED = 'CREATED',
 }
 registerEnumType(StockSkuSortField, { name: 'StockSkuSortField' });
 
@@ -204,6 +206,12 @@ export class StockReportFilterInput {
   @IsOptional()
   @IsIn(Object.values(StockSaleTypeFilter))
   saleType?: StockSaleTypeFilter;
+
+  /** All-time order history: true = on at least one order, false = never ordered. Omitted = all. */
+  @Field(() => Boolean, { nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  hasOrders?: boolean;
 
   @Field(() => StockLevelFilter, { defaultValue: StockLevelFilter.ALL })
   @IsIn(Object.values(StockLevelFilter))
@@ -370,11 +378,11 @@ export class StockSkuQueryArgs {
   @Max(STOCK_PAGE_MAX)
   pageSize = STOCK_PAGE_DEFAULT;
 
-  @Field(() => StockSkuSortField, { defaultValue: StockSkuSortField.STOCK })
+  @Field(() => StockSkuSortField, { defaultValue: StockSkuSortField.CREATED })
   @IsIn(Object.values(StockSkuSortField))
-  sortField: StockSkuSortField = StockSkuSortField.STOCK;
+  sortField: StockSkuSortField = StockSkuSortField.CREATED;
 
-  @Field(() => StockSortDir, { defaultValue: StockSortDir.ASC })
+  @Field(() => StockSortDir, { defaultValue: StockSortDir.DESC })
   @IsIn(Object.values(StockSortDir))
-  sortDir: StockSortDir = StockSortDir.ASC;
+  sortDir: StockSortDir = StockSortDir.DESC;
 }

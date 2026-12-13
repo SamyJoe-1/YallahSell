@@ -98,8 +98,8 @@ export async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
     const res = await fetchStockSkus(filter, {
       page,
       pageSize: PAGE,
-      sortField: "STOCK",
-      sortDir: "ASC",
+      sortField: "CREATED",
+      sortDir: "DESC",
     });
     for (const r of res.rows) {
       if (r.skuListId) withAccount = true;

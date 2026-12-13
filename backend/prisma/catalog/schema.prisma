@@ -238,6 +238,8 @@ model Product {
   categoryId      Int?                  @map("category_id") @db.UnsignedInt
   sortOrder       Int                   @default(0) @map("sort_order")
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamp(0)
+  /// 139: on at least one live order. Written only by HasOrdersSyncService.
+  hasOrders Boolean @default(false) @map("has_orders")
   updatedAt       DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
@@ -634,6 +636,8 @@ model ProductSku {
   onRequest                                 Boolean              @default(true) @map("on_request")
   active                                    Boolean              @default(true)
   createdAt                                 DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+  /// 139: on at least one live order. Written only by HasOrdersSyncService.
+  hasOrders Boolean @default(false) @map("has_orders")
   updatedAt                                 DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the

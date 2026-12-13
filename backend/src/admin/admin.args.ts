@@ -221,6 +221,7 @@ export class AdminExportArgs extends AdminListArgs {
   categoryIds?: number[];
   @Field({ nullable: true }) @IsOptional() @IsBoolean() availability?: boolean;
   @Field({ nullable: true }) @IsOptional() @IsBoolean() inStock?: boolean;
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() hasOrders?: boolean;
   @Field({ nullable: true })
   @IsOptional()
   @IsNumberString()
@@ -490,6 +491,12 @@ export class AdminProductsArgs extends AdminListArgs {
   @IsOptional()
   @IsBoolean()
   inStock?: boolean;
+
+  /** All-time order history: true = on at least one order, false = never ordered. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  hasOrders?: boolean;
 
   /** Products Stats: `all` sorts on all-time figures instead of 48h / 7d. */
   @Field({ nullable: true })

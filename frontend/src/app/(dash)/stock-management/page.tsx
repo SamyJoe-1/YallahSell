@@ -212,7 +212,7 @@ export default function StockManagementPage() {
   // ── SKU table state ──────────────────────────────────────────────────────
   const [skPage, setSkPage] = React.useState(1);
   const [skSize, setSkSize] = React.useState(10);
-  const [skSort, setSkSort] = React.useState<StockSort>({ field: "STOCK", dir: "ASC" });
+  const [skSort, setSkSort] = React.useState<StockSort>({ field: "CREATED", dir: "DESC" });
   const [sk, setSk] = React.useState<StockSkuPage | null>(null);
   const [skLoading, setSkLoading] = React.useState(true);
   const [skReload, setSkReload] = React.useState(0);

@@ -581,6 +581,7 @@ export class StockReportService {
           oid: scope.orderIds ?? null,
           lvl: scope.stockLevel,
           ty: scope.saleType ?? null,
+          ho: scope.hasOrders ?? null,
           ...page,
         }),
       )

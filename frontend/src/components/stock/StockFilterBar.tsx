@@ -59,6 +59,14 @@ const TYPE_OPTIONS: { value: StockSaleTypeFilter | "ALL"; label: string }[] = [
 const typeLabel = (v: StockSaleTypeFilter | undefined): string =>
   TYPE_OPTIONS.find((o) => o.value === (v ?? "ALL"))?.label ?? "All types";
 
+const ORDERED_OPTIONS = [
+  { value: "ALL", label: "All" },
+  { value: "YES", label: "Yes" },
+  { value: "NO", label: "No" },
+];
+const orderedOption = (v: boolean | undefined) =>
+  ORDERED_OPTIONS[v == null ? 0 : v ? 1 : 2];
+
 const levelLabel =(v: StockLevelFilter): string =>
   LEVEL_OPTIONS.find((o) => o.value === v)?.label ?? v;
 
@@ -217,6 +225,13 @@ function buildPills(f: StockFilters, staffScope: boolean): Pill[] {
       text: `Type: ${typeLabel(f.saleType)}`,
     });
   }
+  if (f.hasOrders != null) {
+    out.push({
+      key: "ordered",
+      filterKey: "hasOrders",
+      text: `Active Orders: ${orderedOption(f.hasOrders).label}`,
+    });
+  }
   if (f.stockLevel !== "ALL") {
     out.push({
       key: "lvl",
@@ -372,6 +387,7 @@ function FilterPopup({
       skuIds: draft.skuIds,
       orderIds: parsedOrderIds,
       saleType: draft.saleType,
+      hasOrders: draft.hasOrders,
       stockLevel: draft.stockLevel,
     });
   };
@@ -389,6 +405,7 @@ function FilterPopup({
       skuIds: [],
       orderIds: [],
       saleType: undefined,
+      hasOrders: undefined,
       stockLevel: "ALL",
     });
   };
@@ -474,6 +491,20 @@ function FilterPopup({
               }
               options={LEVEL_OPTIONS}
               aria-label="Stock level"
+            />
+          </div>
+
+          {/* Active Orders */}
+          <div>
+            <FieldLabel>Active Orders</FieldLabel>
+            <Select
+              value={orderedOption(draft.hasOrders)}
+              onChange={(o) =>
+                o &&
+                set("hasOrders", o.value === "ALL" ? undefined : o.value === "YES")
+              }
+              options={ORDERED_OPTIONS}
+              aria-label="Active Orders"
             />
           </div>
 

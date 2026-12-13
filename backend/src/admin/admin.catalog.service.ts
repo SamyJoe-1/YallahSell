@@ -28,6 +28,7 @@ import {
 } from './admin.models';
 import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 import { intId, searchWhere } from '../common/search-query';
+import { CacheService } from '../cache/cache.service';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AdminProductStatsService } from './admin.product-stats';
@@ -76,6 +77,7 @@ export class AdminCatalogService {
     private readonly counts: AdminCountService,
     private readonly reads: AdminReadCacheService,
     private readonly productStats: AdminProductStatsService,
+    private readonly cache: CacheService,
   ) {}
 
   // ── Products ───────────────────────────────────────────────────────────────
@@ -434,7 +436,45 @@ export class AdminCatalogService {
       };
     }
 
-    const total = await this.counts.count('products', where, () =>
+    if (args.hasOrders !== undefined) {
+      // All time, any status. Staff read the stored flag (139); a merchant or
+      // agency (or a picked merchant) is answered from THOSE merchants' orders.
+      const ordered: Prisma.ProductWhereInput = {
+        product_skus: {
+          some: {
+            orderItems: {
+              some: {
+                order: {
+                  deletedAt: null,
+                  merchantId: { in: ownerIds ?? [] },
+                },
+              },
+            },
+          },
+        },
+      };
+      const and = Array.isArray(where.AND)
+        ? where.AND
+        : where.AND
+          ? [where.AND]
+          : [];
+      where.AND = [
+        ...and,
+        !ownerIds
+          ? { hasOrders: args.hasOrders }
+          : args.hasOrders
+            ? ordered
+            : { NOT: ordered },
+      ];
+    }
+
+    // A scoped order filter counts live orders, which do not bump the admin
+    // count namespace — so that count is keyed on the `reports` version too.
+    const countKey =
+      args.hasOrders === undefined || !ownerIds
+        ? where
+        : { where, orders: await this.cache.version('reports') };
+    const total = await this.counts.count('products', countKey, () =>
       this.db.product.count({ where }),
     );
     const { skip, take, info } = paginate(args, total);

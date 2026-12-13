@@ -33,6 +33,7 @@ export interface StockScope {
   skuIds?: bigint[];
   orderIds?: number[];
   saleType?: StockSaleTypeFilter;
+  hasOrders?: boolean;
   stockLevel: StockLevelFilter;
 }
 
@@ -56,6 +57,7 @@ export function toScope(input: StockReportFilterInput): StockScope {
         ? [...new Set(input.orderIds)]
         : undefined,
     saleType: input.saleType ?? undefined,
+    hasOrders: input.hasOrders ?? undefined,
     stockLevel: input.stockLevel ?? StockLevelFilter.ALL,
   };
 }
@@ -180,6 +182,24 @@ export function skuScopeWhere(
       )}))`,
     );
   }
+  if (scope.hasOrders != null) {
+    // All time, any status. Staff read the stored flag (139). A scoped viewer
+    // is answered from THEIR orders, which one flag cannot say — a pooled SKU
+    // only another merchant sold is "no" to them.
+    const flag = Prisma.sql`s.has_orders = 1`;
+    const exists = ownerSets.length
+      ? Prisma.sql`EXISTS (
+          SELECT 1 FROM order_items hi
+            JOIN orders ho ON ho.id = hi.order_id
+           WHERE hi.sku_id = s.id AND ho.deleted_at IS NULL${Prisma.join(
+             ownerSets.map((ids) =>
+               ids.length ? Prisma.sql` AND ho.merchant_id IN (${Prisma.join(ids)})` : Prisma.sql` AND 1 = 0`,
+             ),
+             '',
+           )})`
+      : flag;
+    parts.push(scope.hasOrders ? exists : Prisma.sql`NOT (${exists})`);
+  }
   if (opts.withLevel) {
     const lvl = stockLevelSql(scope.stockLevel);
     if (lvl) parts.push(lvl);
@@ -244,6 +264,8 @@ export function moveOrderBy(field: string, dir: 'ASC' | 'DESC'): Prisma.Sql {
 export function skuOrderBy(field: string, dir: 'ASC' | 'DESC'): Prisma.Sql {
   const d = Prisma.raw(dir === 'ASC' ? 'ASC' : 'DESC');
   switch (field) {
+    case 'CREATED':
+      return Prisma.sql`s.created_at ${d}, s.id ${d}`;
     case 'PRODUCT':
       return Prisma.sql`p.title_en ${d}, ${SKU_CODE_EXPR} ASC`;
     case 'OWNERSHIP':

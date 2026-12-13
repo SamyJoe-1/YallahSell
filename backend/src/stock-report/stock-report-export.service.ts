@@ -206,6 +206,7 @@ export class StockReportExportService {
             ? `orders ${filter.orderIds.join(', ')}`
             : null,
           filter.saleType ? `type ${filter.saleType}` : null,
+          filter.hasOrders == null ? null : filter.hasOrders ? 'with orders' : 'no orders',
           `stock level ${filter.stockLevel}`,
         ]
           .filter(Boolean)
@@ -295,8 +296,8 @@ export class StockReportExportService {
       const q = new StockSkuQueryArgs();
       q.page = page;
       q.pageSize = PAGE;
-      q.sortField = StockSkuSortField.STOCK;
-      q.sortDir = StockSortDir.ASC;
+      q.sortField = StockSkuSortField.CREATED;
+      q.sortDir = StockSortDir.DESC;
       const res = await this.stock.skus(filter, q, staff);
       tiles = {
         totalSkus: res.totalSkus,

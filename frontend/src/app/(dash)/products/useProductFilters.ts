@@ -110,6 +110,7 @@ export function useProductFilters(): FilterDef[] {
       options: categories.map((c) => ({ value: String(c.id), label: c.label })),
     };
     const stock: FilterDef = { key: "inStock", label: t("col.stock"), kind: "bool" };
+    const ordered: FilterDef = { key: "hasOrders", label: t("col.hasOrders"), kind: "bool" };
 
     // Merchant: Search + Country + Category + Stock + Date (the date range is
     // the table's own control, enabled via `showDate` below). Nothing about sale
@@ -125,9 +126,9 @@ export function useProductFilters(): FilterDef[] {
           resolveLabel: (v) => merchantLabels.current.get(v),
           placeholder: t("col.merchant"),
         };
-        return [search, merchant, country, category, stock];
+        return [search, merchant, country, category, stock, ordered];
       }
-      return [search, country, category, stock];
+      return [search, country, category, stock, ordered];
     }
 
     return [
@@ -184,6 +185,7 @@ export function useProductFilters(): FilterDef[] {
         ],
       },
       stock,
+      ordered,
     ];
   }, [t, merchants, loadMerchants, traders, countries, categories, isMerchant, me?.roleKey]);
 
