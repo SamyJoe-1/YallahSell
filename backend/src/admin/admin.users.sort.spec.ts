@@ -41,6 +41,8 @@ describe('AdminUsersService — activity sort and filter', () => {
         );
       },
       count: () => Promise.resolve(3),
+      groupBy: () =>
+        Promise.resolve([{ accountManagerId: 2n, _count: { _all: 4 } }]),
     },
   };
   const stats = {
@@ -99,5 +101,20 @@ describe('AdminUsersService — activity sort and filter', () => {
     expect(wheres[0]).toMatchObject({
       AND: [{ status: 'active', active: true, id: { notIn: [2n] } }],
     });
+  });
+
+  it('counts merchants per manager, zero included, and sorts by it', async () => {
+    expect(await service.managedCounts(['1', '2'])).toEqual([
+      { managerId: '1', merchants: 0 },
+      { managerId: '2', merchants: 4 },
+    ]);
+    expect((await ids({ sort: 'merchants', dir: 'desc' }))[0]).toBe('2');
+  });
+
+  it('filtering by a merchant nobody manages matches nobody', async () => {
+    wheres.length = 0;
+    await ids({ managesIds: ['3'] });
+    // The first lookup is the merchants' own managers; the second, the list.
+    expect(wheres[1]).toMatchObject({ AND: [{ id: { in: [] } }] });
   });
 });

@@ -67,6 +67,7 @@ import {
   AdminRoleRowModel,
   AdminUserPageModel,
   AdminUserRowModel,
+  AdminManagedCountModel,
   AdminMerchantStatsModel,
   AdminProductStatsModel,
   AdminBannerRowModel,
@@ -331,12 +332,25 @@ export class AdminResolver {
   @Permissions('users.view', 'reports.view')
   adminMerchantStats(
     @Args('ids', { type: () => [ID] }) ids: string[],
+    @Args('allTime', { nullable: true }) allTime?: boolean,
   ): Promise<AdminMerchantStatsModel[]> {
     // One page of the list, never more.
     if (ids.length > 200 || !ids.every((i) => /^\d{1,18}$/.test(i))) {
       throw AppException.validation('Invalid merchant ids.');
     }
-    return this.merchantStats.stats(ids);
+    return this.merchantStats.stats(ids, allTime ?? false);
+  }
+
+  /** Merchants under each of the account managers on one page. */
+  @Query(() => [AdminManagedCountModel])
+  @Permissions('users.view')
+  adminManagedCounts(
+    @Args('ids', { type: () => [ID] }) ids: string[],
+  ): Promise<AdminManagedCountModel[]> {
+    if (ids.length > 200 || !ids.every((i) => /^\d{1,18}$/.test(i))) {
+      throw AppException.validation('Invalid user ids.');
+    }
+    return this.users.managedCounts(ids);
   }
 
   /**

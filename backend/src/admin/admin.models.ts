@@ -117,12 +117,19 @@ export class AdminMerchantStatsModel {
   @Field() merchantId!: string;
   @Field(() => Int) orders48h!: number;
   @Field(() => Int) orders30d!: number;
+  @Field(() => Int) orders!: number;
   @Field(() => Int) confirmDenom!: number;
   @Field(() => Int) confirmed!: number;
   @Field(() => Int) cancelled!: number;
   @Field(() => Int) shipDenom!: number;
   @Field(() => Int) delivered!: number;
   @Field(() => Int) returned!: number;
+}
+
+@ObjectType('AdminManagedCount')
+export class AdminManagedCountModel {
+  @Field() managerId!: string;
+  @Field(() => Int) merchants!: number;
 }
 
 /** One assignable account manager, for the Assign dialog's picker. */
@@ -1157,7 +1164,8 @@ export class AdminProductFormDataModel {
    * form's lookups for the same reason they are: the alternative is a second
    * round trip the moment somebody ticks Wholesale, mid-typing.
    */
-  @Field(() => [AdminMerchantOptionModel]) merchants!: AdminMerchantOptionModel[];
+  @Field(() => [AdminMerchantOptionModel])
+  merchants!: AdminMerchantOptionModel[];
   /**
    * Traders assigned to this product. Used by the SKU picker to let the admin
    * select a trader when creating a new SKU.

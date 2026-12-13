@@ -105,10 +105,10 @@ export async function fetchUsers(
   const res = await gql<{ adminUsers: { rows: AdminUserRow[]; pageInfo: PageInfo } }>(
     `query AdminUsers(${LIST_VARS}, $roleKeys: [String!], $status: String,
                       $active: Boolean, $countryCode: String, $verified: Boolean,
-                      $referredBy: String, $agencyId: String, $accountManagerId: String) {
+                      $referredBy: String, $agencyId: String, $accountManagerId: String, $period: String, $managesIds: [String!]) {
        adminUsers(${LIST_ARGS}, roleKeys: $roleKeys, status: $status,
                   active: $active, countryCode: $countryCode, verified: $verified,
-                  referredBy: $referredBy, agencyId: $agencyId, accountManagerId: $accountManagerId) {
+                  referredBy: $referredBy, agencyId: $agencyId, accountManagerId: $accountManagerId, period: $period, managesIds: $managesIds) {
          rows { id username firstName lastName email phone avatar countryCode
                 status active emailVerified phoneVerified twoFactorEmail overrideCount
                 storeName accountManagerId accountManagerLabel createdAt updatedAt
@@ -124,6 +124,8 @@ export async function fetchUsers(
       countryCode: q.get("countryCode") || undefined,
       verified: bool(q.get("verified")),
       referredBy: q.get("referredBy") || undefined,
+      managesIds: q.getAll("managesIds").length ? q.getAll("managesIds") : undefined,
+      period: q.get("period") || undefined,
       agencyId: q.get("agencyId") || undefined,
       accountManagerId: q.get("accountManagerId") || undefined,
     },
@@ -137,6 +139,8 @@ export interface MerchantStats {
   merchantId: string;
   orders48h: number;
   orders30d: number;
+  /** Orders in the rate window: 30 days, or all of them in all-time mode. */
+  orders: number;
   confirmDenom: number;
   confirmed: number;
   cancelled: number;
@@ -145,14 +149,27 @@ export interface MerchantStats {
   returned: number;
 }
 
-export async function fetchMerchantStats(ids: string[]): Promise<MerchantStats[]> {
-  const res = await gql<{ adminMerchantStats: MerchantStats[] }>(
-    `query AdminMerchantStats($ids: [ID!]!) {
-       adminMerchantStats(ids: $ids) {
-         merchantId orders48h orders30d confirmDenom confirmed cancelled shipDenom delivered returned
-       }
+export async function fetchManagedCounts(
+  ids: string[],
+): Promise<Array<{ managerId: string; merchants: number }>> {
+  const res = await gql<{ adminManagedCounts: Array<{ managerId: string; merchants: number }> }>(
+    `query AdminManagedCounts($ids: [ID!]!) {
+       adminManagedCounts(ids: $ids) { managerId merchants }
      }`,
     { ids },
+    { auth: true },
+  );
+  return res.adminManagedCounts;
+}
+
+export async function fetchMerchantStats(ids: string[], allTime = false): Promise<MerchantStats[]> {
+  const res = await gql<{ adminMerchantStats: MerchantStats[] }>(
+    `query AdminMerchantStats($ids: [ID!]!, $allTime: Boolean) {
+       adminMerchantStats(ids: $ids, allTime: $allTime) {
+         merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned
+       }
+     }`,
+    { ids, allTime },
     { auth: true },
   );
   return res.adminMerchantStats;

@@ -21,7 +21,7 @@ import type {
   FilterOption,
   BulkAction,
 } from "@/components/table/types";
-import { fetchAccountManagers, fetchMerchantStats, fetchRoleOptions, fetchUser, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { fetchAccountManagers, fetchManagedCounts, fetchMerchantStats, fetchRoleOptions, fetchUser, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
 import {
   setUserActive,
   mintAccessLink,
@@ -35,6 +35,7 @@ import {
   RegisteredCell,
   type MerchantRow,
 } from "./merchant-cells";
+import { ManagedMerchantsModal } from "./ManagedMerchantsModal";
 import { notify } from "@/lib/notify";
 import { groupFor, USER_GROUPS } from "@/lib/dashboard/user-groups";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -64,8 +65,8 @@ function ChartIcon() {
 }
 
 /**
- * ONE view serves All Users, Operations, Finance and (`merchants`, its own route
- * with its own columns) Merchants.
+ * ONE view serves All Users and, each on its own route with its own columns,
+ * Merchants (`merchants`) and Operation (`operation`).
  *
  * The sidebar department entries differ only in `?group=`, which resolves through
  * USER_GROUPS to a set of role KEYS. Four near-identical page files would be
@@ -152,11 +153,20 @@ function cannotToggle(row: AdminUserRow, meId?: string, meRoleKey?: string | nul
   return false;
 }
 
-export function UsersView({ merchants = false }: { merchants?: boolean }) {
+export function UsersView({
+  merchants = false,
+  operation = false,
+}: {
+  merchants?: boolean;
+  operation?: boolean;
+}) {
   const { t } = useI18n();
   const router = useAppRouter();
   const params = useSearchParams();
-  const group = groupFor(merchants ? "merchants" : params.get("group"));
+  const group = groupFor(merchants ? "merchants" : operation ? "operation" : params.get("group"));
+  // The account manager whose merchants are listed in the pop-up.
+  const [managing, setManaging] = React.useState<AdminUserRow | null>(null);
+  const allTime = merchants && params.get("period") === "all";
   const me = useDashboardUser();
 
   const [roleOptions, setRoleOptions] = React.useState<FilterOption[]>([]);
@@ -190,6 +200,21 @@ export function UsersView({ merchants = false }: { merchants?: boolean }) {
       const page = await fetchUsers(
         new URLSearchParams({ search: q, perPage: "20" }),
       );
+      return page.rows.map((u) => {
+        const label = userLabel(u);
+        referrerLabels.current.set(u.id, label);
+        return { value: u.id, label };
+      });
+    } catch {
+      return [];
+    }
+  }, []);
+  // Operation: "which staff member owns these merchants?"
+  const loadMerchantOptions = React.useCallback(async (q: string) => {
+    try {
+      const query = new URLSearchParams({ search: q, perPage: "20" });
+      for (const k of MERCHANT_ROLE_KEYS) query.append("roleKeys", k);
+      const page = await fetchUsers(query);
       return page.rows.map((u) => {
         const label = userLabel(u);
         referrerLabels.current.set(u.id, label);
@@ -251,7 +276,10 @@ export function UsersView({ merchants = false }: { merchants?: boolean }) {
                     {u.firstName ? `${u.firstName} ${u.lastName ?? ""}`.trim() : u.username}
                   </Link>
                 }
-                secondary={u.firstName ? `@${u.username}` : undefined}
+                // Merchants always show the id with the handle.
+                secondary={
+                  merchants ? `#${u.id} @${u.username}` : u.firstName ? `@${u.username}` : undefined
+                }
               />
             </span>
           );
@@ -355,35 +383,71 @@ export function UsersView({ merchants = false }: { merchants?: boolean }) {
         render: (u) => <DateCell iso={u.createdAt} />,
       },
     ],
-    [t],
+    [t, merchants],
   );
 
   // Merchants: the shared User / Contact / Account Manager cells, then activity.
   const columns: Array<Column<MerchantRow>> = React.useMemo(() => {
-    if (!merchants) return userColumns;
     const shared = (key: string) => userColumns.find((c) => c.key === key)!;
+    if (operation) {
+      return [
+        { ...shared("name"), primary: true },
+        shared("contact"),
+        {
+          key: "merchants",
+          sortable: true,
+          label: t("col.merchants"),
+          render: (u) =>
+            u.managed === undefined ? (
+              "—"
+            ) : (
+              <button
+                type="button"
+                disabled={u.managed === 0}
+                onClick={() => setManaging(u)}
+                title={t("users.managedOpen")}
+                className="enabled:cursor-pointer enabled:hover:opacity-80"
+              >
+                <Pill tone={u.managed > 0 ? "info" : "neutral"}>
+                  <span className="tabular-nums">{u.managed}</span> {t("col.merchants")}
+                </Pill>
+              </button>
+            ),
+        },
+        shared("roles"),
+        shared("status"),
+        {
+          ...shared("createdAt"),
+          label: t("col.joined"),
+          render: (u) => <RegisteredCell row={u} t={t} />,
+        },
+      ];
+    }
+    if (!merchants) return userColumns;
+    const name = shared("name");
     return [
-      { ...shared("name"), primary: true },
+      { ...name, primary: true },
       shared("contact"),
       shared("accountManager"),
       {
         key: "orders48h",
         sortable: true,
-        label: t("col.orders48h"),
-        render: (u) => <OrdersPaceCell stats={u.stats} t={t} />,
+        label: t(allTime ? "col.ordersAll" : "col.orders48h"),
+        render: (u) =>
+          allTime && u.stats ? <Num>{u.stats.orders}</Num> : <OrdersPaceCell stats={u.stats} t={t} />,
       },
       {
         key: "stats30d",
         sortable: true,
-        label: t("col.stats30d"),
+        label: t(allTime ? "col.statsAll" : "col.stats30d"),
         render: (u) => <RatesCell stats={u.stats} t={t} />,
       },
       { ...shared("status"), render: (u) => <MerchantStatusCell row={u} t={t} /> },
       { ...shared("createdAt"), render: (u) => <RegisteredCell row={u} t={t} /> },
     ];
-  }, [merchants, userColumns, t]);
+  }, [merchants, operation, userColumns, allTime, t]);
 
-  const filters: FilterDef[] = React.useMemo(
+  const allFilters: FilterDef[] = React.useMemo(
     () => [
       { key: "search", label: t("table.filters"), kind: "search", placeholder: "handle, name, email, phone…" },
       {
@@ -411,6 +475,18 @@ export function UsersView({ merchants = false }: { merchants?: boolean }) {
           { value: "banned", label: "banned" },
         ],
       },
+      // Unset = the recent windows (48h / 30d); "All time" switches them off.
+      ...(merchants
+        ? [
+            {
+              key: "period",
+              label: t("filter.period"),
+              kind: "select" as const,
+              placeholder: t("filter.merchantWindows"),
+              options: [{ value: "all", label: t("filter.allTime") }],
+            },
+          ]
+        : []),
       {
         key: "active",
         label: t("col.access"),
@@ -440,6 +516,22 @@ export function UsersView({ merchants = false }: { merchants?: boolean }) {
     ],
     [t, merchants, roleOptions, managerOptions, loadReferrers, labelVer],
   );
+
+  // Operation swaps the merchant-facing pickers for "owns these merchants".
+  const filters: FilterDef[] = React.useMemo(() => {
+    if (!operation) return allFilters;
+    return [
+      ...allFilters.filter((f) => f.key !== "referredBy" && f.key !== "accountManagerId"),
+      {
+        key: "managesIds",
+        label: t("col.merchants"),
+        kind: "asyncmultiselect",
+        loadOptions: loadMerchantOptions,
+        resolveLabel: (v: string) => referrerLabels.current.get(v),
+        placeholder: t("col.merchants"),
+      },
+    ];
+  }, [operation, allFilters, loadMerchantOptions, t]);
 
   // Create and edit are ROUTES now, not dialogs — see `UserForm`. Only the
   // archive confirmation is still a dialog, and it stays one: it is a yes/no
@@ -516,17 +608,29 @@ export function UsersView({ merchants = false }: { merchants?: boolean }) {
         for (const k of group.roleKeys) q.append("roleKeys", k);
       }
       const page = await fetchUsers(q);
+      if (operation) {
+        const counts = await fetchManagedCounts(page.rows.map((r) => r.id)).catch(() => []);
+        const byManager = new Map(counts.map((c) => [c.managerId, c.merchants]));
+        return { ...page, rows: page.rows.map((r): MerchantRow => ({ ...r, managed: byManager.get(r.id) })) };
+      }
       if (!merchants) return page;
       // Order numbers need `reports.view`; without them the list still works.
-      const stats = await fetchMerchantStats(page.rows.map((r) => r.id)).catch(() => []);
+      const all = q.get("period") === "all";
+      const stats = await fetchMerchantStats(page.rows.map((r) => r.id), all).catch(() => []);
       const byId = new Map(stats.map((s) => [s.merchantId, s]));
-      return { ...page, rows: page.rows.map((r): MerchantRow => ({ ...r, stats: byId.get(r.id) })) };
+      return { ...page, rows: page.rows.map((r): MerchantRow => ({ ...r, stats: byId.get(r.id), allTime: all })) };
     },
-    [group, merchants],
+    [group, merchants, operation],
   );
 
   return (
     <>
+    <ManagedMerchantsModal
+      key={managing?.id ?? "closed"}
+      manager={managing}
+      roleKeys={MERCHANT_ROLE_KEYS}
+      onClose={() => setManaging(null)}
+    />
     <DataTable<MerchantRow>
       singleLine
       defaultSort={merchants ? "orders48h" : undefined}

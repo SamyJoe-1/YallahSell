@@ -15,6 +15,8 @@ export interface MerchantStats {
   merchantId: string;
   orders48h: number;
   orders30d: number;
+  /** Orders in the rate window: 30 days, or all of them in all-time mode. */
+  orders: number;
   confirmDenom: number;
   confirmed: number;
   cancelled: number;
@@ -27,6 +29,7 @@ interface Row {
   merchant_id: bigint;
   orders48h: unknown;
   orders30d: unknown;
+  orders: unknown;
   confirm_denom: unknown;
   confirmed: unknown;
   cancelled: unknown;
@@ -43,7 +46,8 @@ const HOUR = 3_600_000;
  * the two screens agree.
  *
  * CACHE: key = reports namespace version (bumped by order writes) + the current
- * hour (the windows are clock-derived, so they move hourly) + the page's ids.
+ * hour (the windows are clock-derived, so they move hourly) + all-time or not +
+ * the page's ids.
  * TTL 1h. Lives under `rpt:`, so "clear reports cache" reaches it.
  */
 @Injectable()
@@ -53,7 +57,7 @@ export class AdminMerchantStatsService {
     private readonly cache: CacheService,
   ) {}
 
-  async stats(ids: string[]): Promise<MerchantStats[]> {
+  async stats(ids: string[], allTime = false): Promise<MerchantStats[]> {
     const wanted = [...new Set(ids)].sort();
     if (wanted.length === 0) return [];
     const hour = Math.floor(Date.now() / HOUR);
@@ -64,9 +68,9 @@ export class AdminMerchantStatsService {
       .slice(0, 22);
 
     return this.cache.getOrLoad(
-      `rpt:v${version}:mst:${hour}:${digest}`,
+      `rpt:v${version}:mst:${hour}:${allTime ? 'ever:' : ''}${digest}`,
       3600,
-      () => this.load(wanted, hour * HOUR),
+      () => this.load(wanted, hour * HOUR, allTime),
     );
   }
 
@@ -74,11 +78,12 @@ export class AdminMerchantStatsService {
    * Every merchant with an order in the window, for what one page cannot answer:
    * the Idle filter and sorting by activity. One aggregate, cached like `stats`.
    */
-  async all(): Promise<MerchantStats[]> {
+  async all(allTime = false): Promise<MerchantStats[]> {
     const hour = Math.floor(Date.now() / HOUR);
     const version = await this.cache.version(REPORTS_CACHE_NS);
-    return this.cache.getOrLoad(`rpt:v${version}:mst:${hour}:all`, 3600, () =>
-      this.load(null, hour * HOUR),
+    const key = `rpt:v${version}:mst:${hour}:${allTime ? 'ever:' : ''}all`;
+    return this.cache.getOrLoad(key, 3600, () =>
+      this.load(null, hour * HOUR, allTime),
     );
   }
 
@@ -88,10 +93,14 @@ export class AdminMerchantStatsService {
     return `${version}:${Math.floor(Date.now() / HOUR)}`;
   }
 
-  /** `ids` = null → every merchant who has orders in the window. */
+  /**
+   * `ids` = null → every merchant who has orders in the window.
+   * `allTime` lifts the 30-day bound; the 48h count is the same either way.
+   */
   private async load(
     ids: string[] | null,
     now: number,
+    allTime: boolean,
   ): Promise<MerchantStats[]> {
     const since48h = new Date(now - 48 * HOUR);
     // The same calendar days as the Analytics page's "Last 30 days" (UTC: today
@@ -103,7 +112,8 @@ export class AdminMerchantStatsService {
       SELECT
         o.merchant_id                              AS merchant_id,
         SUM(o.created_at >= ${since48h})           AS orders48h,
-        COUNT(*)                                   AS orders30d,
+        SUM(o.created_at >= ${since30d})           AS orders30d,
+        COUNT(*)                                   AS orders,
         SUM(${CONFIRMATION_ELIGIBLE})              AS confirm_denom,
         SUM(${DENOM_IN})                           AS confirmed,
         SUM(o.status IN ('cancelled','duplicated')) AS cancelled,
@@ -113,7 +123,7 @@ export class AdminMerchantStatsService {
       FROM orders o
       WHERE o.deleted_at IS NULL
         ${ids ? Prisma.sql`AND o.merchant_id IN (${Prisma.join(ids.map((i) => BigInt(i)))})` : Prisma.empty}
-        AND o.created_at >= ${since30d}
+        ${allTime ? Prisma.empty : Prisma.sql`AND o.created_at >= ${since30d}`}
       GROUP BY o.merchant_id
     `);
 
@@ -125,6 +135,7 @@ export class AdminMerchantStatsService {
         merchantId: id,
         orders48h: Number(r?.orders48h ?? 0),
         orders30d: Number(r?.orders30d ?? 0),
+        orders: Number(r?.orders ?? 0),
         confirmDenom: Number(r?.confirm_denom ?? 0),
         confirmed: Number(r?.confirmed ?? 0),
         cancelled: Number(r?.cancelled ?? 0),

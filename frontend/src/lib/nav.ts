@@ -153,7 +153,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "users-all", labelKey: "nav.allUsers", href: "/users" },
           { key: "users-merchants", labelKey: "nav.merchants", href: "/users/merchants" },
           { key: "users-agents", labelKey: "nav.agents", href: "/agents", permission: "agents.view" },
-          { key: "users-finance", labelKey: "nav.finance", href: "/users?group=finance" },
+          { key: "users-operation", labelKey: "nav.operation", href: "/users/operation" },
         ],
       },
       {

@@ -29,7 +29,10 @@ const ACCT_MGR_TTL = 86_400;
 
 /** Sorts no single SQL `ORDER BY` can do: order data lives in the other database,
  *  and the account manager is a bare id with no relation to order by. */
-type ComputedSort = 'accountManager' | 'orders48h' | 'stats30d';
+type ComputedSort = 'accountManager' | 'merchants' | 'orders48h' | 'stats30d';
+
+/** What counts as a merchant under an account manager (the Merchants page's set). */
+const MERCHANT_KEYS = ['seller', 'merchant', 'agency'];
 
 /**
  * The Users list.
@@ -155,7 +158,11 @@ export class AdminUsersService {
     args: AdminUsersArgs,
     viewerId: bigint,
   ): Promise<AdminUserPageModel> {
-    const where = this.buildWhere(args, await this.busyIdsFor(args, viewerId));
+    const where = this.buildWhere(
+      args,
+      await this.busyIdsFor(args, viewerId),
+      await this.managerIdsOf(args.managesIds),
+    );
 
     // PII is resolved ONCE per request, not per row: the check is a cached
     // Redis GET, but calling it 200 times per page is still 200 awaits.
@@ -172,12 +179,13 @@ export class AdminUsersService {
         where,
         sort: args.sort,
         dir: args.dir,
+        period: args.period,
         page: args.page,
         perPage: args.perPage,
         // Order writes do not bump the admin namespace, so an order-based
         // sort carries its own freshness stamp.
         activity:
-          computed && computed !== 'accountManager'
+          computed === 'orders48h' || computed === 'stats30d'
             ? await this.merchantStats.stamp()
             : undefined,
       },
@@ -224,7 +232,9 @@ export class AdminUsersService {
     args: AdminUsersArgs,
     viewerId: bigint,
   ): Promise<ComputedSort | null> {
-    if (args.sort === 'accountManager') return 'accountManager';
+    if (args.sort === 'accountManager' || args.sort === 'merchants') {
+      return args.sort;
+    }
     if (args.sort !== 'orders48h' && args.sort !== 'stats30d') return null;
     // The order would reveal the numbers; without the grant it stays default.
     return (await this.authz.hasAll(viewerId, ['reports.view']))
@@ -246,7 +256,7 @@ export class AdminUsersService {
       where,
       select: { id: true, accountManagerId: true },
     });
-    const keys = await this.sortKeys(sort, found);
+    const keys = await this.sortKeys(sort, found, args.period === 'all');
     const sign = args.dir === SortDir.asc ? 1 : -1;
     const ordered = found
       .map((u) => u.id)
@@ -282,8 +292,14 @@ export class AdminUsersService {
   private async sortKeys(
     sort: ComputedSort,
     users: Array<{ id: bigint; accountManagerId: bigint | null }>,
+    allTime: boolean,
   ): Promise<Map<string, string | number>> {
     const keys = new Map<string, string | number>();
+    if (sort === 'merchants') {
+      const counts = await this.managedCounts(users.map((u) => String(u.id)));
+      for (const c of counts) keys.set(c.managerId, c.merchants);
+      return keys;
+    }
     if (sort === 'accountManager') {
       const names = await this.managerLabelMap(users);
       for (const u of users) {
@@ -295,12 +311,12 @@ export class AdminUsersService {
     }
 
     const stats = new Map(
-      (await this.merchantStats.all()).map((s) => [s.merchantId, s]),
+      (await this.merchantStats.all(allTime)).map((s) => [s.merchantId, s]),
     );
     for (const u of users) {
       const s = stats.get(String(u.id));
       if (sort === 'orders48h') {
-        keys.set(String(u.id), s?.orders48h ?? 0);
+        keys.set(String(u.id), (allTime ? s?.orders : s?.orders48h) ?? 0);
       } else if (s && s.shipDenom > 0) {
         // "Stats" sorts by delivery rate.
         keys.set(String(u.id), s.delivered / s.shipDenom);
@@ -508,6 +524,49 @@ export class AdminUsersService {
    * `idle` / `busy` are order activity, not a `users.status` value. It reveals
    * who is ordering, so it needs the same grant as the order numbers.
    */
+  /**
+   * How many merchants each of these users is account manager of. Every id
+   * gets a row, 0 included. CACHE: admin namespace — assigning a manager and
+   * every other user write already bump it.
+   */
+  async managedCounts(
+    ids: string[],
+  ): Promise<Array<{ managerId: string; merchants: number }>> {
+    const wanted = [...new Set(ids)].sort();
+    if (wanted.length === 0) return [];
+    return this.reads.read('users.managed', { ids: wanted }, [], async () => {
+      const groups = await this.prisma.user.groupBy({
+        by: ['accountManagerId'],
+        where: {
+          deletedAt: null,
+          accountManagerId: { in: wanted.map((i) => BigInt(i)) },
+          roles: { some: { role: { key: { in: MERCHANT_KEYS } } } },
+        },
+        _count: { _all: true },
+      });
+      const found = new Map(
+        groups.map((g) => [String(g.accountManagerId), g._count._all]),
+      );
+      return wanted.map((id) => ({
+        managerId: id,
+        merchants: found.get(id) ?? 0,
+      }));
+    });
+  }
+
+  /** "Filtered by merchants": the ids of whoever manages any of them. */
+  private async managerIdsOf(merchantIds?: string[]): Promise<bigint[] | null> {
+    const ids = numericIds(merchantIds);
+    if (!ids) return null;
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: ids.map((n) => BigInt(n)) }, deletedAt: null },
+      select: { accountManagerId: true },
+    });
+    return rows.flatMap((r) =>
+      r.accountManagerId ? [r.accountManagerId] : [],
+    );
+  }
+
   private async busyIdsFor(
     args: AdminUsersArgs,
     viewerId: bigint,
@@ -524,6 +583,7 @@ export class AdminUsersService {
   private buildWhere(
     args: AdminUsersArgs,
     busy: bigint[] | null,
+    managers: bigint[] | null = null,
   ): Prisma.UserWhereInput {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
     const where: Prisma.UserWhereInput = {
@@ -621,6 +681,18 @@ export class AdminUsersService {
     if (args.agencyId) where.agencyId = BigInt(args.agencyId);
     if (args.accountManagerId)
       where.accountManagerId = BigInt(args.accountManagerId);
+    // In `AND` so a picked or pasted id list still applies on top. Merchants
+    // nobody manages give an empty list, which matches nobody.
+    if (managers) {
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        { id: { in: managers } },
+      ];
+    }
     if (args.countryCode) where.countryCode = args.countryCode.toUpperCase();
     if (args.verified !== undefined) {
       where.emailVerifiedAt = args.verified ? { not: null } : null;

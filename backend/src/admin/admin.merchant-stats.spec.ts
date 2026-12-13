@@ -24,6 +24,7 @@ describe('AdminMerchantStatsService', () => {
   afterAll(() => jest.useRealTimers());
 
   it('counts a rolling 48h and the calendar days of "Last 30 days"', async () => {
+    queries.length = 0;
     await service.stats(['7']);
     const dates = queries[0]
       .filter((v): v is Date => v instanceof Date)
@@ -31,7 +32,15 @@ describe('AdminMerchantStatsService', () => {
     expect(dates).toEqual([
       '2026-12-10T09:00:00.000Z',
       '2026-11-13T00:00:00.000Z',
+      '2026-11-13T00:00:00.000Z',
     ]);
+  });
+
+  it('all time drops the 30-day bound from the rows counted', async () => {
+    queries.length = 0;
+    await service.stats(['7'], true);
+    // 48h, and the 30d count the pace still reports; no WHERE bound.
+    expect(queries[0].filter((v) => v instanceof Date)).toHaveLength(2);
   });
 
   it('gives a merchant with no orders a zero row', async () => {

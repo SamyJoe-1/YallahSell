@@ -203,36 +203,84 @@ export class AdminExportArgs extends AdminListArgs {
   kind: string;
 
   /** `shopify-products` only (Export Center). Every other kind is always xlsx. */
-  @Field(() => String, { nullable: true }) @IsOptional() @IsIn(SHOPIFY_FORMATS) format?: ShopifyFormat;
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsIn(SHOPIFY_FORMATS)
+  format?: ShopifyFormat;
 
   // Products
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
-  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) categoryIds?: number[];
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  categoryId?: number;
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  categoryIds?: number[];
   @Field({ nullable: true }) @IsOptional() @IsBoolean() availability?: boolean;
   @Field({ nullable: true }) @IsOptional() @IsBoolean() inStock?: boolean;
-  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
-  @Field({ nullable: true }) @IsOptional() @IsIn(['dropshipping', 'wholesale']) saleType?: string;
-  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) traderIds?: number[];
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  merchantId?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['dropshipping', 'wholesale'])
+  saleType?: string;
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  traderIds?: number[];
   // Shared: Products / Users / Service-Requests
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  countryCode?: string;
   // Users
-  @Field(() => [String], { nullable: true }) @IsOptional() @IsString({ each: true }) roleKeys?: string[];
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsString({ each: true })
+  roleKeys?: string[];
   @Field({ nullable: true }) @IsOptional() @IsBoolean() verified?: boolean;
   // Shared: Countries / Lanes / Users
   @Field({ nullable: true }) @IsOptional() @IsBoolean() active?: boolean;
   // Lanes
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) toCountryCode?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  toCountryCode?: string;
   // Roles
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(10) scope?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  scope?: string;
   // Permissions
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(80) group?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  group?: string;
   // Shared: Users.status / Service-Requests.status — different enums, so left
   // unvalidated here; each list-args class still enforces its own @IsIn on
   // the SCREEN query, this is export-only and each fetcher reads it for its
   // own kind alone.
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) status?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  status?: string;
   // Service-Requests
-  @Field({ nullable: true }) @IsOptional() @IsIn(['logistics', 'callcenter', 'full']) service?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['logistics', 'callcenter', 'full'])
+  service?: string;
   @Field({ nullable: true }) @IsOptional() @IsBoolean() hasAccount?: boolean;
   // Wallet transactions (WalletTxnListArgs). `txnStatus`/`txnKind`, not
   // `status`/`kind` — those names are already taken (the mutation's own
@@ -240,26 +288,86 @@ export class AdminExportArgs extends AdminListArgs {
   // Left as plain strings rather than importing the real GraphQL enums
   // (WalletTxnStatusGql etc.) from `wallet.models.ts`, which already imports
   // AdminListArgs FROM this file — that import would run the other way too.
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) txnStatus?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) txnKind?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) docType?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) orderRef?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  txnStatus?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  txnKind?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  docType?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  orderRef?: string;
   // The wallet filter panel's "Type" (delivered / returned / refunded …). Was
   // missing, so an export under that filter silently ignored it.
-  @Field({ nullable: true }) @IsOptional() @IsIn(['delivered','returned','refunded','other_order','withdrawal','invoice_payment','adjustment','payout']) category?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(3) currencyCode?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn([
+    'delivered',
+    'returned',
+    'refunded',
+    'other_order',
+    'withdrawal',
+    'invoice_payment',
+    'adjustment',
+    'payout',
+  ])
+  category?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  currencyCode?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() minAmount?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() maxAmount?: string;
   // The Wallet filter panel's two multi-value chips (Order ID, Source) —
   // same bounds as WalletTxnListArgs so the sheet can't be a wider door.
-  @Field(() => [String], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) @MaxLength(40, { each: true }) orderIds?: string[];
-  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) countryIds?: number[];
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  orderIds?: string[];
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  countryIds?: number[];
   // Bank Accounts (BankAccountListArgs)
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() @MaxLength(20) userId?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  userId?: string;
 }
 
 @ArgsType()
 export class AdminUsersArgs extends AdminListArgs {
+  /** Only the account managers of any of these merchants. */
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @ArrayMaxSize(100)
+  @Matches(/^\d{1,18}$/, { each: true })
+  managesIds?: string[];
+
+  /** Merchants: order sorts and figures over all time instead of 48h / 30d. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['all'])
+  period?: string;
+
   /**
    * Role KEYS, not ids. The sidebar's "Finance" / "Operations" entries are a
    * static config of role keys, and keys survive a re-seed while autoincrement
@@ -337,7 +445,10 @@ export class AdminProductsArgs extends AdminListArgs {
    * products this merchant picked. The resolver overwrites it for every caller
    * — a client-supplied value is never trusted.
    */
-  @Field({ nullable: true }) @IsOptional() @IsNumberString() savedByMerchantId?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  savedByMerchantId?: string;
 
   @Field(() => Int, { nullable: true })
   @IsOptional()
@@ -521,11 +632,17 @@ export class UpdateCountryCurrencyInput {
   id!: number;
 
   @Field() @IsString() @MaxLength(3) currencyCode!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(8) currencySymbol?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  currencySymbol?: string;
 
   @Field()
   @IsString()
-  @Matches(/^\d+(\.\d{1,6})?$/, { message: 'exchangeRate must be a positive decimal' })
+  @Matches(/^\d+(\.\d{1,6})?$/, {
+    message: 'exchangeRate must be a positive decimal',
+  })
   exchangeRate!: string;
 }
 
@@ -546,7 +663,9 @@ export class UpdateCountryFeesInput {
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'deliveryFee must be a positive amount' })
+  @Matches(/^\d+(\.\d{1,2})?$/, {
+    message: 'deliveryFee must be a positive amount',
+  })
   deliveryFee?: string;
 
   @Field({ nullable: true })
@@ -558,7 +677,9 @@ export class UpdateCountryFeesInput {
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'callcenterFee must be a positive amount' })
+  @Matches(/^\d+(\.\d{1,2})?$/, {
+    message: 'callcenterFee must be a positive amount',
+  })
   callcenterFee?: string;
   // The up-sell / cross-sell margin amounts moved to `MarginProfile` (037) —
   // Finance → Margin Profiles, not this fee form.
@@ -586,7 +707,10 @@ export class UpsertLaneInput {
 export class SetUserRolesInput {
   @Field(() => ID) @IsString() userId!: string;
   @Field(() => [ID]) @IsString({ each: true }) roleIds!: string[];
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() primaryRoleId?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  primaryRoleId?: string;
 }
 
 /**
@@ -595,10 +719,15 @@ export class SetUserRolesInput {
  */
 @InputType()
 export class AssignAccountManagerInput {
-  @Field(() => [ID]) @IsArray() @ArrayNotEmpty() @IsString({ each: true })
+  @Field(() => [ID])
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsString({ each: true })
   userIds!: string[];
 
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsString()
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
   managerId?: string | null;
 }
 
@@ -665,33 +794,53 @@ export class CountryInput {
    * accepting "ma" and "MA" as different rows is how a catalog ends up with two
    * Moroccos and a support ticket nobody can explain.
    */
-  @Field() @IsString() @Matches(/^[A-Za-z]{2}$/, { message: 'code must be 2 letters' })
+  @Field()
+  @IsString()
+  @Matches(/^[A-Za-z]{2}$/, { message: 'code must be 2 letters' })
   code!: string;
 
   @Field() @IsString() @MaxLength(255) flagSvg!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) image?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  image?: string;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
 }
 
 @InputType()
 export class CityInput {
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() id?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  id?: string;
   @Field(() => Int) @IsInt() countryId!: number;
   @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameEn!: string;
   @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameAr!: string;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
-  @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) @Max(32767) sortOrder: number = 0;
+  @Field(() => Int, { defaultValue: 0 })
+  @IsInt()
+  @Min(0)
+  @Max(32767)
+  sortOrder: number = 0;
 }
 
 @InputType()
 export class AreaInput {
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() id?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  id?: string;
   @Field(() => ID) @IsNumberString() cityId!: string;
   @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameEn!: string;
   @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameAr!: string;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
-  @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) @Max(32767) sortOrder: number = 0;
+  @Field(() => Int, { defaultValue: 0 })
+  @IsInt()
+  @Min(0)
+  @Max(32767)
+  sortOrder: number = 0;
 }
 
 @InputType()
@@ -701,12 +850,24 @@ export class CategoryInput {
   @Field() @IsString() @MaxLength(150) nameEn!: string;
   @Field() @IsString() @MaxLength(150) nameRu!: string;
   /** UNIQUE. Derived from nameEn when blank, then de-duplicated server-side. */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(150) slug?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  slug?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionAr?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionEn?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionRu?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) image?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(80) icon?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  image?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  icon?: string;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
 }
@@ -717,8 +878,16 @@ export class CollectionInput {
   @Field() @IsString() @MaxLength(150) nameAr!: string;
   @Field() @IsString() @MaxLength(150) nameEn!: string;
   @Field() @IsString() @MaxLength(150) nameRu!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(150) slug?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) image?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  slug?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  image?: string;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
 }
@@ -728,16 +897,56 @@ export class BannerInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
   // Every artwork field is nullable: banners carry text baked into the image,
   // so a campaign legitimately ships one locale before the others are drawn.
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) altAr?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) altEn?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) altRu?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) imageAr?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) imageEn?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) imageRu?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) imageMobileAr?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) imageMobileEn?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) imageMobileRu?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) href?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  altAr?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  altEn?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  altRu?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  imageAr?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  imageEn?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  imageRu?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  imageMobileAr?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  imageMobileEn?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  imageMobileRu?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  href?: string;
   @Field({ defaultValue: false }) @IsBoolean() isExternal: boolean = false;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
@@ -764,27 +973,42 @@ export class RoleInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
   @Field() @IsString() @MaxLength(120) name!: string;
   /** UNIQUE machine key. Immutable after create — see the service for why. */
-  @Field() @IsString() @MaxLength(120)
-  @Matches(/^[a-z0-9-]+$/, { message: 'key must be lowercase letters, digits and dashes' })
+  @Field()
+  @IsString()
+  @MaxLength(120)
+  @Matches(/^[a-z0-9-]+$/, {
+    message: 'key must be lowercase letters, digits and dashes',
+  })
   key!: string;
   @Field() @IsString() @IsIn(['admin', 'user']) scope!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) description?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  description?: string;
   /** FULL replacement set, not a delta — see the service. */
   @Field(() => [ID], { nullable: true })
-  @IsOptional() @IsString({ each: true })
+  @IsOptional()
+  @IsString({ each: true })
   permissionIds?: string[];
 }
 
 @InputType()
 export class PermissionInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
-  @Field() @IsString() @MaxLength(120)
+  @Field()
+  @IsString()
+  @MaxLength(120)
   @Matches(/^[a-z0-9-]+\.[a-z0-9-]+$/, {
     message: 'key must look like "section.action"',
   })
   key!: string;
   @Field() @IsString() @MaxLength(60) group!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) description?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  description?: string;
 }
 
 @InputType()
@@ -798,21 +1022,40 @@ export class UserInput {
    * for every existing row. On edit, omitting it leaves the current handle
    * alone; it is never cleared, because the column is NOT NULL.
    */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(60) username?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  username?: string;
   @Field() @IsString() @MaxLength(191) email!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) phone?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string;
   /** Selected dial code, digits only. When sent, `phone` is the raw local
    * part and the server normalizes it to E.164 (see `normalizePhone`). */
   @Field({ nullable: true })
   @IsOptional()
   @Matches(/^[0-9]{1,4}$/, { message: 'phoneDialCode must be 1-4 digits' })
   phoneDialCode?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
-  @Field() @IsString() @IsIn(['draft', 'active', 'suspended', 'banned']) status!: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  countryCode?: string;
+  @Field()
+  @IsString()
+  @IsIn(['draft', 'active', 'suspended', 'banned'])
+  status!: string;
   @Field({ defaultValue: true }) @IsBoolean() twoFactorEmail: boolean = true;
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() primaryRoleId?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  primaryRoleId?: string;
   @Field(() => [ID], { nullable: true })
-  @IsOptional() @IsString({ each: true })
+  @IsOptional()
+  @IsString({ each: true })
   roleIds?: string[];
   // Deliberately NO password field. An admin setting someone else's password
   // means the credential is known to two people and the audit trail cannot tell
@@ -992,7 +1235,11 @@ export class ProductTransitionInput {
    * rejection — without it, whoever has to fix the product does not know what
    * was wrong with it.
    */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(1000) note?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
 }
 
 // ── Product create / edit ────────────────────────────────────────────────────
@@ -1015,7 +1262,11 @@ export class ProductSkuInput {
    * generates one: a 20-SKU variety matrix is not something anyone should be
    * typing codes for.
    */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) code?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  code?: string;
   /**
    * WHICH TAB THIS ROW CAME FROM. `dropshipping` is the default because a
    * product with no declared type has no place anywhere — and because every
@@ -1031,21 +1282,32 @@ export class ProductSkuInput {
    *
    * String for the same BIGINT-precision reason as `AdminProductsArgs.merchantId`.
    */
-  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  merchantId?: string;
   /**
    * Canonical `color:black|size:m`, lowercased and key-sorted. Empty string for
    * a product with no varieties, so option-less products take the identical
    * code path everywhere.
    */
-  @Field({ defaultValue: '' }) @IsString() @MaxLength(255) varietyKey: string = '';
+  @Field({ defaultValue: '' }) @IsString() @MaxLength(255) varietyKey: string =
+    '';
   /** Money as a STRING all the way to the DECIMAL column. Never a Float. */
   @Field({ nullable: true })
-  @IsOptional() @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'traderPrice must be an amount like 12.50' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/, {
+    message: 'traderPrice must be an amount like 12.50',
+  })
   traderPrice?: string;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) stock: number = 0;
-  @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) virtualStock: number = 0;
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() shippingLaneId?: number;
+  @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) virtualStock: number =
+    0;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  shippingLaneId?: number;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   /**
    * Which of the product's assigned traders this drop-shipping row belongs to
@@ -1053,7 +1315,10 @@ export class ProductSkuInput {
    * wholesale row the same way `merchantId` is required there: traders are a
    * drop-shipping concept. NULL is legal — a row need not name a trader.
    */
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() traderId?: number;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  traderId?: number;
 }
 
 @InputType()
@@ -1064,25 +1329,44 @@ export class ProductOfferInput {
   /** Origin. Informational: it selects a lane for the labels, never the price. */
   @Field(() => Int) @IsInt() shipsFromCountryId!: number;
   @Field({ nullable: true })
-  @IsOptional() @IsString()
+  @IsOptional()
+  @IsString()
   @Matches(/^\d+(\.\d{1,2})?$/)
   defaultTraderPrice?: string;
   @Field({ nullable: true })
-  @IsOptional() @IsString()
+  @IsOptional()
+  @IsString()
   @Matches(/^\d+(\.\d{1,2})?$/)
   compareAtPrice?: string;
   /** NULL = inherit the country's configured fee. ~100% NULL in practice. */
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   deliveryFeeOverride?: string;
   /** NULL = inherit CountryFee.rtoFee. Negotiated per-product return rate. */
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   rtoFeeOverride?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   callcenterFeeOverride?: string;
   /** Basis points of landed cost — 22000 = 220% = "+120%". Integers, not floats. */
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(65535)
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(65535)
   markupMinBp?: number;
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(65535)
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(65535)
   markupMaxBp?: number;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
@@ -1100,7 +1384,10 @@ export class ProductInput {
    * Agency only: create/edit this product AS that merchant. The resolver checks
    * the id is inside the agency scope; any other caller sending it is ignored.
    */
-  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  merchantId?: string;
 
   /**
    * Optimistic-concurrency token — the `updatedAt` the form was loaded with.
@@ -1115,7 +1402,11 @@ export class ProductInput {
   @Field() @IsString() @MaxLength(255) titleAr!: string;
   @Field() @IsString() @MaxLength(255) titleEn!: string;
   @Field() @IsString() @MaxLength(255) titleRu!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) slug?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  slug?: string;
 
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionAr?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionEn?: string;
@@ -1133,15 +1424,39 @@ export class ProductInput {
    * treatment as `details`/`varieties` above — a bounded VARCHAR(500) column,
    * not a user-uploaded blob, but validated the same way for consistency.
    */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) keywords?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  keywords?: string;
 
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) thumbnail?: string;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  categoryId?: number;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  thumbnail?: string;
   /** Ordered — `images[0]` is the gallery's first frame. */
-  @Field(() => [String], { defaultValue: [] }) @IsOptional() images: string[] = [];
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) video?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) badge?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) code?: string;
+  @Field(() => [String], { defaultValue: [] }) @IsOptional() images: string[] =
+    [];
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  video?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  badge?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  code?: string;
 
   // No `price`/`compareAtPrice` here on purpose: those columns are DERIVED
   // from the primary offer's rollup (AdminProductService.syncTopLevelPrice),
@@ -1221,26 +1536,50 @@ export class ProductContentInput {
   @Field() @IsString() @MaxLength(255) titleAr!: string;
   @Field() @IsString() @MaxLength(255) titleEn!: string;
   @Field() @IsString() @MaxLength(255) titleRu!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) slug?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  slug?: string;
 
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionAr?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionEn?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionRu?: string;
 
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  categoryId?: number;
   /**
    * Editorial pill (`products.badge`) — a curated VARCHAR, not an enum. The
    * Information page offers a fixed list; anything up to 120 chars is accepted
    * here. Sent verbatim, so an untouched value round-trips rather than being
    * cleared; `null`/empty stores NULL (no badge).
    */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) badge?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) thumbnail?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  badge?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  thumbnail?: string;
   /** Ordered — `images[0]` is the gallery's first frame. */
-  @Field(() => [String], { defaultValue: [] }) @IsOptional() images: string[] = [];
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) video?: string;
+  @Field(() => [String], { defaultValue: [] }) @IsOptional() images: string[] =
+    [];
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  video?: string;
   /** JSON array as a string, same tolerant treatment as everywhere else. */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) keywords?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  keywords?: string;
 
   /**
    * Sale type (012), editable from the Information page as well as the wizard.
@@ -1272,7 +1611,10 @@ export class ProductContentInput {
    * everything else on this input. Setting a trader here never retroactively
    * changes any already-stored SKU's code; only a brand-new SKU picks it up.
    */
-  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @IsInt({ each: true })
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
   traderIds?: number[];
 }
 
@@ -1289,7 +1631,11 @@ export class ProductContentInput {
 @InputType()
 export class ProductMarketSkuInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) code?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  code?: string;
   /**
    * Which table on the Markets page this row came from.
    *
@@ -1308,14 +1654,24 @@ export class ProductMarketSkuInput {
    *
    * String for BIGINT precision, like every other user id on this API.
    */
-  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
-  @Field({ defaultValue: '' }) @IsString() @MaxLength(255) varietyKey: string = '';
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  merchantId?: string;
+  @Field({ defaultValue: '' }) @IsString() @MaxLength(255) varietyKey: string =
+    '';
   /** Money as a STRING all the way to the DECIMAL column. Never a Float. */
   @Field({ nullable: true })
-  @IsOptional() @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'traderPrice must be an amount like 12.50' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/, {
+    message: 'traderPrice must be an amount like 12.50',
+  })
   traderPrice?: string;
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() shippingLaneId?: number;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  shippingLaneId?: number;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   /**
    * Real units, and what the storefront shows (defaults to equal). OPTIONAL and
@@ -1324,12 +1680,26 @@ export class ProductMarketSkuInput {
    * see `AdminProductService.widen`. Absent means "leave the warehouse alone":
    * an existing row keeps its count, a brand-new row starts at zero.
    */
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) stock?: number;
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) virtualStock?: number;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  stock?: number;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  virtualStock?: number;
   /** Perishable products only: expiry of the units this edit ADDS to this platform row. */
-  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
+  @Field(() => Date, { nullable: true })
+  @IsOptional()
+  @IsDate()
+  expiresAt?: Date | null;
   /** Same field as `ProductSkuInput.traderId` — see there. */
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() traderId?: number;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  traderId?: number;
 }
 
 @InputType()
@@ -1337,19 +1707,42 @@ export class ProductMarketOfferInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
   @Field(() => Int) @IsInt() countryId!: number;
   @Field(() => Int) @IsInt() shipsFromCountryId!: number;
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   defaultTraderPrice?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   compareAtPrice?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   deliveryFeeOverride?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   rtoFeeOverride?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/)
   callcenterFeeOverride?: string;
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(65535)
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(65535)
   markupMinBp?: number;
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(65535)
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(65535)
   markupMaxBp?: number;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
@@ -1428,9 +1821,16 @@ export class SkuStockInput {
   /** The `stock` value the page rendered. The write refuses if it moved. */
   @Field(() => Int) @IsInt() @Min(0) expectedStock!: number;
   /** Why. Free text, recorded on the activity entry — never on the row. */
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) reason?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reason?: string;
   /** Perishable products only: expiry of the units this edit ADDS to this platform row. */
-  @Field(() => Date, { nullable: true }) @IsOptional() @IsDate() expiresAt?: Date | null;
+  @Field(() => Date, { nullable: true })
+  @IsOptional()
+  @IsDate()
+  expiresAt?: Date | null;
 }
 
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;

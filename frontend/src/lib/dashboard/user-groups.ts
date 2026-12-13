@@ -40,10 +40,10 @@ export const USER_GROUPS: UserGroup[] = [
     roleKeys: ["agent", "supervisor"],
   },
   {
-    slug: "finance",
-    titleKey: "page.finance",
-    navLabelKey: "nav.finance",
-    roleKeys: ["finance", "accountant"],
+    slug: "operation",
+    titleKey: "page.operation",
+    navLabelKey: "nav.operation",
+    roleKeys: ["admin", "super-admin", "moderation"],
   },
 ];
 

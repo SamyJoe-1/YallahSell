@@ -3,7 +3,13 @@ import type { AdminUserRow, MerchantStats } from "@/lib/api/admin";
 import type { useI18n } from "@/lib/i18n";
 
 /** Cells for the Merchants page. A row without `stats` shows a dash. */
-export type MerchantRow = AdminUserRow & { stats?: MerchantStats };
+export type MerchantRow = AdminUserRow & {
+  stats?: MerchantStats;
+  /** Operation page: merchants this user is account manager of. */
+  managed?: number;
+  /** The figures are all-time rather than 48h / 30d. */
+  allTime?: boolean;
+};
 
 type T = ReturnType<typeof useI18n>["t"];
 
@@ -41,7 +47,7 @@ export function OrdersPaceCell({
 const pct = (n: number, of: number): string => (of > 0 ? `${Math.round((n / of) * 100)}%` : "—");
 
 export function RatesCell({ stats, t }: { stats?: MerchantStats; t: T }) {
-  if (!stats || stats.orders30d === 0) return dash;
+  if (!stats || stats.orders === 0) return dash;
   const rate = (label: string, value: string, color: string) => (
     <span>
       <span className="text-[var(--text-muted)]">{label}: </span>
@@ -52,7 +58,7 @@ export function RatesCell({ stats, t }: { stats?: MerchantStats; t: T }) {
     <span className="flex flex-col whitespace-nowrap text-[10.5px] leading-snug">
       <span className="flex gap-2">
         {rate(t("cell.rate.confirm"), pct(stats.confirmed, stats.confirmDenom), "text-info")}
-        {rate(t("cell.rate.cancelled"), pct(stats.cancelled, stats.orders30d), "text-danger")}
+        {rate(t("cell.rate.cancelled"), pct(stats.cancelled, stats.orders), "text-danger")}
       </span>
       <span className="flex gap-2">
         {rate(t("cell.rate.delivery"), pct(stats.delivered, stats.shipDenom), "text-success")}
