@@ -72,6 +72,7 @@ export async function fetchAgentStats(ids: string[], allTime: boolean): Promise<
     `query AdminAgentStats($ids: [ID!]!, $allTime: Boolean) {
        adminAgentStats(ids: $ids, allTime: $allTime) {
          merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
+         today { type orders calls }
        }
      }`,
     { ids, allTime },

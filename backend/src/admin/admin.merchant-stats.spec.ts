@@ -69,7 +69,10 @@ describe('AdminMerchantStatsService', () => {
 
   it('counts an agent by who holds the order and when it was assigned', async () => {
     await service.stats(['7'], false, 'agent');
-    const [sql, calls] = texts.slice(-2);
+    const [sql, calls, today] = texts.slice(-3);
+    // Today's calls join the order only for its type, never its assignee.
+    expect(today).toContain('GROUP BY c.agent_id, o.type');
+    expect(today).not.toContain('o.agent_id');
     expect(calls).toContain('FROM order_contacts');
     expect(calls).toContain("c.channel = 'phone'");
     expect(sql).toContain('GROUP BY o.agent_id');

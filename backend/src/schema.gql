@@ -69,6 +69,12 @@ type AdminActivityPageModel {
   rows: [ActivityLogRow!]!
 }
 
+type AdminAgentCallType {
+  calls: Int!
+  orders: Int!
+  type: String!
+}
+
 type AdminAgentPage {
   pageInfo: AdminPageInfo!
   rows: [AdminAgentRow!]!
@@ -313,6 +319,7 @@ type AdminMerchantStats {
   orders48h: Int!
   returned: Int!
   shipDenom: Int!
+  today: [AdminAgentCallType!]
 }
 
 type AdminOption {
@@ -7378,8 +7385,8 @@ type StockSkuRowModel {
 
 enum StockSkuSortField {
   BAND
-  CREATED
   COUNTRY
+  CREATED
   OWNERSHIP
   PRODUCT
   SKU

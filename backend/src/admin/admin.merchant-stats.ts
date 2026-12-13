@@ -9,6 +9,8 @@ import {
   DENOM_IN,
   SHIPPED_IN,
 } from '../reports/reports.sql';
+import { DatePreset } from './admin.args';
+import { resolveDateWindow } from './admin.util';
 
 /** Counts only — the Merchants page derives the pace and the percentages. */
 export interface MerchantStats {
@@ -27,6 +29,8 @@ export interface MerchantStats {
   calls48h?: number;
   calls30d?: number;
   calls?: number;
+  /** Today's phone calls by the type of the order called. Agents on a page. */
+  today?: Array<{ type: string; orders: number; calls: number }>;
 }
 
 interface CallRow {
@@ -180,6 +184,10 @@ export class AdminMerchantStatsService {
       by === 'agent'
         ? await this.calls(ids, since48h, allTime ? null : since30d, since30d)
         : new Map<string, CallRow>();
+    const today =
+      by === 'agent' && ids
+        ? await this.callsToday(ids)
+        : new Map<string, NonNullable<MerchantStats['today']>>();
     // A merchant with no orders still gets a row: "0 in 48h" is what makes them Idle.
     // An agent can have called without holding an order in the window.
     const every = [...new Set([...found.keys(), ...calls.keys()])];
@@ -199,8 +207,46 @@ export class AdminMerchantStatsService {
         calls48h: Number(calls.get(id)?.calls48h ?? 0),
         calls30d: Number(calls.get(id)?.calls30d ?? 0),
         calls: Number(calls.get(id)?.calls ?? 0),
+        today: today.get(id) ?? [],
       };
     });
+  }
+
+  /**
+   * Who called is `order_contacts.agent_id` — the order's assignee plays no
+   * part. The order is joined only for its type.
+   */
+  private async callsToday(
+    ids: string[],
+  ): Promise<Map<string, NonNullable<MerchantStats['today']>>> {
+    const { gte } = resolveDateWindow(DatePreset.today);
+    const rows = await this.db.$queryRaw<
+      Array<{ agent_id: bigint; type: string; orders: unknown; calls: unknown }>
+    >(Prisma.sql`
+      SELECT
+        c.agent_id                 AS agent_id,
+        o.type                     AS type,
+        COUNT(DISTINCT c.order_id) AS orders,
+        COUNT(*)                   AS calls
+      FROM order_contacts c
+      JOIN orders o ON o.id = c.order_id
+      WHERE c.channel = 'phone'
+        AND c.agent_id IN (${Prisma.join(ids.map((i) => BigInt(i)))})
+        AND c.occurred_at >= ${gte}
+      GROUP BY c.agent_id, o.type
+    `);
+    const found = new Map<string, NonNullable<MerchantStats['today']>>();
+    for (const r of rows) {
+      const id = String(r.agent_id);
+      const list = found.get(id) ?? [];
+      list.push({
+        type: r.type,
+        orders: Number(r.orders),
+        calls: Number(r.calls),
+      });
+      found.set(id, list);
+    }
+    return found;
   }
 
   /** Served by idx_contacts_agent. `from` = null counts every call. */

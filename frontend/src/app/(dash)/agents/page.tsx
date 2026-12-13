@@ -9,6 +9,7 @@ import {
   RatesCell,
   RegisteredCell,
 } from "../users/merchant-cells";
+import { CallSpreadAlert } from "./CallSpreadAlert";
 import { DataTable } from "@/components/table/DataTable";
 import { EditIcon, TwoLine, Pill } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
@@ -122,6 +123,9 @@ export default function AgentsPage() {
               primary={
                 <span>
                   {fullName(u)}
+                  <span className="ms-1.5 inline-block align-middle">
+                    <CallSpreadAlert today={u.stats?.today} name={fullName(u)} />
+                  </span>
                   {u.isSelf && (
                     <span className="ms-1.5 rounded bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
                       You

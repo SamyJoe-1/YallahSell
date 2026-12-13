@@ -216,9 +216,18 @@ export class OrderItemsService {
       }
       total = total.add(lineTotal);
     }
+    const rounded = total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    const { finalTotal } = await tx.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { finalTotal: true },
+    });
     await tx.order.update({
       where: { id: order.id },
-      data: { primaryTotal: total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP) },
+      // Same floor as setPrimaryTotal: never leave final below the new total.
+      data: {
+        primaryTotal: rounded,
+        ...(finalTotal?.lessThan(rounded) ? { finalTotal: rounded } : {}),
+      },
     });
   }
 
@@ -853,11 +862,17 @@ export class OrderItemsService {
 
       const before = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
-        select: { primaryTotal: true },
+        select: { primaryTotal: true, finalTotal: true },
       });
       await tx.order.update({
         where: { id: orderId },
-        data: { primaryTotal: value },
+        // ck_orders_final_floor is checked per statement: a saved final price
+        // below the new total must rise in this same write. recompute() then
+        // re-bases it on primary + lift.
+        data: {
+          primaryTotal: value,
+          ...(before.finalTotal?.lessThan(value) ? { finalTotal: value } : {}),
+        },
       });
       // Payment-ON fee-profile order: the lift (possibly set through the Final
       // price) stays; the final price follows as primary + lift.
