@@ -52,6 +52,15 @@ function CheckIcon() {
   );
 }
 
+function BoxIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5Z" />
+      <path d="M3 7.5 12 12l9-4.5M12 12v9" />
+    </svg>
+  );
+}
+
 function PhoneIcon() {
   return (
     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -175,7 +184,14 @@ export default function AgentsPage() {
         render: (u) => {
           const s = u.stats;
           if (!s) return "—";
-          const orders = { tone: "info" as const };
+          const orders = {
+            tone: "info" as const,
+            icon: (
+              <span title={t("col.ordersAll")} aria-label={t("col.ordersAll")} role="img">
+                <BoxIcon />
+              </span>
+            ),
+          };
           const calls = {
             tone: "warning" as const,
             icon: (
