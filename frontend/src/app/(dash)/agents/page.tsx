@@ -124,7 +124,12 @@ export default function AgentsPage() {
                 <span>
                   {fullName(u)}
                   <span className="ms-1.5 inline-block align-middle">
-                    <CallSpreadAlert today={u.stats?.today} name={fullName(u)} />
+                    <CallSpreadAlert
+                    agentId={u.id}
+                    today={u.stats?.today}
+                    uncalled={u.stats?.uncalled}
+                    name={fullName(u)}
+                  />
                   </span>
                   {u.isSelf && (
                     <span className="ms-1.5 rounded bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">

@@ -119,6 +119,18 @@ export class AdminAgentCallTypeModel {
   @Field(() => Int) calls!: number;
 }
 
+@ObjectType('AdminAgentUncalled')
+export class AdminAgentUncalledModel {
+  @Field() type!: string;
+  @Field(() => Int) orders!: number;
+}
+
+@ObjectType('AdminAgentUncalledOrder')
+export class AdminAgentUncalledOrderModel {
+  @Field() id!: string;
+  @Field() status!: string;
+}
+
 @ObjectType('AdminMerchantStats')
 export class AdminMerchantStatsModel {
   @Field() merchantId!: string;
@@ -136,6 +148,8 @@ export class AdminMerchantStatsModel {
   @Field(() => Int, { nullable: true }) calls?: number;
   @Field(() => [AdminAgentCallTypeModel], { nullable: true })
   today?: AdminAgentCallTypeModel[];
+  @Field(() => [AdminAgentUncalledModel], { nullable: true })
+  uncalled?: AdminAgentUncalledModel[];
 }
 
 @ObjectType('AdminManagedCount')

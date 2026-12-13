@@ -236,6 +236,19 @@ export class AdminAgentsService {
     );
   }
 
+  /** Which assigned orders of one type this agent's team member never phoned. */
+  async uncalledOrders(
+    agentId: string,
+    type: string,
+  ): Promise<Array<{ id: string; status: string }>> {
+    const member = await this.prisma.user.findFirst({
+      where: { id: BigInt(agentId), ...agentTeamWhere() },
+      select: { id: true },
+    });
+    if (!member) throw AppException.notFound('That account does not exist.');
+    return this.stats.uncalledOrders(agentId, type);
+  }
+
   async one(id: bigint, viewerId: bigint): Promise<AdminAgentRowModel> {
     const row = await this.reads.read('agents.one', { id: String(id) }, [], async () => {
       const u = await this.prisma.user.findFirst({

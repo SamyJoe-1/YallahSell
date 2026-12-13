@@ -15,7 +15,10 @@ import {
   SetAgentPasswordInput,
   UpdateAgentInput,
 } from './admin.agents.dto';
-import { AdminMerchantStatsModel } from './admin.models';
+import {
+  AdminAgentUncalledOrderModel,
+  AdminMerchantStatsModel,
+} from './admin.models';
 
 /**
  * The Agents page API. Four grants, each its own key so a role can be given
@@ -54,6 +57,20 @@ export class AdminAgentsResolver {
       throw AppException.validation('Invalid agent ids.');
     }
     return this.agents.orderStats(ids, allTime ?? false);
+  }
+
+  /** The orders behind a "never called" count. */
+  @Query(() => [AdminAgentUncalledOrderModel])
+  @Permissions('agents.view', 'agents.viewReports')
+  adminAgentUncalledOrders(
+    @Args('id', { type: () => ID }) id: string,
+    @Args('type') type: string,
+  ): Promise<AdminAgentUncalledOrderModel[]> {
+    const types = ['call_center', 'full_operation', 'drop_shipping'];
+    if (!/^\d{1,18}$/.test(id) || !types.includes(type)) {
+      throw AppException.validation('Invalid agent or order type.');
+    }
+    return this.agents.uncalledOrders(id, type);
   }
 
   @Query(() => AdminAgentRowModel)

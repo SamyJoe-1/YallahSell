@@ -73,12 +73,27 @@ export async function fetchAgentStats(ids: string[], allTime: boolean): Promise<
        adminAgentStats(ids: $ids, allTime: $allTime) {
          merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
          today { type orders calls }
+         uncalled { type orders }
        }
      }`,
     { ids, allTime },
     { auth: true },
   );
   return res.adminAgentStats;
+}
+
+export async function fetchAgentUncalledOrders(
+  id: string,
+  type: string,
+): Promise<Array<{ id: string; status: string }>> {
+  const res = await gql<{ adminAgentUncalledOrders: Array<{ id: string; status: string }> }>(
+    `query AdminAgentUncalledOrders($id: ID!, $type: String!) {
+       adminAgentUncalledOrders(id: $id, type: $type) { id status }
+     }`,
+    { id, type },
+    { auth: true },
+  );
+  return res.adminAgentUncalledOrders;
 }
 
 export async function fetchAgent(id: string): Promise<AgentRow> {

@@ -152,6 +152,7 @@ export interface MerchantStats {
   calls30d?: number;
   calls?: number;
   today?: Array<{ type: string; orders: number; calls: number }>;
+  uncalled?: Array<{ type: string; orders: number }>;
 }
 
 export async function fetchManagedCounts(
