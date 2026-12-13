@@ -5,9 +5,10 @@ import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Avatar } from "@/components/profile/Avatar";
-import { DateCell, Pill, StatusPill } from "@/components/table/cells";
+import { DateCell, TwoLine } from "@/components/table/cells";
 import { CountryFlag } from "@/lib/flag";
-import { fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { fetchMerchantStats, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { MerchantStatusCell, type MerchantRow } from "./merchant-cells";
 import { useI18n } from "@/lib/i18n";
 
 const PER_PAGE = 50;
@@ -26,7 +27,7 @@ export function ManagedMerchantsModal({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const [rows, setRows] = React.useState<AdminUserRow[]>([]);
+  const [rows, setRows] = React.useState<MerchantRow[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
   // The parent keys this component by manager, so state starts fresh for each.
@@ -40,6 +41,12 @@ export function ManagedMerchantsModal({
     const q = new URLSearchParams({ accountManagerId: managerId, page: String(page), perPage: String(PER_PAGE) });
     for (const k of roleKeys) q.append("roleKeys", k);
     fetchUsers(q)
+      .then(async (res) => {
+        // Same status rule as the Merchants page, which needs their 48h orders.
+        const stats = await fetchMerchantStats(res.rows.map((r) => r.id)).catch(() => []);
+        const byId = new Map(stats.map((x) => [x.merchantId, x]));
+        return { ...res, rows: res.rows.map((r): MerchantRow => ({ ...r, stats: byId.get(r.id) })) };
+      })
       .then((res) => {
         if (!alive) return;
         setRows((prev) => (page === 1 ? res.rows : [...prev, ...res.rows]));
@@ -72,28 +79,36 @@ export function ManagedMerchantsModal({
         {rows.map((u) => (
           <li
             key={u.id}
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[var(--border)] px-3 py-2.5"
+            // Fixed tracks from `sm` up, so every card's columns line up.
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[var(--border)] px-3 py-2.5 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_5.5rem_5.5rem]"
           >
-            <Avatar src={u.avatar} firstName={u.firstName} lastName={u.lastName} username={u.username} size={36} />
-            <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <Link href={`/users/${u.id}`} className="truncate text-sm font-semibold hover:underline">
-                {name(u)}
-              </Link>
-              <span className="truncate text-xs text-[var(--text-muted)]">
-                #{u.id} @{u.username}
-                {u.storeName ? ` · ${u.storeName}` : ""}
+            {/* The table's User cell, so it looks the same as on Merchants. */}
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <Avatar src={u.avatar} firstName={u.firstName} lastName={u.lastName} username={u.username} size={28} />
+              <TwoLine
+                primary={
+                  <Link href={`/users/${u.id}`} className="hover:text-[var(--color-primary)] hover:underline">
+                    {name(u)}
+                  </Link>
+                }
+                secondary={`#${u.id} @${u.username}`}
+              />
+            </span>
+            <span className="flex min-w-0 items-center gap-2">
+              {/* Flag beside the contact, as in the table's Contact column. */}
+              <CountryFlag code={u.countryCode} className="shrink-0 rounded-[2px] ring-1 ring-black/10 dark:ring-white/15" size={18} />
+              <span className="flex min-w-0 flex-col text-xs leading-tight">
+                {u.email && <span className="truncate">{u.email}</span>}
+                {u.phone && (
+                  <span dir="ltr" className="text-start text-[var(--text-muted)]">
+                    {u.phone}
+                  </span>
+                )}
               </span>
             </span>
-            <span className="flex min-w-0 flex-col text-xs leading-tight">
-              {u.email && <span className="truncate">{u.email}</span>}
-              {u.phone && (
-                <span dir="ltr" className="text-[var(--text-muted)]">
-                  {u.phone}
-                </span>
-              )}
+            <span className="justify-self-start">
+              <MerchantStatusCell row={u} t={t} />
             </span>
-            {u.countryCode && <CountryFlag code={u.countryCode} />}
-            {u.active ? <StatusPill status={u.status} /> : <Pill tone="danger">{t("users.access.disabled")}</Pill>}
             <DateCell iso={u.createdAt} />
           </li>
         ))}
