@@ -69,7 +69,9 @@ describe('AdminMerchantStatsService', () => {
 
   it('counts an agent by who holds the order and when it was assigned', async () => {
     await service.stats(['7'], false, 'agent');
-    const sql = texts[texts.length - 1];
+    const [sql, calls] = texts.slice(-2);
+    expect(calls).toContain('FROM order_contacts');
+    expect(calls).toContain("c.channel = 'phone'");
     expect(sql).toContain('GROUP BY o.agent_id');
     expect(sql).toContain('o.assigned_at >=');
     expect(sql).not.toContain('o.merchant_id');

@@ -51,6 +51,14 @@ function CheckIcon() {
   );
 }
 
+function PhoneIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z" />
+    </svg>
+  );
+}
+
 function ChartIcon() {
   return (
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -160,9 +168,43 @@ export default function AgentsPage() {
       {
         key: "orders48h",
         sortable: true,
-        label: t(allTime ? "col.ordersAll" : "col.orders48h"),
-        render: (u) =>
-          u.allTime && u.stats ? <Num>{u.stats.orders}</Num> : <OrdersPaceCell stats={u.stats} t={t} />,
+        label: t(allTime ? "col.ordersCallsAll" : "col.ordersCalls48h"),
+        // Two lines in one cell: assigned orders, then the calls logged, each
+        // against its own 30-day daily average.
+        render: (u) => {
+          const s = u.stats;
+          if (!s) return "—";
+          // The phone icon marks the calls line; orders keeps an empty slot so
+          // the numbers line up.
+          const line = (mark: React.ReactNode, value: React.ReactNode) => (
+            <span className="flex items-center gap-1.5">
+              <span className="flex w-3.5 justify-center text-[var(--text-muted)]">{mark}</span>
+              {value}
+            </span>
+          );
+          return (
+            <span className="flex flex-col gap-0.5">
+              {line(
+                null,
+                u.allTime ? <Num>{s.orders}</Num> : <OrdersPaceCell stats={s} t={t} />,
+              )}
+              {line(
+                <span title={t("cell.calls")} aria-label={t("cell.calls")} role="img">
+                  <PhoneIcon />
+                </span>,
+                u.allTime ? (
+                  <Num>{s.calls ?? 0}</Num>
+                ) : (
+                  <OrdersPaceCell
+                    stats={{ orders48h: s.calls48h ?? 0, orders30d: s.calls30d ?? 0 }}
+                    t={t}
+                    hint="cell.callsPace"
+                  />
+                ),
+              )}
+            </span>
+          );
+        },
       },
       {
         key: "stats30d",

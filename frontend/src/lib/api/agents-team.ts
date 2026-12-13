@@ -71,7 +71,7 @@ export async function fetchAgentStats(ids: string[], allTime: boolean): Promise<
   const res = await gql<{ adminAgentStats: MerchantStats[] }>(
     `query AdminAgentStats($ids: [ID!]!, $allTime: Boolean) {
        adminAgentStats(ids: $ids, allTime: $allTime) {
-         merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned
+         merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
        }
      }`,
     { ids, allTime },

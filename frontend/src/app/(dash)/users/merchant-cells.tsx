@@ -22,9 +22,12 @@ const dash = <span className="text-xs text-[var(--text-muted)]">—</span>;
 export function OrdersPaceCell({
   stats,
   t,
+  hint = "cell.ordersPace",
 }: {
   stats?: Pick<MerchantStats, "orders48h" | "orders30d">;
   t: T;
+  /** Tooltip, with `{n}` and `{avg}`. */
+  hint?: "cell.ordersPace" | "cell.callsPace";
 }) {
   if (!stats) return dash;
   const daily = stats.orders30d / 30;
@@ -32,7 +35,7 @@ export function OrdersPaceCell({
   return (
     <span
       className="flex items-center gap-1.5 whitespace-nowrap"
-      title={t("cell.ordersPace", { n: stats.orders48h, avg: Math.round(daily * 10) / 10 })}
+      title={t(hint, { n: stats.orders48h, avg: Math.round(daily * 10) / 10 })}
     >
       <span className="text-sm font-semibold tabular-nums">{stats.orders48h}</span>
       {change !== null && (

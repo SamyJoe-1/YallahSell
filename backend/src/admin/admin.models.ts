@@ -124,6 +124,9 @@ export class AdminMerchantStatsModel {
   @Field(() => Int) shipDenom!: number;
   @Field(() => Int) delivered!: number;
   @Field(() => Int) returned!: number;
+  @Field(() => Int, { nullable: true }) calls48h?: number;
+  @Field(() => Int, { nullable: true }) calls30d?: number;
+  @Field(() => Int, { nullable: true }) calls?: number;
 }
 
 @ObjectType('AdminManagedCount')

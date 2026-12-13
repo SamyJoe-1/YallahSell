@@ -147,6 +147,10 @@ export interface MerchantStats {
   shipDenom: number;
   delivered: number;
   returned: number;
+  /** Phone calls logged. Agents only. */
+  calls48h?: number;
+  calls30d?: number;
+  calls?: number;
 }
 
 export async function fetchManagedCounts(

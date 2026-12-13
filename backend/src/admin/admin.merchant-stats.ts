@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
-import { REPORTS_CACHE_NS } from '../orders/orders.cache';
+import { AGENT_PERF_CACHE_NS, REPORTS_CACHE_NS } from '../orders/orders.cache';
 import {
   CONFIRMATION_ELIGIBLE,
   DENOM_IN,
@@ -23,6 +23,17 @@ export interface MerchantStats {
   shipDenom: number;
   delivered: number;
   returned: number;
+  /** Phone calls the agent logged: last 48h, 30 days, rate window. Agents only. */
+  calls48h?: number;
+  calls30d?: number;
+  calls?: number;
+}
+
+interface CallRow {
+  agent_id: bigint;
+  calls48h: unknown;
+  calls30d: unknown;
+  calls: unknown;
 }
 
 interface Row {
@@ -85,7 +96,7 @@ export class AdminMerchantStatsService {
     const wanted = [...new Set(ids)].sort();
     if (wanted.length === 0) return [];
     const hour = Math.floor(Date.now() / HOUR);
-    const version = await this.cache.version(REPORTS_CACHE_NS);
+    const version = await this.version(by);
     const digest = createHash('sha1')
       .update(wanted.join(','))
       .digest('base64url')
@@ -107,11 +118,18 @@ export class AdminMerchantStatsService {
     by: StatsOwner = 'merchant',
   ): Promise<MerchantStats[]> {
     const hour = Math.floor(Date.now() / HOUR);
-    const version = await this.cache.version(REPORTS_CACHE_NS);
+    const version = await this.version(by);
     const key = `rpt:v${version}:${OWNER[by].tag}:${hour}:${allTime ? 'ever:' : ''}all`;
     return this.cache.getOrLoad(key, 3600, () =>
       this.load(null, hour * HOUR, allTime, by),
     );
+  }
+
+  /** A logged call bumps only the agent-performance namespace, not reports. */
+  private async version(by: StatsOwner): Promise<string> {
+    const reports = await this.cache.version(REPORTS_CACHE_NS);
+    if (by !== 'agent') return String(reports);
+    return `${reports}.${await this.cache.version(AGENT_PERF_CACHE_NS)}`;
   }
 
   /** Changes whenever the numbers can, for callers that cache what they derive. */
@@ -158,8 +176,14 @@ export class AdminMerchantStatsService {
     `);
 
     const found = new Map(rows.map((r) => [String(r.merchant_id), r]));
+    const calls =
+      by === 'agent'
+        ? await this.calls(ids, since48h, allTime ? null : since30d, since30d)
+        : new Map<string, CallRow>();
     // A merchant with no orders still gets a row: "0 in 48h" is what makes them Idle.
-    return (ids ?? [...found.keys()]).map((id) => {
+    // An agent can have called without holding an order in the window.
+    const every = [...new Set([...found.keys(), ...calls.keys()])];
+    return (ids ?? every).map((id) => {
       const r = found.get(id);
       return {
         merchantId: id,
@@ -172,7 +196,32 @@ export class AdminMerchantStatsService {
         shipDenom: Number(r?.ship_denom ?? 0),
         delivered: Number(r?.delivered ?? 0),
         returned: Number(r?.returned ?? 0),
+        calls48h: Number(calls.get(id)?.calls48h ?? 0),
+        calls30d: Number(calls.get(id)?.calls30d ?? 0),
+        calls: Number(calls.get(id)?.calls ?? 0),
       };
     });
+  }
+
+  /** Served by idx_contacts_agent. `from` = null counts every call. */
+  private async calls(
+    ids: string[] | null,
+    since48h: Date,
+    from: Date | null,
+    since30d: Date,
+  ): Promise<Map<string, CallRow>> {
+    const rows = await this.db.$queryRaw<CallRow[]>(Prisma.sql`
+      SELECT
+        c.agent_id                          AS agent_id,
+        SUM(c.occurred_at >= ${since48h})   AS calls48h,
+        SUM(c.occurred_at >= ${since30d})   AS calls30d,
+        COUNT(*)                            AS calls
+      FROM order_contacts c
+      WHERE c.channel = 'phone' AND c.agent_id IS NOT NULL
+        ${ids ? Prisma.sql`AND c.agent_id IN (${Prisma.join(ids.map((i) => BigInt(i)))})` : Prisma.empty}
+        ${from ? Prisma.sql`AND c.occurred_at >= ${from}` : Prisma.empty}
+      GROUP BY c.agent_id
+    `);
+    return new Map(rows.map((r) => [String(r.agent_id), r]));
   }
 }
