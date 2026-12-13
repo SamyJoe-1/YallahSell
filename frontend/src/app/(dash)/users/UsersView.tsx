@@ -526,6 +526,8 @@ export function UsersView({
         key: "managesIds",
         label: t("col.merchants"),
         kind: "asyncmultiselect",
+        // A normal one-column field, not the multiselect's full-width row.
+        inlineCell: true,
         loadOptions: loadMerchantOptions,
         resolveLabel: (v: string) => referrerLabels.current.get(v),
         placeholder: t("col.merchants"),

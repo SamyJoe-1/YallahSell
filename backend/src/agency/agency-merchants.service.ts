@@ -32,6 +32,7 @@ const ROW_SELECT = {
   status: true,
   active: true,
   createdAt: true,
+  updatedAt: true,
   roleId: true,
   roles: { select: { roleId: true, role: { select: { key: true, name: true } } } },
 } satisfies Prisma.UserSelect;
@@ -324,6 +325,7 @@ export class AgencyMerchantsService {
       status: u.status,
       active: u.active,
       createdAt: u.createdAt.toISOString(),
+      updatedAt: u.updatedAt.toISOString(),
       isSelf: false,
     };
   }

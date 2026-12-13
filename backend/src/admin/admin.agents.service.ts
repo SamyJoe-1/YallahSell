@@ -14,6 +14,11 @@ import {
 } from '../authz/agent-team';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AdminCrudService } from './admin.crud.service';
+import {
+  AdminMerchantStatsService,
+  MerchantStats,
+} from './admin.merchant-stats';
+import { AuthzService } from '../authz/authz.service';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
 import {
   AdminAgentPageModel,
@@ -38,6 +43,7 @@ const ROW_SELECT = {
   status: true,
   active: true,
   createdAt: true,
+  updatedAt: true,
   roleId: true,
   roles: { select: { roleId: true, role: { select: { key: true, name: true } } } },
 } satisfies Prisma.UserSelect;
@@ -111,17 +117,50 @@ export class AdminAgentsService {
     private readonly crud: AdminCrudService,
     private readonly tokens: TokenService,
     private readonly activity: ActivityService,
+    private readonly stats: AdminMerchantStatsService,
+    private readonly authz: AuthzService,
   ) {}
 
   // -- reads ------------------------------------------------------------------
 
   async list(args: AdminAgentsArgs, viewerId: bigint): Promise<AdminAgentPageModel> {
     const where = this.buildWhere(args);
+    // Order figures (sort, Active/Idle) need the report grant: the order of
+    // the rows would otherwise reveal them.
+    const byIdle = args.status === 'idle' || args.status === 'busy';
+    const wanted = args.sort === 'orders48h' || args.sort === 'stats30d';
+    const granted =
+      (byIdle || wanted) &&
+      (await this.authz.hasAll(viewerId, ['agents.viewReports']));
+    if (byIdle) {
+      if (!granted) throw AppException.forbidden();
+      const busy = (await this.stats.all(false, 'agent'))
+        .filter((s) => s.orders48h > 0)
+        .map((s) => BigInt(s.merchantId));
+      where.status = 'active';
+      where.active = true;
+      // Alongside `agentTeamWhere()` and the other filters, never over them.
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        { id: args.status === 'busy' ? { in: busy } : { notIn: busy } },
+      ];
+    }
+    const sort = wanted && granted ? args.sort : null;
     const page = await this.reads.read(
       'agents.list',
-      { where, sort: args.sort, dir: args.dir, page: args.page, perPage: args.perPage },
+      {
+        where,
+        sort: args.sort,
+        dir: args.dir,
+        period: args.period,
+        page: args.page,
+        perPage: args.perPage,
+        // Order writes do not bump the admin namespace.
+        stats: sort ? await this.stats.stamp() : undefined,
+      },
       [],
       async () => {
+        if (sort) return this.rankedPage(args, where, sort);
         const total = await this.prisma.user.count({ where });
         const { skip, take, info } = paginate(args, total);
         const rows = await this.prisma.user.findMany({
@@ -136,6 +175,65 @@ export class AdminAgentsService {
       },
     );
     return { ...page, rows: page.rows.map((r) => ({ ...r, isSelf: r.id === String(viewerId) })) };
+  }
+
+  /** One page ordered by order figures, which live in the other database. */
+  private async rankedPage(
+    args: AdminAgentsArgs,
+    where: Prisma.UserWhereInput,
+    sort: string,
+  ): Promise<AdminAgentPageModel> {
+    const allTime = args.period === 'all';
+    const [found, activity] = await Promise.all([
+      this.prisma.user.findMany({ where, select: { id: true } }),
+      this.stats.all(allTime, 'agent'),
+    ]);
+    const byId = new Map(activity.map((s) => [s.merchantId, s]));
+    // Nothing shipped has no delivery rate, and sorts last either way.
+    const key = (id: bigint): number | null => {
+      const s = byId.get(String(id));
+      if (sort === 'orders48h') {
+        return (allTime ? s?.orders : s?.orders48h) ?? 0;
+      }
+      return s && s.shipDenom > 0 ? s.delivered / s.shipDenom : null;
+    };
+    const sign = args.dir === 'asc' ? 1 : -1;
+    const ordered = found
+      .map((u) => ({ id: u.id, key: key(u.id) }))
+      .sort((a, b) => {
+        if (a.key === null || b.key === null) {
+          if (a.key !== b.key) return a.key === null ? 1 : -1;
+        } else if (a.key !== b.key) {
+          return (a.key - b.key) * sign;
+        }
+        return a.id < b.id ? 1 : -1;
+      });
+    const { skip, take, info } = paginate(args, ordered.length);
+    const ids = ordered.slice(skip, skip + take).map((o) => o.id);
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: ROW_SELECT,
+    });
+    const loaded = new Map(rows.map((r) => [r.id, r]));
+    const page = ids.flatMap((id) => loaded.get(id) ?? []);
+    const creators = await this.creators(ids);
+    return {
+      rows: page.map((u) => this.toRow(u, creators)),
+      pageInfo: info,
+    };
+  }
+
+  /** Order figures for agents on one page; ids outside the team are dropped. */
+  async orderStats(ids: string[], allTime: boolean): Promise<MerchantStats[]> {
+    const team = await this.prisma.user.findMany({
+      where: { id: { in: ids.map((i) => BigInt(i)) }, ...agentTeamWhere() },
+      select: { id: true },
+    });
+    return this.stats.stats(
+      team.map((u) => String(u.id)),
+      allTime,
+      'agent',
+    );
   }
 
   async one(id: bigint, viewerId: bigint): Promise<AdminAgentRowModel> {
@@ -389,7 +487,9 @@ export class AdminAgentsService {
       and.push({ roles: { some: { role: { key: args.roleKey } } } });
     }
     if (and.length) where.AND = and;
-    if (args.status) where.status = args.status as Prisma.UserWhereInput['status'];
+    // `busy` / `idle` are not columns; `list` turns them into an id filter.
+    if (args.status && args.status !== 'busy' && args.status !== 'idle')
+      where.status = args.status as Prisma.UserWhereInput['status'];
     if (args.active !== undefined) where.active = args.active;
     return where;
   }
@@ -446,6 +546,7 @@ export class AdminAgentsService {
       status: u.status,
       active: u.active,
       createdAt: u.createdAt.toISOString(),
+      updatedAt: u.updatedAt.toISOString(),
       createdByLabel: creators.get(String(u.id)),
       isSelf: false,
     };

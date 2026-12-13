@@ -51,6 +51,7 @@ export class AdminAgentRowModel {
   @Field() status!: string;
   @Field() active!: boolean;
   @Field() createdAt!: string;
+  @Field() updatedAt!: string;
   /** Who created the account, when the audit trail knows. */
   @Field({ nullable: true }) createdByLabel?: string;
   /** True for the caller's own row — computed per request, never cached. */
@@ -65,6 +66,12 @@ export class AdminAgentPageModel {
 
 @ArgsType()
 export class AdminAgentsArgs extends AdminListArgs {
+  /** Order sorts and figures over all time instead of 48h / 30d. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['all'])
+  period?: string;
+
   @Field({ nullable: true })
   @IsOptional()
   @IsString()

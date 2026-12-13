@@ -4,8 +4,10 @@ import type { CacheService } from '../cache/cache.service';
 
 describe('AdminMerchantStatsService', () => {
   const queries: unknown[][] = [];
+  const texts: string[] = [];
   const db = {
-    $queryRaw: (sql: { values: unknown[] }) => {
+    $queryRaw: (sql: { values: unknown[]; sql: string }) => {
+      texts.push(sql.sql);
       queries.push(sql.values);
       return Promise.resolve([
         { merchant_id: 7n, orders48h: '20', orders30d: 360n, delivered: '4' },
@@ -63,5 +65,13 @@ describe('AdminMerchantStatsService', () => {
     const before = queries.length;
     expect(await service.stats([])).toEqual([]);
     expect(queries.length).toBe(before);
+  });
+
+  it('counts an agent by who holds the order and when it was assigned', async () => {
+    await service.stats(['7'], false, 'agent');
+    const sql = texts[texts.length - 1];
+    expect(sql).toContain('GROUP BY o.agent_id');
+    expect(sql).toContain('o.assigned_at >=');
+    expect(sql).not.toContain('o.merchant_id');
   });
 });

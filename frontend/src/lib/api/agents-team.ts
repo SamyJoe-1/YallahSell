@@ -1,5 +1,6 @@
 import { gql } from "../graphql";
 import type { PageInfo, TablePage } from "@/components/table/types";
+import type { MerchantStats } from "./admin";
 
 /**
  * The Agents page API (supervisor-facing). Every call is gated server-side by
@@ -23,6 +24,7 @@ export interface AgentRow {
   /** The account kill-switch. */
   active: boolean;
   createdAt: string;
+  updatedAt: string;
   /** Who created it, when the audit trail knows. */
   createdByLabel?: string | null;
   /** The caller's own row. */
@@ -30,17 +32,17 @@ export interface AgentRow {
 }
 
 const ROW = `id username firstName lastName email phone avatar countryCode
-  accountRoleKey accountRoleName status active createdAt createdByLabel isSelf`;
+  accountRoleKey accountRoleName status active createdAt updatedAt createdByLabel isSelf`;
 const PAGE_INFO = `pageInfo { page perPage total totalPages from to clamped }`;
 
 export async function fetchAgents(q: URLSearchParams): Promise<TablePage<AgentRow>> {
   const res = await gql<{ adminAgents: { rows: AgentRow[]; pageInfo: PageInfo } }>(
     `query AdminAgents($page: Int, $perPage: Int, $search: String, $sort: String,
                        $dir: SortDir, $datePreset: DatePreset, $dateFrom: String,
-                       $dateTo: String, $status: String, $active: Boolean, $roleKey: String) {
+                       $dateTo: String, $status: String, $active: Boolean, $roleKey: String, $period: String) {
        adminAgents(page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir,
                    datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo,
-                   status: $status, active: $active, roleKey: $roleKey) {
+                   status: $status, active: $active, roleKey: $roleKey, period: $period) {
          rows { ${ROW} }
          ${PAGE_INFO}
        }
@@ -51,9 +53,11 @@ export async function fetchAgents(q: URLSearchParams): Promise<TablePage<AgentRo
       search: q.get("search") || undefined,
       sort: q.get("sort") || undefined,
       dir: q.get("dir") === "asc" ? "asc" : "desc",
-      datePreset: q.get("datePreset") || undefined,
-      dateFrom: q.get("dateFrom") || undefined,
-      dateTo: q.get("dateTo") || undefined,
+      // The table names these `date` / `from` / `to`.
+      datePreset: q.get("date") || undefined,
+      dateFrom: q.get("from") || undefined,
+      dateTo: q.get("to") || undefined,
+      period: q.get("period") || undefined,
       status: q.get("status") || undefined,
       active: q.get("active") === "true" ? true : q.get("active") === "false" ? false : undefined,
       roleKey: q.get("roleKey") || undefined,
@@ -61,6 +65,19 @@ export async function fetchAgents(q: URLSearchParams): Promise<TablePage<AgentRo
     { auth: true },
   );
   return res.adminAgents;
+}
+
+export async function fetchAgentStats(ids: string[], allTime: boolean): Promise<MerchantStats[]> {
+  const res = await gql<{ adminAgentStats: MerchantStats[] }>(
+    `query AdminAgentStats($ids: [ID!]!, $allTime: Boolean) {
+       adminAgentStats(ids: $ids, allTime: $allTime) {
+         merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned
+       }
+     }`,
+    { ids, allTime },
+    { auth: true },
+  );
+  return res.adminAgentStats;
 }
 
 export async function fetchAgent(id: string): Promise<AgentRow> {

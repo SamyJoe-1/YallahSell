@@ -69,7 +69,13 @@ export function RatesCell({ stats, t }: { stats?: MerchantStats; t: T }) {
 }
 
 /** Disabled wins; an active account with nothing in 48h is "Idle". */
-export function MerchantStatusCell({ row, t }: { row: MerchantRow; t: T }) {
+export function MerchantStatusCell({
+  row,
+  t,
+}: {
+  row: Pick<MerchantRow, "active" | "status" | "stats">;
+  t: T;
+}) {
   if (!row.active) return <Pill tone="danger">{t("users.access.disabled")}</Pill>;
   if (row.status === "active" && row.stats?.orders48h === 0) {
     return (
@@ -81,7 +87,13 @@ export function MerchantStatusCell({ row, t }: { row: MerchantRow; t: T }) {
   return <StatusPill status={row.status} />;
 }
 
-export function RegisteredCell({ row, t }: { row: MerchantRow; t: T }) {
+export function RegisteredCell({
+  row,
+  t,
+}: {
+  row: Pick<MerchantRow, "createdAt" | "updatedAt">;
+  t: T;
+}) {
   return (
     <span className="flex flex-col leading-tight">
       <DateCell iso={row.createdAt} />

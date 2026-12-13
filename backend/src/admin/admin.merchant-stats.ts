@@ -41,6 +41,26 @@ interface Row {
 const HOUR = 3_600_000;
 
 /**
+ * Whose orders are counted. A merchant's are dated by creation; an agent's by
+ * when they were assigned (`agent_id` holds the current assignee only). Both
+ * column names are constants, never input. `merchantId` in a row is then the
+ * agent's id.
+ */
+export type StatsOwner = 'merchant' | 'agent';
+const OWNER = {
+  merchant: {
+    tag: 'mst',
+    id: Prisma.raw('o.merchant_id'),
+    at: Prisma.raw('o.created_at'),
+  },
+  agent: {
+    tag: 'ast',
+    id: Prisma.raw('o.agent_id'),
+    at: Prisma.raw('o.assigned_at'),
+  },
+} as const;
+
+/**
  * Per-merchant order activity for the Merchants page: a rolling 48h and the last
  * 30 calendar days, by creation date. The rate populations are the Insights merchant table's, so
  * the two screens agree.
@@ -57,7 +77,11 @@ export class AdminMerchantStatsService {
     private readonly cache: CacheService,
   ) {}
 
-  async stats(ids: string[], allTime = false): Promise<MerchantStats[]> {
+  async stats(
+    ids: string[],
+    allTime = false,
+    by: StatsOwner = 'merchant',
+  ): Promise<MerchantStats[]> {
     const wanted = [...new Set(ids)].sort();
     if (wanted.length === 0) return [];
     const hour = Math.floor(Date.now() / HOUR);
@@ -68,9 +92,9 @@ export class AdminMerchantStatsService {
       .slice(0, 22);
 
     return this.cache.getOrLoad(
-      `rpt:v${version}:mst:${hour}:${allTime ? 'ever:' : ''}${digest}`,
+      `rpt:v${version}:${OWNER[by].tag}:${hour}:${allTime ? 'ever:' : ''}${digest}`,
       3600,
-      () => this.load(wanted, hour * HOUR, allTime),
+      () => this.load(wanted, hour * HOUR, allTime, by),
     );
   }
 
@@ -78,12 +102,15 @@ export class AdminMerchantStatsService {
    * Every merchant with an order in the window, for what one page cannot answer:
    * the Idle filter and sorting by activity. One aggregate, cached like `stats`.
    */
-  async all(allTime = false): Promise<MerchantStats[]> {
+  async all(
+    allTime = false,
+    by: StatsOwner = 'merchant',
+  ): Promise<MerchantStats[]> {
     const hour = Math.floor(Date.now() / HOUR);
     const version = await this.cache.version(REPORTS_CACHE_NS);
-    const key = `rpt:v${version}:mst:${hour}:${allTime ? 'ever:' : ''}all`;
+    const key = `rpt:v${version}:${OWNER[by].tag}:${hour}:${allTime ? 'ever:' : ''}all`;
     return this.cache.getOrLoad(key, 3600, () =>
-      this.load(null, hour * HOUR, allTime),
+      this.load(null, hour * HOUR, allTime, by),
     );
   }
 
@@ -101,18 +128,20 @@ export class AdminMerchantStatsService {
     ids: string[] | null,
     now: number,
     allTime: boolean,
+    by: StatsOwner,
   ): Promise<MerchantStats[]> {
     const since48h = new Date(now - 48 * HOUR);
     // The same calendar days as the Analytics page's "Last 30 days" (UTC: today
     // and the 29 before it), so the row and the report it opens agree.
     const day = 24 * HOUR;
     const since30d = new Date(Math.floor(now / day) * day - 29 * day);
-    // Served by idx_orders_merchant (merchant_id, status, created_at).
+    // Served by idx_orders_merchant / idx_orders_agent.
+    const { id, at } = OWNER[by];
     const rows = await this.db.$queryRaw<Row[]>(Prisma.sql`
       SELECT
-        o.merchant_id                              AS merchant_id,
-        SUM(o.created_at >= ${since48h})           AS orders48h,
-        SUM(o.created_at >= ${since30d})           AS orders30d,
+        ${id} AS merchant_id,
+        SUM(${at} >= ${since48h}) AS orders48h,
+        SUM(${at} >= ${since30d}) AS orders30d,
         COUNT(*)                                   AS orders,
         SUM(${CONFIRMATION_ELIGIBLE})              AS confirm_denom,
         SUM(${DENOM_IN})                           AS confirmed,
@@ -122,9 +151,10 @@ export class AdminMerchantStatsService {
         SUM(o.status = 'returned')                 AS returned
       FROM orders o
       WHERE o.deleted_at IS NULL
-        ${ids ? Prisma.sql`AND o.merchant_id IN (${Prisma.join(ids.map((i) => BigInt(i)))})` : Prisma.empty}
-        ${allTime ? Prisma.empty : Prisma.sql`AND o.created_at >= ${since30d}`}
-      GROUP BY o.merchant_id
+        AND ${id} IS NOT NULL
+        ${ids ? Prisma.sql`AND ${id} IN (${Prisma.join(ids.map((i) => BigInt(i)))})` : Prisma.empty}
+        ${allTime ? Prisma.empty : Prisma.sql`AND ${at} >= ${since30d}`}
+      GROUP BY ${id}
     `);
 
     const found = new Map(rows.map((r) => [String(r.merchant_id), r]));

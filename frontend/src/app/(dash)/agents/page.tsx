@@ -1,12 +1,20 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  MerchantStatusCell,
+  OrdersPaceCell,
+  RatesCell,
+  RegisteredCell,
+} from "../users/merchant-cells";
 import { DataTable } from "@/components/table/DataTable";
-import { DateCell, EditIcon, Num, Pill, StatusPill, TwoLine } from "@/components/table/cells";
+import { EditIcon, Num, TwoLine, Pill } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
+import type { MerchantStats } from "@/lib/api/admin";
 import { Avatar } from "@/components/profile/Avatar";
 import { CountryFlag } from "@/lib/flag";
-import { fetchAgents, setAgentActive, type AgentRow } from "@/lib/api/agents-team";
+import { fetchAgents, fetchAgentStats, setAgentActive, type AgentRow } from "@/lib/api/agents-team";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -56,25 +64,31 @@ const SELF_MSG = "You cannot change access for your own account.";
 const fullName = (u: AgentRow): string =>
   `${u.firstName} ${u.lastName}`.trim() || u.username;
 
+type Row = AgentRow & { stats?: MerchantStats; allTime?: boolean };
+
+/** The page plus each agent's assigned-order figures. */
+async function loadAgents(q: URLSearchParams) {
+  const page = await fetchAgents(q);
+  const all = q.get("period") === "all";
+  // Needs `agents.viewReports`; without it the list still works.
+  const stats = await fetchAgentStats(page.rows.map((r) => r.id), all).catch(() => []);
+  const byId = new Map(stats.map((s) => [s.merchantId, s]));
+  return { ...page, rows: page.rows.map((r): Row => ({ ...r, stats: byId.get(r.id), allTime: all })) };
+}
+
 export default function AgentsPage() {
+  const allTime = useSearchParams().get("period") === "all";
   const { t } = useI18n();
   const router = useAppRouter();
-  const toggleAccess = useRowDialog<AgentRow>();
+  const toggleAccess = useRowDialog<Row>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
-  const columns: Array<Column<AgentRow>> = React.useMemo(
+  const columns: Array<Column<Row>> = React.useMemo(
     () => [
       {
-        key: "id",
-        primary: true,
-        sortable: true,
-        label: t("col.id"),
-        width: "5rem",
-        render: (u) => <Num>{u.id}</Num>,
-      },
-      {
         key: "name",
+        primary: true,
         sortable: true,
         label: t("col.user"),
         render: (u) => (
@@ -97,7 +111,7 @@ export default function AgentsPage() {
                   )}
                 </span>
               }
-              secondary={`@${u.username}`}
+              secondary={`#${u.id} @${u.username}`}
             />
           </span>
         ),
@@ -144,31 +158,37 @@ export default function AgentsPage() {
           ),
       },
       {
+        key: "orders48h",
+        sortable: true,
+        label: t(allTime ? "col.ordersAll" : "col.orders48h"),
+        render: (u) =>
+          u.allTime && u.stats ? <Num>{u.stats.orders}</Num> : <OrdersPaceCell stats={u.stats} t={t} />,
+      },
+      {
+        key: "stats30d",
+        sortable: true,
+        label: t(allTime ? "col.statsAll" : "col.stats30d"),
+        render: (u) => <RatesCell stats={u.stats} t={t} />,
+      },
+      {
         key: "status",
         sortable: true,
         label: t("col.status"),
-        // A disabled account shows ONE thing, same rule as /users.
-        render: (u) =>
-          u.active ? <StatusPill status={u.status} /> : <Pill tone="danger">{t("users.access.disabled")}</Pill>,
+        render: (u) => <MerchantStatusCell row={u} t={t} />,
       },
       {
         key: "createdAt",
         sortable: true,
-        label: t("col.registered"),
+        label: t("col.joined"),
         secondary: true,
         render: (u) => (
-          <span className="flex flex-col leading-tight">
-            <DateCell iso={u.createdAt} />
-            {u.createdByLabel && (
-              <span className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
-                by {u.createdByLabel}
-              </span>
-            )}
+          <span title={u.createdByLabel ? `by ${u.createdByLabel}` : undefined}>
+            <RegisteredCell row={u} t={t} />
           </span>
         ),
       },
     ],
-    [t],
+    [t, allTime],
   );
 
   const filters: FilterDef[] = React.useMemo(
@@ -185,6 +205,23 @@ export default function AgentsPage() {
         ],
       },
       {
+        key: "status",
+        label: t("col.status"),
+        kind: "select",
+        options: [
+          { value: "busy", label: t("status.active") },
+          { value: "idle", label: t("cell.idle") },
+        ],
+      },
+      {
+        // Unset = the recent windows (48h / 30d); "All time" switches them off.
+        key: "period",
+        label: t("filter.period"),
+        kind: "select",
+        placeholder: t("filter.merchantWindows"),
+        options: [{ value: "all", label: t("filter.allTime") }],
+      },
+      {
         key: "active",
         label: t("col.access"),
         kind: "select",
@@ -199,12 +236,14 @@ export default function AgentsPage() {
 
   return (
     <>
-      <DataTable<AgentRow>
+      <DataTable<Row>
+        singleLine
+        defaultSort="orders48h"
         title={t("page.agents")}
         columns={columns}
         filters={filters}
         rowKey={(u) => u.id}
-        load={fetchAgents}
+        load={loadAgents}
         refreshKey={refreshKey}
         headerActions={[
           {
@@ -219,7 +258,7 @@ export default function AgentsPage() {
             // This agent's own report — the same Analytics page, scoped
             // server-side to them (`agents.viewReports` + team membership).
             key: "analytics",
-            label: "Performance",
+            label: t("act.analytics"),
             icon: <ChartIcon />,
             tone: "success",
             permission: "agents.viewReports",

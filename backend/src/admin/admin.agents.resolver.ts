@@ -15,6 +15,7 @@ import {
   SetAgentPasswordInput,
   UpdateAgentInput,
 } from './admin.agents.dto';
+import { AdminMerchantStatsModel } from './admin.models';
 
 /**
  * The Agents page API. Four grants, each its own key so a role can be given
@@ -40,6 +41,19 @@ export class AdminAgentsResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<AdminAgentPageModel> {
     return this.agents.list(args, me.id);
+  }
+
+  /** Assigned-order figures for the agents on one page. */
+  @Query(() => [AdminMerchantStatsModel])
+  @Permissions('agents.view', 'agents.viewReports')
+  adminAgentStats(
+    @Args('ids', { type: () => [ID] }) ids: string[],
+    @Args('allTime', { nullable: true }) allTime?: boolean,
+  ): Promise<AdminMerchantStatsModel[]> {
+    if (ids.length > 200 || !ids.every((i) => /^\d{1,18}$/.test(i))) {
+      throw AppException.validation('Invalid agent ids.');
+    }
+    return this.agents.orderStats(ids, allTime ?? false);
   }
 
   @Query(() => AdminAgentRowModel)
