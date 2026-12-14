@@ -169,6 +169,11 @@ export class CustomPlatformIdArgs {
 }
 
 @ArgsType()
+export class CustomPlatformHookTestArgs extends CustomPlatformIdArgs {
+  @Field(() => String, { nullable: true }) @IsOptional() @IsString() @MaxLength(4000) body?: string;
+}
+
+@ArgsType()
 export class CustomPlatformRunsArgs extends CustomPlatformIdArgs {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(200) limit?: number;
 }

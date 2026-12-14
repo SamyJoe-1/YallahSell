@@ -23,6 +23,7 @@ import {
   CustomPlatformRunModel,
   CustomPlatformRunsArgs,
   CustomPlatformTestResultModel,
+  CustomPlatformHookTestArgs,
 } from './custom-platform.models';
 
 /** Website Integration → Custom Platform. Top-tier only (Developer + Super Admin). */
@@ -79,8 +80,8 @@ export class CustomPlatformResolver {
   }
 
   @Mutation(() => CustomPlatformHookTestModel)
-  async customPlatformTestHook(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformHookTestModel> {
-    const r = await this.hooks.test(a.platformId);
+  async customPlatformTestHook(@Args() a: CustomPlatformHookTestArgs): Promise<CustomPlatformHookTestModel> {
+    const r = await this.hooks.test(a.platformId, a.body);
     return {
       hook: hookModel(r.hook),
       ok: r.result.ok,

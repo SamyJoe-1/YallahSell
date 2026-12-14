@@ -243,13 +243,13 @@ export async function saveHook(platformId: number, method: CpMethod, path: strin
   return hook(r.customPlatformSaveHook);
 }
 
-export async function testHook(platformId: number): Promise<CpHookTest> {
+export async function testHook(platformId: number, body: string): Promise<CpHookTest> {
   const r = await gql<{
     customPlatformTestHook: Omit<CpHookTest, "hook"> & { hook: RawHook };
   }>(
-    `mutation($platformId: Int!) { customPlatformTestHook(platformId: $platformId) {
+    `mutation($platformId: Int!, $body: String) { customPlatformTestHook(platformId: $platformId, body: $body) {
        ok httpStatus durationMs responseExcerpt error hook { ${H} } } }`,
-    { platformId },
+    { platformId, body },
     A,
   );
   const t = r.customPlatformTestHook;

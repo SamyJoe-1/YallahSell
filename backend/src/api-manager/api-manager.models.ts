@@ -43,6 +43,11 @@ export class ApiManagerPlatformArgs {
 }
 
 @ArgsType()
+export class ApiManagerHookTestArgs extends ApiManagerPlatformArgs {
+  @Field(() => String, { nullable: true }) @IsOptional() @IsString() @MaxLength(4000) body?: string;
+}
+
+@ArgsType()
 export class ApiManagerLogsArgs {
   @Field(() => Int, { defaultValue: 1 }) @IsInt() @Min(1) @Max(100000) page: number = 1;
   @Field(() => Int, { defaultValue: 25 }) @IsInt() @Min(1) @Max(100) perPage: number = 25;

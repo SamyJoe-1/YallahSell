@@ -28,6 +28,7 @@ import {
   ApiManagerStoreInput,
   ApiManagerTestOrderArgs,
   ApiManagerTestOrderResultModel,
+  ApiManagerHookTestArgs,
 } from './api-manager.models';
 import { ApiManagerService } from './api-manager.service';
 
@@ -129,8 +130,8 @@ export class ApiManagerResolver {
   }
 
   @Mutation(() => CustomPlatformHookTestModel)
-  async apiManagerTestHook(@Args() a: ApiManagerPlatformArgs, @CurrentUser() me: AuthContextUser) {
-    const r = await this.svc.testHook(me.id, a.platformId);
+  async apiManagerTestHook(@Args() a: ApiManagerHookTestArgs, @CurrentUser() me: AuthContextUser) {
+    const r = await this.svc.testHook(me.id, a.platformId, a.body);
     return {
       hook: hookModel(r.hook),
       ok: r.result.ok,

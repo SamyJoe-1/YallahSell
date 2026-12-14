@@ -109,11 +109,11 @@ export async function fetchMyHook(platformId: number): Promise<CpHook> {
   return hook(r.apiManagerHook);
 }
 
-export async function testMyHook(platformId: number): Promise<CpHookTest> {
+export async function testMyHook(platformId: number, body: string): Promise<CpHookTest> {
   const r = await gql<{ apiManagerTestHook: Omit<CpHookTest, "hook"> & { hook: RawHook } }>(
-    `mutation($platformId: Int!) { apiManagerTestHook(platformId: $platformId) {
+    `mutation($platformId: Int!, $body: String) { apiManagerTestHook(platformId: $platformId, body: $body) {
        ok httpStatus durationMs responseExcerpt error hook { ${H} } } }`,
-    { platformId },
+    { platformId, body },
     A,
   );
   const t = r.apiManagerTestHook;

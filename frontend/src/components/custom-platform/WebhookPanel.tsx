@@ -27,6 +27,8 @@ export function WebhookPanel({ platform, staff = true }: { platform: CustomPlatf
   const [rows, setRows] = React.useState<CpDelivery[]>([]);
   const [method, setMethod] = React.useState<CpMethod>("POST");
   const [path, setPath] = React.useState("");
+  // null = untouched, so the box keeps showing the auto-filled sample.
+  const [body, setBody] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<"save" | "test" | "toggle" | null>(null);
   const [lastTest, setLastTest] = React.useState<CpHookTest | null>(null);
   const [loadErr, setLoadErr] = React.useState<string | null>(null);
@@ -56,6 +58,8 @@ export function WebhookPanel({ platform, staff = true }: { platform: CustomPlatf
 
   const dirty = method !== hook.method || path !== hook.path;
 
+  const testBody = body ?? JSON.stringify(hook.sample, null, 2);
+
   const save = async (): Promise<boolean> => {
     setBusy("save");
     try {
@@ -74,7 +78,7 @@ export function WebhookPanel({ platform, staff = true }: { platform: CustomPlatf
     setBusy("test");
     try {
       cool.start();
-      const r = await api.testHook(platform.id);
+      const r = await api.testHook(platform.id, testBody);
       adopt(r.hook);
       setLastTest(r);
       if (r.ok) notify.success(`Test passed (HTTP ${r.httpStatus}). You can enable the webhook now.`);
@@ -139,10 +143,19 @@ export function WebhookPanel({ platform, staff = true }: { platform: CustomPlatf
         </div>
 
         <div className="mt-4">
-          <div className="mb-1 text-xs font-medium text-[var(--text-body)]">Body sent on every status change</div>
-          <pre className="overflow-auto rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-xs" dir="ltr">
-            {JSON.stringify(hook.sample, null, 2)}
-          </pre>
+          <label className={label} htmlFor="hk-body">
+            Test request body (editable)
+          </label>
+          <textarea
+            id="hk-body"
+            className="w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 font-mono text-xs outline-none"
+            dir="ltr"
+            rows={7}
+            maxLength={4000}
+            spellCheck={false}
+            value={testBody}
+            onChange={(e) => setBody(e.target.value)}
+          />
           <p className="mt-1 text-xs text-[var(--text-body)]">
             reference = our order ID · ext_reference = their order number (null if the order has none) · status_from /
             status_to = our status names.

@@ -187,10 +187,10 @@ export class ApiManagerService {
     return this.hooks.get(platformId);
   }
 
-  async testHook(me: bigint, platformId: number) {
+  async testHook(me: bigint, platformId: number, body?: string | null) {
     await this.assertMine(me, platformId);
     await this.cooldown(me, 'status', platformId);
-    return this.hooks.test(platformId);
+    return this.hooks.test(platformId, body);
   }
 
   async deliveries(me: bigint, platformId: number, limit: number) {

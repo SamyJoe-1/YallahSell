@@ -81,6 +81,17 @@ interface HookRow {
   cursor_id: bigint;
 }
 
+function assertJsonObject(text: string): void {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    v = null;
+  }
+  if (text.length > 4000 || typeof v !== 'object' || v === null || Array.isArray(v))
+    throw AppException.validation('The test body must be a JSON object of at most 4000 characters.');
+}
+
 const truthy = (v: unknown): boolean => v === true || Number(v) === 1;
 
 /**
@@ -185,17 +196,19 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     return this.get(platformId);
   }
 
-  /** ONE sample request. Success stamps the config hash → the webhook may be enabled. */
-  async test(platformId: number): Promise<{ hook: Hook; result: SendResult; sent: HookBody }> {
+  /** ONE test request (the caller's edited JSON, else the sample). Success stamps the config hash → may be enabled. */
+  async test(platformId: number, body?: string | null): Promise<{ hook: Hook; result: SendResult; sent: string }> {
+    const sent = body?.trim() || JSON.stringify(SAMPLE_BODY);
+    assertJsonObject(sent);
     const r = await this.row(platformId);
     if (!r) throw AppException.validation('Save the webhook endpoint first.');
-    const result = await this.platforms.sendOnce(platformId, r.method, r.path, JSON.stringify(SAMPLE_BODY));
+    const result = await this.platforms.sendOnce(platformId, r.method, r.path, sent);
     if (result.ok) {
       const h = await this.currentHash(platformId, r.method, r.path);
       await this.db.$executeRaw`
         UPDATE custom_platform_webhooks SET tested_hash = ${h}, tested_at = NOW() WHERE id = ${r.id}`;
     }
-    return { hook: await this.get(platformId), result, sent: SAMPLE_BODY };
+    return { hook: await this.get(platformId), result, sent };
   }
 
   async setEnabled(platformId: number, enabled: boolean): Promise<Hook> {
