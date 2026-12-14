@@ -69,13 +69,17 @@ describe('AdminMerchantStatsService', () => {
 
   it('counts an agent by who holds the order and when it was assigned', async () => {
     await service.stats(['7'], false, 'agent');
-    const [sql, calls, today, uncalled] = texts.slice(-4);
-    expect(uncalled).toContain('NOT EXISTS');
-    expect(uncalled).toContain("o.status IN ('pending','processing','no_answer')");
-    expect(uncalled).toContain('o.deleted_at IS NULL');
-    // Today's calls join the order only for its type, never its assignee.
-    expect(today).toContain('GROUP BY c.agent_id, o.type');
-    expect(today).not.toContain('o.agent_id');
+    const [sql, calls, worked, waiting] = texts.slice(-4);
+    // Worked: by who called today, never by who holds the order.
+    expect(worked).toContain('GROUP BY c.agent_id');
+    expect(worked).not.toContain('o.agent_id');
+    // Waiting: theirs, still unconfirmed, no call of theirs today.
+    expect(waiting).toContain(
+      "o.status IN ('pending','processing','no_answer')",
+    );
+    expect(waiting).toContain('NOT EXISTS');
+    expect(waiting).toContain('c.agent_id = o.agent_id');
+    expect(waiting).toContain('o.deleted_at IS NULL');
     expect(calls).toContain('FROM order_contacts');
     expect(calls).toContain("c.channel = 'phone'");
     expect(sql).toContain('GROUP BY o.agent_id');

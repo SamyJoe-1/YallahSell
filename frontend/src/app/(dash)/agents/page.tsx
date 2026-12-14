@@ -126,8 +126,8 @@ export default function AgentsPage() {
                   <span className="ms-1.5 inline-block align-middle">
                     <CallSpreadAlert
                     agentId={u.id}
-                    today={u.stats?.today}
-                    uncalled={u.stats?.uncalled}
+                    worked={u.stats?.worked}
+                    waiting={u.stats?.waiting}
                     name={fullName(u)}
                   />
                   </span>

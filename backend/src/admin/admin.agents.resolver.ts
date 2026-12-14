@@ -16,7 +16,7 @@ import {
   UpdateAgentInput,
 } from './admin.agents.dto';
 import {
-  AdminAgentUncalledOrderModel,
+  AdminAgentDayOrderModel,
   AdminMerchantStatsModel,
 } from './admin.models';
 
@@ -59,18 +59,17 @@ export class AdminAgentsResolver {
     return this.agents.orderStats(ids, allTime ?? false);
   }
 
-  /** The orders behind a "never called" count. */
-  @Query(() => [AdminAgentUncalledOrderModel])
+  /** The orders behind an agent's worked / waiting count. */
+  @Query(() => [AdminAgentDayOrderModel])
   @Permissions('agents.view', 'agents.viewReports')
-  adminAgentUncalledOrders(
+  adminAgentDayOrders(
     @Args('id', { type: () => ID }) id: string,
-    @Args('type') type: string,
-  ): Promise<AdminAgentUncalledOrderModel[]> {
-    const types = ['call_center', 'full_operation', 'drop_shipping'];
-    if (!/^\d{1,18}$/.test(id) || !types.includes(type)) {
-      throw AppException.validation('Invalid agent or order type.');
+    @Args('worked') worked: boolean,
+  ): Promise<AdminAgentDayOrderModel[]> {
+    if (!/^\d{1,18}$/.test(id)) {
+      throw AppException.validation('Invalid agent.');
     }
-    return this.agents.uncalledOrders(id, type);
+    return this.agents.dayOrders(id, worked);
   }
 
   @Query(() => AdminAgentRowModel)

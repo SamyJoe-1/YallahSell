@@ -236,17 +236,17 @@ export class AdminAgentsService {
     );
   }
 
-  /** Which assigned orders of one type this agent's team member never phoned. */
-  async uncalledOrders(
+  /** An agent's orders behind today's worked / waiting counts. */
+  async dayOrders(
     agentId: string,
-    type: string,
+    worked: boolean,
   ): Promise<Array<{ id: string; status: string }>> {
     const member = await this.prisma.user.findFirst({
       where: { id: BigInt(agentId), ...agentTeamWhere() },
       select: { id: true },
     });
     if (!member) throw AppException.notFound('That account does not exist.');
-    return this.stats.uncalledOrders(agentId, type);
+    return this.stats.dayOrders(agentId, worked);
   }
 
   async one(id: bigint, viewerId: bigint): Promise<AdminAgentRowModel> {

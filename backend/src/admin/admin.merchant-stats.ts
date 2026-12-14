@@ -29,10 +29,10 @@ export interface MerchantStats {
   calls48h?: number;
   calls30d?: number;
   calls?: number;
-  /** Today's phone calls by the type of the order called. Agents on a page. */
-  today?: Array<{ type: string; orders: number; calls: number }>;
-  /** Assigned orders nobody has ever phoned, per type. Agents on a page. */
-  uncalled?: Array<{ type: string; orders: number }>;
+  /** Agents on a page: orders they phoned today. */
+  worked?: number;
+  /** Assigned orders still open that they have not phoned today. */
+  waiting?: number;
 }
 
 interface CallRow {
@@ -78,12 +78,21 @@ const OWNER = {
 } as const;
 
 /**
- * Order `o` still awaits confirmation (nothing confirmed, cancelled, duplicated
- * or further along) and nobody has ever logged a phone call on it.
+ * The two order sets behind an agent's daily "!", as conditions on `o`.
+ * "Called" means a phone call this agent logged since `today`.
+ *   worked  — they called it, whoever holds it and whatever its status now.
+ *   waiting — assigned to them, still unconfirmed, and not called by them.
  */
-const NEVER_PHONED = Prisma.sql`o.status IN ('pending','processing','no_answer') AND NOT EXISTS (
-  SELECT 1 FROM order_contacts c WHERE c.order_id = o.id AND c.channel = 'phone'
+const calledBy = (
+  agent: Prisma.Sql,
+  today: Date,
+): Prisma.Sql => Prisma.sql`EXISTS (
+  SELECT 1 FROM order_contacts c
+  WHERE c.order_id = o.id AND c.channel = 'phone'
+    AND c.agent_id = ${agent} AND c.occurred_at >= ${today}
 )`;
+const OPEN = Prisma.sql`o.status IN ('pending','processing','no_answer')`;
+const startOfToday = (): Date => resolveDateWindow(DatePreset.today).gte!;
 
 /**
  * Per-merchant order activity for the Merchants page: a rolling 48h and the last
@@ -194,15 +203,13 @@ export class AdminMerchantStatsService {
       by === 'agent'
         ? await this.calls(ids, since48h, allTime ? null : since30d, since30d)
         : new Map<string, CallRow>();
-    const today =
+    const daily =
       by === 'agent' && ids
-        ? await this.callsToday(ids)
-        : new Map<string, NonNullable<MerchantStats['today']>>();
-    // A merchant with no orders still gets a row: "0 in 48h" is what makes them Idle.
-    const uncalled =
-      by === 'agent' && ids
-        ? await this.uncalled(ids)
-        : new Map<string, NonNullable<MerchantStats['uncalled']>>();
+        ? await this.dayCounts(ids)
+        : {
+            worked: new Map<string, number>(),
+            waiting: new Map<string, number>(),
+          };
     // An agent can have called without holding an order in the window.
     const every = [...new Set([...found.keys(), ...calls.keys()])];
     return (ids ?? every).map((id) => {
@@ -221,100 +228,71 @@ export class AdminMerchantStatsService {
         calls48h: Number(calls.get(id)?.calls48h ?? 0),
         calls30d: Number(calls.get(id)?.calls30d ?? 0),
         calls: Number(calls.get(id)?.calls ?? 0),
-        today: today.get(id) ?? [],
-        uncalled: uncalled.get(id) ?? [],
+        worked: daily.worked.get(id) ?? 0,
+        waiting: daily.waiting.get(id) ?? 0,
       };
     });
   }
 
-  private async uncalled(
+  private async dayCounts(
     ids: string[],
-  ): Promise<Map<string, NonNullable<MerchantStats['uncalled']>>> {
-    const rows = await this.db.$queryRaw<
-      Array<{ agent_id: bigint; type: string; orders: unknown }>
-    >(Prisma.sql`
-      SELECT o.agent_id AS agent_id, o.type AS type, COUNT(*) AS orders
+  ): Promise<{ worked: Map<string, number>; waiting: Map<string, number> }> {
+    const today = startOfToday();
+    const list = Prisma.join(ids.map((i) => BigInt(i)));
+    type Count = Array<{ agent_id: bigint; orders: unknown }>;
+    const worked = await this.db.$queryRaw<Count>(Prisma.sql`
+      SELECT c.agent_id AS agent_id, COUNT(DISTINCT c.order_id) AS orders
+      FROM order_contacts c
+      JOIN orders o ON o.id = c.order_id AND o.deleted_at IS NULL
+      WHERE c.channel = 'phone'
+        AND c.agent_id IN (${list})
+        AND c.occurred_at >= ${today}
+      GROUP BY c.agent_id
+    `);
+    const waiting = await this.db.$queryRaw<Count>(Prisma.sql`
+      SELECT o.agent_id AS agent_id, COUNT(*) AS orders
       FROM orders o
       WHERE o.deleted_at IS NULL
-        AND o.agent_id IN (${Prisma.join(ids.map((i) => BigInt(i)))})
-        AND ${NEVER_PHONED}
-      GROUP BY o.agent_id, o.type
+        AND o.agent_id IN (${list})
+        AND ${OPEN}
+        AND NOT ${calledBy(Prisma.raw('o.agent_id'), today)}
+      GROUP BY o.agent_id
     `);
-    const found = new Map<string, NonNullable<MerchantStats['uncalled']>>();
-    for (const r of rows) {
-      const id = String(r.agent_id);
-      const list = found.get(id) ?? [];
-      list.push({ type: r.type, orders: Number(r.orders) });
-      found.set(id, list);
-    }
-    return found;
+    const byId = (rows: Count) =>
+      new Map(rows.map((r) => [String(r.agent_id), Number(r.orders)]));
+    return { worked: byId(worked), waiting: byId(waiting) };
   }
 
   /**
    * The orders behind one of those counts, newest first, at most 200.
-   * CACHE: as `stats` (reports + agent-performance versions), TTL 1h.
+   * CACHE: as `stats` (reports + agent-performance versions) plus the day.
    */
-  async uncalledOrders(
+  async dayOrders(
     agentId: string,
-    type: string,
+    worked: boolean,
   ): Promise<Array<{ id: string; status: string }>> {
+    const today = startOfToday();
     const version = await this.version('agent');
     return this.cache.getOrLoad(
-      `rpt:v${version}:ast:uncalled:${agentId}:${type}`,
+      `rpt:v${version}:ast:day:${today.getTime()}:${agentId}:${worked ? 'w' : 'p'}`,
       3600,
       async () => {
+        const agent = Prisma.sql`${BigInt(agentId)}`;
+        const which = worked
+          ? calledBy(agent, today)
+          : Prisma.sql`o.agent_id = ${agent} AND ${OPEN} AND NOT ${calledBy(agent, today)}`;
         const rows = await this.db.$queryRaw<
           Array<{ id: bigint; status: string }>
         >(Prisma.sql`
           SELECT o.id AS id, o.status AS status
           FROM orders o
-          WHERE o.deleted_at IS NULL
-            AND o.agent_id = ${BigInt(agentId)}
-            AND o.type = ${type}
-            AND ${NEVER_PHONED}
+          WHERE o.deleted_at IS NULL AND ${which}
           ORDER BY o.id DESC
           LIMIT 200
         `);
         return rows.map((r) => ({ id: String(r.id), status: r.status }));
       },
     );
-  }
-
-  /**
-   * Who called is `order_contacts.agent_id` — the order's assignee plays no
-   * part. The order is joined only for its type.
-   */
-  private async callsToday(
-    ids: string[],
-  ): Promise<Map<string, NonNullable<MerchantStats['today']>>> {
-    const { gte } = resolveDateWindow(DatePreset.today);
-    const rows = await this.db.$queryRaw<
-      Array<{ agent_id: bigint; type: string; orders: unknown; calls: unknown }>
-    >(Prisma.sql`
-      SELECT
-        c.agent_id                 AS agent_id,
-        o.type                     AS type,
-        COUNT(DISTINCT c.order_id) AS orders,
-        COUNT(*)                   AS calls
-      FROM order_contacts c
-      JOIN orders o ON o.id = c.order_id
-      WHERE c.channel = 'phone'
-        AND c.agent_id IN (${Prisma.join(ids.map((i) => BigInt(i)))})
-        AND c.occurred_at >= ${gte}
-      GROUP BY c.agent_id, o.type
-    `);
-    const found = new Map<string, NonNullable<MerchantStats['today']>>();
-    for (const r of rows) {
-      const id = String(r.agent_id);
-      const list = found.get(id) ?? [];
-      list.push({
-        type: r.type,
-        orders: Number(r.orders),
-        calls: Number(r.calls),
-      });
-      found.set(id, list);
-    }
-    return found;
   }
 
   /** Served by idx_contacts_agent. `from` = null counts every call. */

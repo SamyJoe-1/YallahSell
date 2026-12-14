@@ -2,51 +2,64 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { StatusPill } from "@/components/table/cells";
-import { fetchAgentUncalledOrders } from "@/lib/api/agents-team";
 import { Modal } from "@/components/ui/Modal";
-import type { MerchantStats } from "@/lib/api/admin";
+import { StatusPill } from "@/components/table/cells";
+import { fetchAgentDayOrders } from "@/lib/api/agents-team";
 import { useI18n } from "@/lib/i18n";
 
-/** The order types an agent's calls should all reach in a day. */
-const TYPES = [
-  ["call_center", "calls.type.callCenter"],
-  ["full_operation", "calls.type.fullOperation"],
-  ["drop_shipping", "calls.type.dropShipping"],
-] as const;
-
 /**
- * The daily task is at least one call today in each of the order types above.
- * "!" only when it is not done (no calls at all included); it opens the per-type
- * counts. Done, or figures unknown (`today` absent): nothing shows.
+ * "!" beside an agent holding open orders they have not phoned today. The pop-up
+ * shows what they did work today (green) against what is waiting (yellow);
+ * either number lists its orders.
  */
 export function CallSpreadAlert({
   agentId,
-  today,
-  uncalled,
+  worked = 0,
+  waiting = 0,
   name,
 }: {
   agentId: string;
-  today?: MerchantStats["today"];
-  uncalled?: MerchantStats["uncalled"];
+  worked?: number;
+  waiting?: number;
   name: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
-  // The type whose never-called orders are listed, and those orders.
-  const [shown, setShown] = React.useState<string | null>(null);
+  const [shown, setShown] = React.useState<boolean | null>(null);
   const [orders, setOrders] = React.useState<Array<{ id: string; status: string }> | null>(null);
   const [failed, setFailed] = React.useState(false);
-  const show = (type: string) => {
-    setShown(type);
+  // A slow answer for the other number must not overwrite this one.
+  const wanted = React.useRef<boolean | null>(null);
+  if (waiting === 0) return null;
+
+  const show = (done: boolean) => {
+    wanted.current = done;
+    setShown(done);
     setOrders(null);
     setFailed(false);
-    fetchAgentUncalledOrders(agentId, type)
-      .then(setOrders)
-      .catch(() => setFailed(true));
+    fetchAgentDayOrders(agentId, done)
+      .then((rows) => {
+        if (wanted.current === done) setOrders(rows);
+      })
+      .catch(() => {
+        if (wanted.current === done) setFailed(true);
+      });
   };
-  const byType = new Map((today ?? []).map((r) => [r.type, r]));
-  if (!today || TYPES.every(([type]) => byType.has(type))) return null;
+
+  const count = (done: boolean, n: number) => (
+    <button
+      type="button"
+      disabled={n === 0}
+      onClick={() => show(done)}
+      aria-expanded={shown === done}
+      className={`flex flex-1 flex-col items-center rounded-lg px-3 py-3 enabled:cursor-pointer ${
+        done ? "bg-success/10 text-success" : "bg-warning/10 text-warning"
+      }${shown === done ? " ring-2 ring-current" : ""}`}
+    >
+      <span className="text-2xl font-bold tabular-nums">{n}</span>
+      <span className="text-xs font-semibold">{t(done ? "calls.worked" : "calls.waiting")}</span>
+    </button>
+  );
 
   return (
     <>
@@ -66,51 +79,15 @@ export function CallSpreadAlert({
         </svg>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={name} description={t("calls.alertBasis")}>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
-              <th className="py-2 text-start font-semibold">{t("calls.type")}</th>
-              <th className="py-2 text-end font-semibold">{t("cell.orders")}</th>
-              <th className="py-2 text-end font-semibold">{t("cell.calls")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {TYPES.map(([type, label]) => {
-              const r = byType.get(type);
-              const idle = uncalled?.find((u) => u.type === type)?.orders ?? 0;
-              return (
-                <tr key={type} className={`border-b border-[var(--border)] last:border-0${r ? "" : " text-danger"}`}>
-                  <td className="py-2">{t(label)}</td>
-                  <td className="py-2 text-end tabular-nums">
-                    <span className="inline-flex items-center justify-end gap-2">
-                      {r?.orders ?? 0}
-                      {idle > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => show(type)}
-                          aria-expanded={shown === type}
-                          title={t("calls.uncalledHint")}
-                          className="min-w-8 cursor-pointer rounded-full bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning hover:bg-warning/20"
-                        >
-                          {idle}
-                        </button>
-                      )}
-                    </span>
-                  </td>
-                  <td className="py-2 text-end tabular-nums">{r?.calls ?? 0}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {shown && (
+        <div className="flex gap-3">
+          {count(true, worked)}
+          {count(false, waiting)}
+        </div>
+        {shown !== null && (
           <div className="mt-3">
-            <p className="mb-2 text-xs font-semibold text-warning">
-              {t("calls.uncalledHint")} · {t(TYPES.find(([type]) => type === shown)![1])}
-            </p>
             {failed && <p className="text-sm text-danger">{t("table.loadFailed")}</p>}
             {!failed && !orders && <p className="text-sm text-[var(--text-muted)]">…</p>}
-            <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+            <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
               {orders?.map((o) => (
                 <li key={o.id} className="flex items-center justify-between gap-3">
                   <Link href={`/orders/${o.id}`} target="_blank" className="font-mono text-sm hover:underline">

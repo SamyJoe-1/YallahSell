@@ -151,8 +151,9 @@ export interface MerchantStats {
   calls48h?: number;
   calls30d?: number;
   calls?: number;
-  today?: Array<{ type: string; orders: number; calls: number }>;
-  uncalled?: Array<{ type: string; orders: number }>;
+  /** Orders phoned today / assigned open orders not phoned today. */
+  worked?: number;
+  waiting?: number;
 }
 
 export async function fetchManagedCounts(

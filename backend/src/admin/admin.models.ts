@@ -112,21 +112,8 @@ export class AdminProductStatsModel {
 }
 
 /** One merchant's order counts — rolling 48h and 30 days (Merchants page). */
-@ObjectType('AdminAgentCallType')
-export class AdminAgentCallTypeModel {
-  @Field() type!: string;
-  @Field(() => Int) orders!: number;
-  @Field(() => Int) calls!: number;
-}
-
-@ObjectType('AdminAgentUncalled')
-export class AdminAgentUncalledModel {
-  @Field() type!: string;
-  @Field(() => Int) orders!: number;
-}
-
-@ObjectType('AdminAgentUncalledOrder')
-export class AdminAgentUncalledOrderModel {
+@ObjectType('AdminAgentDayOrder')
+export class AdminAgentDayOrderModel {
   @Field() id!: string;
   @Field() status!: string;
 }
@@ -146,10 +133,8 @@ export class AdminMerchantStatsModel {
   @Field(() => Int, { nullable: true }) calls48h?: number;
   @Field(() => Int, { nullable: true }) calls30d?: number;
   @Field(() => Int, { nullable: true }) calls?: number;
-  @Field(() => [AdminAgentCallTypeModel], { nullable: true })
-  today?: AdminAgentCallTypeModel[];
-  @Field(() => [AdminAgentUncalledModel], { nullable: true })
-  uncalled?: AdminAgentUncalledModel[];
+  @Field(() => Int, { nullable: true }) worked?: number;
+  @Field(() => Int, { nullable: true }) waiting?: number;
 }
 
 @ObjectType('AdminManagedCount')
