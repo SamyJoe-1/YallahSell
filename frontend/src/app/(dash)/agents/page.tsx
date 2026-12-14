@@ -130,6 +130,13 @@ export default function AgentsPage() {
                     waiting={u.stats?.waiting}
                     name={fullName(u)}
                   />
+                    <CallSpreadAlert
+                    agentId={u.id}
+                    cold
+                      worked={u.stats?.coldWorked}
+                    waiting={u.stats?.coldWaiting}
+                    name={fullName(u)}
+                  />
                   </span>
                   {u.isSelf && (
                     <span className="ms-1.5 rounded bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">

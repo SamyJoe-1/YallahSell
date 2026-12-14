@@ -18,7 +18,9 @@ describe('AdminMerchantStatsService', () => {
     version: () => Promise.resolve(1),
     getOrLoad: (_k: string, _t: number, load: () => Promise<unknown>) => load(),
   } as unknown as CacheService;
-  const service = new AdminMerchantStatsService(db, cache);
+  const service = new AdminMerchantStatsService(db, cache, {
+    ids: () => Promise.resolve([5n]),
+  } as never);
 
   beforeAll(() =>
     jest.useFakeTimers({ now: new Date('2026-12-12T09:30:00Z') }),
@@ -80,6 +82,9 @@ describe('AdminMerchantStatsService', () => {
     expect(waiting).toContain('NOT EXISTS');
     expect(waiting).toContain('c.agent_id = o.agent_id');
     expect(waiting).toContain('o.deleted_at IS NULL');
+    // Both split off the company accounts' (cold) orders.
+    expect(waiting).toContain('SUM(o.merchant_id IN (');
+    expect(worked).toContain('CASE WHEN o.merchant_id IN (');
     expect(calls).toContain('FROM order_contacts');
     expect(calls).toContain("c.channel = 'phone'");
     expect(sql).toContain('GROUP BY o.agent_id');

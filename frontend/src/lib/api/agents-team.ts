@@ -72,7 +72,7 @@ export async function fetchAgentStats(ids: string[], allTime: boolean): Promise<
     `query AdminAgentStats($ids: [ID!]!, $allTime: Boolean) {
        adminAgentStats(ids: $ids, allTime: $allTime) {
          merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
-         worked waiting
+         worked waiting coldWorked coldWaiting
        }
      }`,
     { ids, allTime },
@@ -84,12 +84,13 @@ export async function fetchAgentStats(ids: string[], allTime: boolean): Promise<
 export async function fetchAgentDayOrders(
   id: string,
   worked: boolean,
+  cold: boolean,
 ): Promise<Array<{ id: string; status: string }>> {
   const res = await gql<{ adminAgentDayOrders: Array<{ id: string; status: string }> }>(
-    `query AdminAgentDayOrders($id: ID!, $worked: Boolean!) {
-       adminAgentDayOrders(id: $id, worked: $worked) { id status }
+    `query AdminAgentDayOrders($id: ID!, $worked: Boolean!, $cold: Boolean!) {
+       adminAgentDayOrders(id: $id, worked: $worked, cold: $cold) { id status }
      }`,
-    { id, worked },
+    { id, worked, cold },
     { auth: true },
   );
   return res.adminAgentDayOrders;

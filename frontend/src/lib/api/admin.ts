@@ -154,6 +154,8 @@ export interface MerchantStats {
   /** Orders phoned today / assigned open orders not phoned today. */
   worked?: number;
   waiting?: number;
+  coldWorked?: number;
+  coldWaiting?: number;
 }
 
 export async function fetchManagedCounts(

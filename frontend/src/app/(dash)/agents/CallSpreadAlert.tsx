@@ -4,24 +4,28 @@ import * as React from "react";
 import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
 import { StatusPill } from "@/components/table/cells";
+import { Icon } from "@/components/shell/icons";
 import { fetchAgentDayOrders } from "@/lib/api/agents-team";
 import { useI18n } from "@/lib/i18n";
 
 /**
  * "!" beside an agent holding open orders they have not phoned today. The pop-up
  * shows what they did work today (green) against what is waiting (yellow);
- * either number lists its orders.
+ * either number lists its orders. `cold` is the same for Cold Orders, opened by
+ * a phone icon instead of the "!".
  */
 export function CallSpreadAlert({
   agentId,
   worked = 0,
   waiting = 0,
   name,
+  cold = false,
 }: {
   agentId: string;
   worked?: number;
   waiting?: number;
   name: string;
+  cold?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
@@ -31,13 +35,14 @@ export function CallSpreadAlert({
   // A slow answer for the other number must not overwrite this one.
   const wanted = React.useRef<boolean | null>(null);
   if (waiting === 0) return null;
+  const title = t(cold ? "calls.coldAlertTitle" : "calls.alertTitle");
 
   const show = (done: boolean) => {
     wanted.current = done;
     setShown(done);
     setOrders(null);
     setFailed(false);
-    fetchAgentDayOrders(agentId, done)
+    fetchAgentDayOrders(agentId, done, cold)
       .then((rows) => {
         if (wanted.current === done) setOrders(rows);
       })
@@ -69,16 +74,21 @@ export function CallSpreadAlert({
           e.stopPropagation();
           setOpen(true);
         }}
-        title={t("calls.alertTitle")}
-        aria-label={t("calls.alertTitle")}
+        title={title}
+        aria-label={title}
         className="inline-flex shrink-0 cursor-pointer text-danger"
       >
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 7v6M12 16.5v.01" />
-        </svg>
+        {cold ? (
+          // The Cold Orders sidebar icon.
+          <Icon name="leads" size={17} />
+        ) : (
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 7v6M12 16.5v.01" />
+          </svg>
+        )}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={name} description={t("calls.alertBasis")}>
+      <Modal open={open} onClose={() => setOpen(false)} title={name} description={t(cold ? "calls.coldAlertBasis" : "calls.alertBasis")}>
         <div className="flex gap-3">
           {count(true, worked)}
           {count(false, waiting)}

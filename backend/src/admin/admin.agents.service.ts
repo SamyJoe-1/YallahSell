@@ -240,13 +240,14 @@ export class AdminAgentsService {
   async dayOrders(
     agentId: string,
     worked: boolean,
+    cold: boolean,
   ): Promise<Array<{ id: string; status: string }>> {
     const member = await this.prisma.user.findFirst({
       where: { id: BigInt(agentId), ...agentTeamWhere() },
       select: { id: true },
     });
     if (!member) throw AppException.notFound('That account does not exist.');
-    return this.stats.dayOrders(agentId, worked);
+    return this.stats.dayOrders(agentId, worked, cold);
   }
 
   async one(id: bigint, viewerId: bigint): Promise<AdminAgentRowModel> {

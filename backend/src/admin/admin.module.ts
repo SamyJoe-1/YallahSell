@@ -6,6 +6,7 @@ import { AuthzModule } from '../authz/authz.module';
 import { AdminResolver } from './admin.resolver';
 import { AdminUsersService } from './admin.users.service';
 import { AdminMerchantStatsService } from './admin.merchant-stats';
+import { SettingsModule } from '../settings/settings.module';
 import { AdminProductStatsService } from './admin.product-stats';
 import { AdminAgentsService } from './admin.agents.service';
 import { AgencyMerchantsService } from '../agency/agency-merchants.service';
@@ -46,6 +47,8 @@ import { SkuListResolver } from '../sku-list/sku-list.resolver';
  */
 @Module({
   imports: [
+    // Provides InHouseMerchantsService (which orders are "cold").
+    SettingsModule,
     FeeWaiverModule,
     SoftDeleteModule,
     CatalogModule,

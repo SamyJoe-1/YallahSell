@@ -135,6 +135,8 @@ export class AdminMerchantStatsModel {
   @Field(() => Int, { nullable: true }) calls?: number;
   @Field(() => Int, { nullable: true }) worked?: number;
   @Field(() => Int, { nullable: true }) waiting?: number;
+  @Field(() => Int, { nullable: true }) coldWorked?: number;
+  @Field(() => Int, { nullable: true }) coldWaiting?: number;
 }
 
 @ObjectType('AdminManagedCount')

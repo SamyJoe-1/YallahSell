@@ -11,6 +11,7 @@ import {
 } from '../reports/reports.sql';
 import { DatePreset } from './admin.args';
 import { resolveDateWindow } from './admin.util';
+import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 
 /** Counts only — the Merchants page derives the pace and the percentages. */
 export interface MerchantStats {
@@ -33,6 +34,9 @@ export interface MerchantStats {
   worked?: number;
   /** Assigned orders still open that they have not phoned today. */
   waiting?: number;
+  /** The same two for Cold Orders (the company's own accounts' orders). */
+  coldWorked?: number;
+  coldWaiting?: number;
 }
 
 interface CallRow {
@@ -109,7 +113,16 @@ export class AdminMerchantStatsService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
+    private readonly inHouse: InHouseMerchantsService,
   ) {}
+
+  /** Condition "`o` is a cold order": never true while no account is listed. */
+  private async coldOrder(): Promise<Prisma.Sql> {
+    const ids = await this.inHouse.ids();
+    return ids.length
+      ? Prisma.sql`o.merchant_id IN (${Prisma.join(ids)})`
+      : Prisma.sql`FALSE`;
+  }
 
   async stats(
     ids: string[],
@@ -203,13 +216,7 @@ export class AdminMerchantStatsService {
       by === 'agent'
         ? await this.calls(ids, since48h, allTime ? null : since30d, since30d)
         : new Map<string, CallRow>();
-    const daily =
-      by === 'agent' && ids
-        ? await this.dayCounts(ids)
-        : {
-            worked: new Map<string, number>(),
-            waiting: new Map<string, number>(),
-          };
+    const daily = by === 'agent' && ids ? await this.dayCounts(ids) : null;
     // An agent can have called without holding an order in the window.
     const every = [...new Set([...found.keys(), ...calls.keys()])];
     return (ids ?? every).map((id) => {
@@ -228,20 +235,25 @@ export class AdminMerchantStatsService {
         calls48h: Number(calls.get(id)?.calls48h ?? 0),
         calls30d: Number(calls.get(id)?.calls30d ?? 0),
         calls: Number(calls.get(id)?.calls ?? 0),
-        worked: daily.worked.get(id) ?? 0,
-        waiting: daily.waiting.get(id) ?? 0,
+        worked: daily?.worked.get(id) ?? 0,
+        waiting: daily?.waiting.get(id) ?? 0,
+        coldWorked: daily?.coldWorked.get(id) ?? 0,
+        coldWaiting: daily?.coldWaiting.get(id) ?? 0,
       };
     });
   }
 
-  private async dayCounts(
-    ids: string[],
-  ): Promise<{ worked: Map<string, number>; waiting: Map<string, number> }> {
+  /** Today's worked / waiting per agent, normal and cold orders apart. */
+  private async dayCounts(ids: string[]) {
     const today = startOfToday();
+    const cold = await this.coldOrder();
     const list = Prisma.join(ids.map((i) => BigInt(i)));
-    type Count = Array<{ agent_id: bigint; orders: unknown }>;
+    type Count = Array<{ agent_id: bigint; orders: unknown; cold: unknown }>;
     const worked = await this.db.$queryRaw<Count>(Prisma.sql`
-      SELECT c.agent_id AS agent_id, COUNT(DISTINCT c.order_id) AS orders
+      SELECT
+        c.agent_id AS agent_id,
+        COUNT(DISTINCT c.order_id) AS orders,
+        COUNT(DISTINCT CASE WHEN ${cold} THEN c.order_id END) AS cold
       FROM order_contacts c
       JOIN orders o ON o.id = c.order_id AND o.deleted_at IS NULL
       WHERE c.channel = 'phone'
@@ -250,7 +262,7 @@ export class AdminMerchantStatsService {
       GROUP BY c.agent_id
     `);
     const waiting = await this.db.$queryRaw<Count>(Prisma.sql`
-      SELECT o.agent_id AS agent_id, COUNT(*) AS orders
+      SELECT o.agent_id AS agent_id, COUNT(*) AS orders, SUM(${cold}) AS cold
       FROM orders o
       WHERE o.deleted_at IS NULL
         AND o.agent_id IN (${list})
@@ -258,9 +270,23 @@ export class AdminMerchantStatsService {
         AND NOT ${calledBy(Prisma.raw('o.agent_id'), today)}
       GROUP BY o.agent_id
     `);
-    const byId = (rows: Count) =>
-      new Map(rows.map((r) => [String(r.agent_id), Number(r.orders)]));
-    return { worked: byId(worked), waiting: byId(waiting) };
+    const split = (rows: Count) => ({
+      normal: new Map(
+        rows.map((r) => [
+          String(r.agent_id),
+          Number(r.orders) - Number(r.cold ?? 0),
+        ]),
+      ),
+      cold: new Map(rows.map((r) => [String(r.agent_id), Number(r.cold ?? 0)])),
+    });
+    const w = split(worked);
+    const p = split(waiting);
+    return {
+      worked: w.normal,
+      coldWorked: w.cold,
+      waiting: p.normal,
+      coldWaiting: p.cold,
+    };
   }
 
   /**
@@ -270,23 +296,26 @@ export class AdminMerchantStatsService {
   async dayOrders(
     agentId: string,
     worked: boolean,
+    cold: boolean,
   ): Promise<Array<{ id: string; status: string }>> {
     const today = startOfToday();
     const version = await this.version('agent');
     return this.cache.getOrLoad(
-      `rpt:v${version}:ast:day:${today.getTime()}:${agentId}:${worked ? 'w' : 'p'}`,
+      `rpt:v${version}:ast:day:${today.getTime()}:${agentId}:${worked ? 'w' : 'p'}${cold ? 'c' : ''}`,
       3600,
       async () => {
         const agent = Prisma.sql`${BigInt(agentId)}`;
         const which = worked
           ? calledBy(agent, today)
           : Prisma.sql`o.agent_id = ${agent} AND ${OPEN} AND NOT ${calledBy(agent, today)}`;
+        const isCold = await this.coldOrder();
+        const side = cold ? isCold : Prisma.sql`NOT (${isCold})`;
         const rows = await this.db.$queryRaw<
           Array<{ id: bigint; status: string }>
         >(Prisma.sql`
           SELECT o.id AS id, o.status AS status
           FROM orders o
-          WHERE o.deleted_at IS NULL AND ${which}
+          WHERE o.deleted_at IS NULL AND ${side} AND ${which}
           ORDER BY o.id DESC
           LIMIT 200
         `);

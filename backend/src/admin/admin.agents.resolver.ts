@@ -65,11 +65,12 @@ export class AdminAgentsResolver {
   adminAgentDayOrders(
     @Args('id', { type: () => ID }) id: string,
     @Args('worked') worked: boolean,
+    @Args('cold') cold: boolean,
   ): Promise<AdminAgentDayOrderModel[]> {
     if (!/^\d{1,18}$/.test(id)) {
       throw AppException.validation('Invalid agent.');
     }
-    return this.agents.dayOrders(id, worked);
+    return this.agents.dayOrders(id, worked, cold);
   }
 
   @Query(() => AdminAgentRowModel)
