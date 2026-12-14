@@ -71,6 +71,7 @@ describe('AdminMerchantStatsService', () => {
     await service.stats(['7'], false, 'agent');
     const [sql, calls, today, uncalled] = texts.slice(-4);
     expect(uncalled).toContain('NOT EXISTS');
+    expect(uncalled).toContain("o.status IN ('pending','processing','no_answer')");
     expect(uncalled).toContain('o.deleted_at IS NULL');
     // Today's calls join the order only for its type, never its assignee.
     expect(today).toContain('GROUP BY c.agent_id, o.type');

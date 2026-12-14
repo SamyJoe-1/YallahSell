@@ -77,8 +77,11 @@ const OWNER = {
   },
 } as const;
 
-/** No phone call was ever logged on order `o`, by anyone. */
-const NEVER_PHONED = Prisma.sql`NOT EXISTS (
+/**
+ * Order `o` still awaits confirmation (nothing confirmed, cancelled, duplicated
+ * or further along) and nobody has ever logged a phone call on it.
+ */
+const NEVER_PHONED = Prisma.sql`o.status IN ('pending','processing','no_answer') AND NOT EXISTS (
   SELECT 1 FROM order_contacts c WHERE c.order_id = o.id AND c.channel = 'phone'
 )`;
 

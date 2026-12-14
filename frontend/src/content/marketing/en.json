@@ -1562,6 +1562,59 @@
             ]
           },
           {
+            "heading": "Customer Return Policy",
+            "blocks": [
+              {
+                "type": "ul",
+                "items": [
+                  "The customer may return the product within 14 days of the date of receipt.",
+                  "The product must be in its original condition, unused and undamaged, with the box unopened and the original invoice kept.",
+                  "If the return is for a reason on the customer's side (such as a change of mind or no longer wanting the product), 50 SAR is deducted as shipping and return fees.",
+                  "The return is completed after the product has been inspected and confirmed to meet these conditions."
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Customer Exchange Policy",
+            "blocks": [
+              {
+                "type": "ul",
+                "items": [
+                  "The customer may exchange the product within 14 days of the date of receipt.",
+                  "The product must be unused and in its original condition, with the original invoice.",
+                  "If the exchange is for a reason on the customer's side (such as choosing a different size or color), 70 SAR is collected to cover shipping and exchange costs."
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Errors on the Store's Side",
+            "blocks": [
+              {
+                "type": "ul",
+                "items": [
+                  "This applies if the customer receives a wrong or damaged product, or the company made a mistake in the order or shipping.",
+                  "The store bears the full costs, and no fees are charged to the customer.",
+                  "A replacement product is sent or the full amount is refunded, as the customer prefers."
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Additional Notes",
+            "blocks": [
+              {
+                "type": "ul",
+                "items": [
+                  "Returns and exchanges are not accepted after 14 days from the date of receipt.",
+                  "Fees are calculated in the local currency (Saudi riyal / UAE dirham, depending on the country).",
+                  "The customer must contact customer service before sending the product, to confirm the request and arrange the return or exchange."
+                ]
+              }
+            ]
+          },
+          {
             "heading": "Changes to This Policy",
             "blocks": [
               {
