@@ -874,17 +874,9 @@ export class OrderItemsService {
           ...(before.finalTotal?.lessThan(value) ? { finalTotal: value } : {}),
         },
       });
-      // Payment-ON fee-profile order: the lift (possibly set through the Final
-      // price) stays; the final price follows as primary + lift.
-      const gate = await tx.order.findUniqueOrThrow({
-        where: { id: orderId },
-        select: { feeProfileId: true, financeManaged: true },
-      });
-      await this.recompute(
-        tx,
-        orderId,
-        gate.feeProfileId !== null && gate.financeManaged,
-      );
+      // The lift (possibly set through the Final price) stays; the final price
+      // follows as primary + lift.
+      await this.recompute(tx, orderId, true);
 
       this.activity.record({
         action: 'order.items_changed',
@@ -967,8 +959,6 @@ export class OrderItemsService {
           finalTotal: true,
           liftTotal: true,
           status: true,
-          feeProfileId: true,
-          financeManaged: true,
         },
       });
       if (!order) throw AppException.notFound('Order not found');
@@ -991,28 +981,20 @@ export class OrderItemsService {
         }
       }
 
-      // Fee-profile order with Payment ON: the merchant is paid on what the
-      // driver collects. Final price above primary + lift ⇒ the difference is
-      // booked as lift (primary untouched). Settlement applies the same rule
-      // (OrderApplyService.withFinalPriceLift); the columns are kept in step
-      // here for the list / reports. Only while the order is still open.
-      const gated =
-        order.feeProfileId !== null &&
-        order.financeManaged &&
-        !['delivered', 'returned', 'cancelled'].includes(order.status);
-      const syncLift = value !== null && gated;
-
+      // The final price is the order value for every order type (see
+      // applyFinalPrice): lift follows it, so dashboard, reports and wallet
+      // all agree with what the driver collects.
       await tx.order.update({
         where: { id: orderId },
         data: {
           finalTotal: value,
-          ...(syncLift && value !== null
+          ...(value !== null
             ? { liftTotal: value.sub(order.primaryTotal), grandTotal: value }
             : {}),
         },
       });
       // Final price cleared: the lift goes back to what the lines say.
-      if (value === null && gated) await this.recompute(tx, orderId);
+      if (value === null) await this.recompute(tx, orderId);
 
       this.activity.record({
         action: 'order.final_total_changed',

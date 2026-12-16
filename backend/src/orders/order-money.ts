@@ -160,6 +160,25 @@ export function rollUp(
   };
 }
 
+/**
+ * THE FINAL-PRICE RULE, for every order type: when a final price is set it IS
+ * the order value, so `grandTotal = final` and `lift = final − primary`.
+ * Lowering it removes up-sell revenue; costs are unaffected.
+ */
+export function applyFinalPrice<T extends { liftTotal: Dec; grandTotal: Dec }>(
+  totals: T,
+  primaryTotal: Dec,
+  finalTotal: Dec | null | undefined,
+): T {
+  if (finalTotal == null) return totals;
+  const lift = finalTotal.sub(primaryTotal);
+  return {
+    ...totals,
+    liftTotal: lift.isNegative() ? ZERO : lift,
+    grandTotal: finalTotal,
+  };
+}
+
 export interface SettlementInput {
   primaryTotal: Dec;
   primaryCostTotal: Dec;

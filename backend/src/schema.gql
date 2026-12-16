@@ -3705,7 +3705,7 @@ type Mutation {
   """Create (first time) or edit MY one store."""
   apiManagerSaveStore(input: ApiManagerStoreInput!): CustomPlatform!
   apiManagerSendTestOrder(bodyJson: String!, integrationId: String!, signingSecret: String, token: String!): ApiManagerTestOrderResult!
-  apiManagerTestHook(body: String, platformId: Int!): CustomPlatformHookTest!
+  apiManagerTestHook(platformId: Int!): CustomPlatformHookTest!
   apiManagerTestProducts(platformId: Int!): CustomPlatformTestResult!
 
   """
@@ -3788,7 +3788,7 @@ type Mutation {
   customPlatformSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
   customPlatformSetHookEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformHook!
   customPlatformSetProductsEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformFeed!
-  customPlatformTestHook(body: String, platformId: Int!): CustomPlatformHookTest!
+  customPlatformTestHook(platformId: Int!): CustomPlatformHookTest!
   customPlatformTestProducts(platformId: Int!): CustomPlatformTestResult!
 
   """

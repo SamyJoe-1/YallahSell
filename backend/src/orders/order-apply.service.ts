@@ -53,7 +53,7 @@ import {
   type OrderType,
 } from './order-status';
 import { machineType, phasesOf, profileLegs } from './drop-phases';
-import { rollUp, settle, unitsBySku, type LineInput } from './order-money';
+import { applyFinalPrice, rollUp, settle, unitsBySku, type LineInput } from './order-money';
 import {
   StockBandService,
   type StockBand,
@@ -1667,28 +1667,15 @@ export class OrderApplyService {
    * profile fees, so the estimate lands within a rounding cent of what
    * settlement will actually post.
    */
-  /**
-   * Payment-ON fee-profile order whose FINAL price was typed above
-   * primary + lift: the merchant is paid on what the driver collects, so the
-   * difference is booked as extra LIFT revenue (primary stays untouched).
-   * Costs are unaffected. No-op for every other order.
-   */
+  /** {@link applyFinalPrice} with the order's final price read under the tx. */
   private async withFinalPriceLift<
     T extends { liftTotal: Prisma.Decimal; grandTotal: Prisma.Decimal },
   >(tx: Tx, order: ApplyContext, totals: T): Promise<T> {
-    if (order.feeProfileId === null || !order.financeManaged) return totals;
     const row = await tx.order.findUnique({
       where: { id: order.id },
       select: { finalTotal: true },
     });
-    if (!row?.finalTotal) return totals;
-    // lift = final − primary (never below 0; the floor keeps final ≥ primary).
-    const lift = row.finalTotal.sub(order.primaryTotal);
-    return {
-      ...totals,
-      liftTotal: lift.isNegative() ? new Prisma.Decimal(0) : lift,
-      grandTotal: row.finalTotal,
-    };
+    return applyFinalPrice(totals, order.primaryTotal, row?.finalTotal);
   }
 
   async refreshProjection(tx: Tx, order: ApplyContext): Promise<void> {

@@ -8,6 +8,7 @@
 
 import { Prisma } from '../prisma/catalog/generated';
 import {
+  applyFinalPrice,
   rollUp,
   settle,
   unitsBySku,
@@ -351,5 +352,29 @@ describe('117 — deduct product cost switch', () => {
     const s = settle({ primaryTotal: D(500), ...fees, ...t });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('475.00'); // 500 − 25
     expect(s.marketerLiftNet.toFixed(2)).toBe('80.00');
+  });
+});
+
+describe('applyFinalPrice — the final price is the order value, for every order type', () => {
+  const totals = rollUp(
+    [{ kind: 'up_sell', qty: 1, unitCost: new Prisma.Decimal(10), unitPrice: new Prisma.Decimal('39.01') }],
+    new Prisma.Decimal(219),
+  );
+
+  it('a final price lowered to the primary wipes the lift (219 + 39.01 → 219)', () => {
+    const t = applyFinalPrice(totals, new Prisma.Decimal(219), new Prisma.Decimal(219));
+    expect(t.grandTotal.toFixed(2)).toBe('219.00');
+    expect(t.liftTotal.toFixed(2)).toBe('0.00');
+    expect(t.liftCostTotal.toFixed(2)).toBe('10.00');
+  });
+
+  it('a final price above the lines is booked as lift', () => {
+    const t = applyFinalPrice(totals, new Prisma.Decimal(219), new Prisma.Decimal(300));
+    expect(t.liftTotal.toFixed(2)).toBe('81.00');
+    expect(t.grandTotal.toFixed(2)).toBe('300.00');
+  });
+
+  it('no final price leaves the line totals alone', () => {
+    expect(applyFinalPrice(totals, new Prisma.Decimal(219), null)).toBe(totals);
   });
 });

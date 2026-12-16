@@ -92,7 +92,7 @@ import {
   profileLegs,
   type DropPhases,
 } from './drop-phases';
-import { rollUp, settle, type LineInput } from './order-money';
+import { applyFinalPrice, rollUp, settle, type LineInput } from './order-money';
 import { foldMoneySummary, foldRollup } from './order-money-summary';
 import {
   OrderMoneyRollupService,
@@ -3315,22 +3315,7 @@ export class OrdersService {
       doc.primaryTotal,
       doc.deductCost ?? true,
     );
-    // Payment-ON fee-profile order: a Final price above primary + lift books the
-    // difference as lift (same rule as OrderApplyService.withFinalPriceLift).
-    const finalPrice = doc.finalTotal;
-    const totals =
-      doc.feeProfileId != null &&
-      doc.financeManaged &&
-      finalPrice != null
-        ? {
-            ...baseTotals,
-            // lift = final − primary (the Final price edit's rule).
-            liftTotal: finalPrice.gt(doc.primaryTotal)
-              ? finalPrice.sub(doc.primaryTotal)
-              : new Prisma.Decimal(0),
-            grandTotal: finalPrice,
-          }
-        : baseTotals;
+    const totals = applyFinalPrice(baseTotals, doc.primaryTotal, doc.finalTotal);
     // 080/094. A document cached before the column existed carries no `payment`
     // (and, before 094, the boolean `paid`); those orders were settled under the
     // old rule, so "settled" is the right answer.

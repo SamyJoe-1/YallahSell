@@ -28,7 +28,7 @@ import { OrderApplyService, type ApplyContext } from '../orders/order-apply.serv
 import { CacheService } from '../cache/cache.service';
 import { SellPriceService } from '../pricing/sell-price.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
-import { rollUp, type LineInput } from '../orders/order-money';
+import { applyFinalPrice, rollUp, type LineInput } from '../orders/order-money';
 import {
   ORDER_LIST_NS,
   ORDER_COUNTS_NS,
@@ -147,12 +147,12 @@ async function main(): Promise<void> {
 
     /** Align the frozen snapshot + cost rollups with the profile (inside tx). */
     const align = async (tx: Prisma.TransactionClient, id: bigint, deduct: boolean): Promise<void> => {
-      const ord = await tx.order.findUniqueOrThrow({ where: { id }, select: { primaryTotal: true } });
+      const ord = await tx.order.findUniqueOrThrow({ where: { id }, select: { primaryTotal: true, finalTotal: true } });
       const lines = await tx.orderItem.findMany({
         where: { orderId: id },
         select: { kind: true, qty: true, unitCost: true, unitPrice: true },
       });
-      const t = rollUp(lines as LineInput[], ord.primaryTotal, deduct);
+      const t = applyFinalPrice(rollUp(lines as LineInput[], ord.primaryTotal, deduct), ord.primaryTotal, ord.finalTotal);
       await tx.order.update({
         where: { id },
         data: {
@@ -160,6 +160,7 @@ async function main(): Promise<void> {
           deductCost: deduct,
           primaryCostTotal: t.primaryCostTotal,
           liftTotal: t.liftTotal,
+          grandTotal: t.grandTotal,
           liftCostTotal: t.liftCostTotal,
           freeGiftCost: t.freeGiftCost,
         },
