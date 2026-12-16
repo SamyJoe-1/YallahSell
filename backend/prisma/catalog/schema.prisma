@@ -96,6 +96,7 @@ model Country {
   orders          Order[]
   offers          ProductCountryOffer[] @relation("OfferDestination")
   offersShipped   ProductCountryOffer[] @relation("OfferSource")
+  traderDues      TraderDue[]
   skus            ProductSku[]          @relation("SkuDestination")
   skuLists        SkuList[]
   sellPrices      ProductSellPrice[]
@@ -271,6 +272,7 @@ model Product {
   landingPages    LandingPage[]
   /// Traders assigned to this product (057). Many-to-many via product_traders.
   traders         ProductTrader[]
+  traderDues      TraderDue[]
 
   @@index([deletedAt], map: "idx_products_deleted")
   @@index([deletedBatch], map: "idx_products_batch")
@@ -321,6 +323,88 @@ model ProductTrader {
   @@id([productId, traderId])
   @@index([traderId], map: "idx_pt_trader")
   @@map("product_traders")
+}
+
+/// 140 - what ONE sold piece of a product in ONE country pays its trader, in
+/// `currencyCode` (not necessarily the country's own). No row = nothing is paid.
+model TraderDue {
+  productId    Int      @map("product_id") @db.UnsignedInt
+  countryId    Int      @map("country_id") @db.UnsignedInt
+  amount       Decimal  @db.Decimal(12, 2)
+  currencyCode String   @map("currency_code") @db.Char(3)
+  updatedBy    BigInt?  @map("updated_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_td_product")
+  country      Country  @relation(fields: [countryId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_td_country")
+
+  @@id([productId, countryId])
+  @@index([countryId], map: "idx_td_country")
+  @@map("trader_due")
+}
+
+/// 140 - the TRADER's money, separate from `wallet_txn` (users' wallets). The
+/// balance is the sum of the approved rows. Amount, currency and rate are frozen
+/// on the row. `traderId` / `orderId` are soft references: money history outlives
+/// both. See TraderWalletWriteService for who writes what.
+model TraderWalletTxn {
+  id            BigInt                @id @default(autoincrement()) @db.UnsignedBigInt
+  traderId      Int                   @map("trader_id") @db.UnsignedInt
+  kind          TraderWalletTxnKind
+  status        TraderWalletTxnStatus @default(approved)
+  /// Both set for order / refund, both NULL for every other kind (ck_twtxn_shape_141).
+  orderId       BigInt?               @map("order_id") @db.UnsignedBigInt
+  epoch         Int?                  @db.UnsignedInt
+  /// The order's country, frozen (NULL for a withdrawal).
+  countryId     Int?                  @map("country_id") @db.UnsignedInt
+  /// 0 = original; a correction writes predecessor + 1.
+  revision      Int                   @default(0) @db.UnsignedSmallInt
+  replacesTxnId BigInt?               @unique(map: "uq_twtxn_replaces") @map("replaces_txn_id") @db.UnsignedBigInt
+  /// Pieces: positive on order, negative on refund, 0 on withdrawal.
+  qty           Int                   @default(0)
+  /// USD, signed.
+  grossBase     Decimal               @map("gross_base") @db.Decimal(14, 2)
+  currencyCode  String                @map("currency_code") @db.Char(3)
+  grossSrc      Decimal               @map("gross_src") @db.Decimal(14, 2)
+  /// Units of `currencyCode` per 1 USD, frozen.
+  exchangeRate  Decimal               @map("exchange_rate") @db.Decimal(16, 6)
+  /// Frozen order lines: [{itemId, skuId, productId, kind, qty, unit, total}].
+  lines         Json?
+  /// 141 — kinds compensate / deduct only: [{key, value}].
+  details       Json?
+  note          String?               @db.VarChar(500)
+  proofPath     String?               @map("proof_path") @db.VarChar(500)
+  /// Withdrawals and manual rows: the client's idempotency key.
+  idemKey       String?               @unique(map: "uq_twtxn_idem") @map("idem_key") @db.VarChar(64)
+  createdBy     BigInt?               @map("created_by")
+  decidedBy     BigInt?               @map("decided_by")
+  decidedAt     DateTime?             @map("decided_at") @db.Timestamp(0)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamp(0)
+
+  @@unique([traderId, kind, orderId, epoch, currencyCode, revision], map: "uq_twtxn_event")
+  @@index([traderId, createdAt, id], map: "idx_twtxn_list")
+  @@index([traderId, status, kind, currencyCode, grossBase, grossSrc, qty], map: "idx_twtxn_sum")
+  @@index([orderId, epoch], map: "idx_twtxn_order")
+  @@map("trader_wallet_txn")
+}
+
+enum TraderWalletTxnKind {
+  order
+  refund
+  withdrawal
+  /// 141 — staff added (+) / took off (-) money by hand.
+  compensate
+  deduct
+
+  @@map("trader_wallet_txn_kind")
+}
+
+enum TraderWalletTxnStatus {
+  approved
+  pending
+  rejected
+
+  @@map("trader_wallet_txn_status")
 }
 
 /// Editorial grouping, orthogonal to Category. A product belongs to exactly one
@@ -2626,6 +2710,11 @@ model WalletTxn {
   /// 109 — the admin's edited breakdown (see WalletCorrectionService). NULL on
   /// every row that was never corrected.
   correction   Json?
+  /// 141 — kinds compensate / deduct only: [{key, value}], the attachment, and
+  /// the form's idempotency key.
+  details      Json?
+  proofPath    String?         @map("proof_path") @db.VarChar(500)
+  idemKey      String?         @unique(map: "uq_wtxn_idem") @map("idem_key") @db.VarChar(64)
   decidedBy    BigInt?         @map("decided_by")
   decidedAt    DateTime?       @map("decided_at") @db.Timestamp(0)
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
@@ -2701,6 +2790,10 @@ enum WalletTxnKind {
   store_fee
   /// 130 — the agency side of one settled order: NEGATIVE, the fees it owes for a merchant.
   agency_fee
+  /// 141 — staff added money by hand: positive.
+  compensate
+  /// 141 — staff took money off by hand: negative.
+  deduct
 
   @@map("wallet_txn_kind")
 }

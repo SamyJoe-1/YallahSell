@@ -480,6 +480,12 @@ export const PERMISSIONS = [
   // pickers across the whole platform.
   ['traders.view', 'traders'],
   ['traders.manage', 'traders'],
+  // Trader wallet (140). Staff only, never a merchant or agency key.
+  //   view    read a trader's wallet and a product's "Due Trader" amounts
+  //   manage  set the due amounts, approve / hold / reject / correct, and record
+  //           money paid out to the trader
+  ['traders.wallet.view', 'traders'],
+  ['traders.wallet.manage', 'traders'],
   // ── Blog (yallahsell.com/blog + its own dashboard) ─────────────────────────
   // One group, opened from the main sidebar's "Blog" entry in a new tab.
   //   access       see that entry / enter the blog dashboard at all

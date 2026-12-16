@@ -476,6 +476,14 @@ export class AuthService {
     });
     if (!instant) {
       await this.otp.issue(email, OtpPurpose.email_verify, user.id);
+    } else {
+      // Mode 2 never waits on (or fails because of) the mail server: the code is
+      // confirmed later from /account, which can also send a fresh one.
+      void this.otp
+        .issue(email, OtpPurpose.email_verify, user.id)
+        .catch((e: unknown) =>
+          this.logger.warn(`signup verification email failed for user ${user.id}: ${String(e)}`),
+        );
     }
     // Issued in both modes: the later steps are hidden in mode 2, not deleted,
     // so a client that still walks them (mismatched frontend) keeps working.
@@ -648,6 +656,57 @@ export class AuthService {
     // why the announcement lives here and not in `register`.
     this.announceNewUser(verified, 'signup');
     return this.finalizeLogin(verified, meta);
+  }
+
+  // ── confirm email from /account (signed in) ──
+  // Cache policy: nothing cached is read — the users row decides. The write
+  // drops me(), the profile snapshot and the admin users lists.
+
+  async sendMyEmailVerification(userId: bigint): Promise<void> {
+    await this.throttle.hit('emailconfirm:send', userId.toString(), 5, 3600);
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true, emailVerifiedAt: true },
+    });
+    if (user.emailVerifiedAt) {
+      throw AppException.validation('Your email is already verified.');
+    }
+    await this.otp.issue(user.email, OtpPurpose.email_verify, userId);
+  }
+
+  /** Idempotent: a retry after success is a no-op, not an error. */
+  async confirmMyEmail(userId: bigint, code: string, meta: RequestMeta): Promise<void> {
+    await this.throttle.hit('emailconfirm:verify', userId.toString(), 30, 3600);
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true, emailVerifiedAt: true },
+    });
+    if (user.emailVerifiedAt) return;
+
+    await this.otp.verify(user.email, OtpPurpose.email_verify, code);
+    // Conditional writes: only one of two concurrent confirms promotes a draft,
+    // and a suspended/banned account is never reactivated by verifying.
+    const [, promoted] = await this.prisma.$transaction([
+      this.prisma.user.updateMany({
+        where: { id: userId, emailVerifiedAt: null },
+        data: { emailVerifiedAt: new Date() },
+      }),
+      this.prisma.user.updateMany({
+        where: { id: userId, status: UserStatus.draft },
+        data: { status: UserStatus.active },
+      }),
+    ]);
+    const v = await this.cache.version('authz');
+    await this.cache.del(`auth:v${v}:me:u${userId}`, `auth:v${v}:profile:u${userId}`);
+    await this.cache.bumpVersion('admincount');
+    await this.log(userId, AuthEvent.otp_verified, meta);
+    if (promoted.count > 0) {
+      const row = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: { role: true },
+      });
+      this.announceNewUser(row, 'signup');
+    }
   }
 
   // ── login (+ email OTP 2FA) ──────────────────────────────────────────────────

@@ -33,8 +33,9 @@ import {
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
 import { fetchOrderMarketers } from "@/lib/api/orders";
-import { BalanceDetails, PaymentDetails } from "../wallet/PaymentDetails";
+import { BalanceDetails, ManualDetails, PaymentDetails } from "../wallet/PaymentDetails";
 import { usePaymentEditor } from "../wallet/WalletPaymentEdit";
+import { NewTransactionDialog } from "./NewTransactionDialog";
 
 /**
  * Transactions — the admin-only feed of EVERY user's wallet transactions
@@ -48,7 +49,8 @@ import { usePaymentEditor } from "../wallet/WalletPaymentEdit";
  * ONE eligibility rule, shared by the per-row `hidden` and the bulk skip:
  *   Approve / Reject   kind 'order' AND status 'pending'
  *   Pending            kind 'order' AND status 'approved' AND created < 7d ago
- *   Delete             any row
+ *   Delete             any row except a compensation / deduction (undone by
+ *                      creating the opposite one)
  * A per-row button that fails the rule is not rendered. A bulk run silently
  * SKIPS the rows that fail it and reports the count — so selecting ten orders
  * in mixed statuses and hitting "Approve" approves the pending ones and leaves
@@ -70,7 +72,7 @@ const ELIGIBLE: Record<TxnAction, (r: WalletTxnRow) => boolean> = {
     r.kind === "order" &&
     r.status === "approved" &&
     Date.now() - new Date(r.createdAt).getTime() < WEEK_MS,
-  delete: () => true,
+  delete: (r) => r.kind !== "compensate" && r.kind !== "deduct",
 };
 
 const NEXT_STATUS = {
@@ -103,7 +105,11 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 
 export default function TransactionsPage() {
   const router = useAppRouter();
-  const isAgency = useDashboardUser()?.roleKey === "agency"; // 127 — read-only scoped view
+  const me = useDashboardUser();
+  const isAgency = me?.roleKey === "agency"; // 127 — read-only scoped view
+  const canMerchant = !isAgency && (me?.permissions ?? []).includes("wallet.review");
+  const canTrader = !isAgency && (me?.permissions ?? []).includes("traders.wallet.manage");
+  const [creating, setCreating] = React.useState(false);
   const { t } = useI18n();
 
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -311,6 +317,8 @@ export default function TransactionsPage() {
           { value: "payout", label: "payout" },
           { value: "refund", label: "refund" },
           { value: "commission", label: "commission" },
+          { value: "compensate", label: "compensation" },
+          { value: "deduct", label: "deduction" },
         ],
       },
       {
@@ -370,6 +378,11 @@ export default function TransactionsPage() {
         refreshKey={refreshKey}
         showDate
         bulkActions={bulkActions}
+        headerActions={
+          canMerchant || canTrader
+            ? [{ key: "create", label: "New transaction", onSelect: () => setCreating(true) }]
+            : []
+        }
         rowActions={[
           {
             key: "approve",
@@ -418,6 +431,7 @@ export default function TransactionsPage() {
             icon: <TrashIcon />,
             tone: "danger",
             permission: "wallet.viewAll",
+            hidden: (r) => !ELIGIBLE.delete(r),
             onSelect: (row) => setConfirm({ rows: [row], action: "delete" }),
           },
         ]}
@@ -521,6 +535,7 @@ export default function TransactionsPage() {
                 <BalanceDetails balance={detail.balance} row={detail.row} />
               </section>
             )}
+            <ManualDetails row={details} />
             {payment && (
               <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
                 <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
@@ -535,6 +550,18 @@ export default function TransactionsPage() {
           </div>
         )}
       </Modal>
+
+      {creating && (
+        <NewTransactionDialog
+          canMerchant={canMerchant}
+          canTrader={canTrader}
+          onClose={() => setCreating(false)}
+          onDone={() => {
+            setCreating(false);
+            refresh();
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={confirm !== null}

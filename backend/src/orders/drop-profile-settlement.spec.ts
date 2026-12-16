@@ -59,6 +59,7 @@ const svc = new OrderApplyService(
   null as never,
   null as never,
   null as never,
+  null as never,
 );
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const legs = (t: unknown, c: ApplyContext) => (svc as any).resolveShipmentFees(t, c);

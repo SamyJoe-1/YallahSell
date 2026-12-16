@@ -69,10 +69,9 @@ type AdminActivityPageModel {
   rows: [ActivityLogRow!]!
 }
 
-type AdminAgentCallType {
-  calls: Int!
-  orders: Int!
-  type: String!
+type AdminAgentDayOrder {
+  id: String!
+  status: String!
 }
 
 type AdminAgentPage {
@@ -310,6 +309,8 @@ type AdminMerchantStats {
   calls30d: Int
   calls48h: Int
   cancelled: Int!
+  coldWaiting: Int
+  coldWorked: Int
   confirmDenom: Int!
   confirmed: Int!
   delivered: Int!
@@ -319,7 +320,8 @@ type AdminMerchantStats {
   orders48h: Int!
   returned: Int!
   shipDenom: Int!
-  today: [AdminAgentCallType!]
+  waiting: Int
+  worked: Int
 }
 
 type AdminOption {
@@ -1972,6 +1974,10 @@ input CompleteProfileInput {
   phoneDialCode: String
 }
 
+input ConfirmMyEmailInput {
+  code: String!
+}
+
 input ConnectLightfunnelsInput {
   countryId: Int!
   feeProfileId: Int!
@@ -1995,6 +2001,12 @@ input ConnectStoreDomainInput {
   hostname: String!
   merchantId: String
   storeId: String
+}
+
+input CorrectTraderWalletTxnInput {
+  amount: String!
+  note: String!
+  txnId: ID!
 }
 
 type Country {
@@ -2079,6 +2091,26 @@ input CreateClientOrderInput {
   outcome: ClientOrderOutcome!
   profileId: Int
   type: ClientOrderType!
+}
+
+input CreateManualTraderTxnInput {
+  amount: String!
+  currencyCode: String!
+  details: [WalletTxnExtraDetailInput!]
+  idemKey: String!
+  proofPath: String
+  traderId: ID!
+  type: ManualTxnType!
+}
+
+input CreateManualWalletTxnInput {
+  amount: String!
+  currencyCode: String!
+  details: [WalletTxnExtraDetailInput!]
+  idemKey: String!
+  proofPath: String
+  type: ManualTxnType!
+  userId: ID!
 }
 
 input CreateOrderInputGql {
@@ -3527,6 +3559,14 @@ input LogoutInput {
   refreshToken: String!
 }
 
+"""
+compensate = raises the available balance; deduct = lowers it (it may go below zero: they owe us).
+"""
+enum ManualTxnType {
+  compensate
+  deduct
+}
+
 input MappingInputGql {
   extras: [MappingLineInput!]
   fields: [MappingLineInput!]!
@@ -3705,7 +3745,7 @@ type Mutation {
   """Create (first time) or edit MY one store."""
   apiManagerSaveStore(input: ApiManagerStoreInput!): CustomPlatform!
   apiManagerSendTestOrder(bodyJson: String!, integrationId: String!, signingSecret: String, token: String!): ApiManagerTestOrderResult!
-  apiManagerTestHook(platformId: Int!): CustomPlatformHookTest!
+  apiManagerTestHook(body: String, platformId: Int!): CustomPlatformHookTest!
   apiManagerTestProducts(platformId: Int!): CustomPlatformTestResult!
 
   """
@@ -3752,6 +3792,7 @@ type Mutation {
   clientsStartExport(columns: [String!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, groupIds: [String!], ids: [ID!], merchantIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [String!], search: String, sort: String, statuses: [String!], tab: ClientTab! = all): ExportJob!
   closeAgencySubscription(id: ID!, note: String): Boolean!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
+  confirmMyEmail(input: ConfirmMyEmailInput!): OkResult!
 
   """
   Finish a Lightfunnels install: creates the connection and registers the order webhook with Lightfunnels. Returns the integration id.
@@ -3764,6 +3805,7 @@ type Mutation {
   connectShopifyApp(input: ConnectShopifyAppInput!): ID!
   connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
   convertLandingLead(id: ID!): LandingLeadConvert!
+  correctTraderWalletTxn(input: CorrectTraderWalletTxnInput!): ID!
 
   """
   Admin correction: rejects the wrong transaction (note required) and writes a replacement with the edited numbers, moving the wallet balance. Wallet only - the order and its ledger are untouched. Returns the new transaction id.
@@ -3776,6 +3818,12 @@ type Mutation {
   Create one order for a client and log the call: Processing (answered), No Answer (no-answer call) or Cancelled (answered + reason).
   """
   createClientOrder(input: CreateClientOrderInput!): ClientOrderCreated!
+  createManualTraderTxn(input: CreateManualTraderTxnInput!): ID!
+
+  """
+  Add money to a merchant wallet, or take it off (141). Approved at once and moves the available balance. Returns the transaction id.
+  """
+  createManualWalletTxn(input: CreateManualWalletTxnInput!): ID!
 
   """
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
@@ -3788,7 +3836,7 @@ type Mutation {
   customPlatformSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
   customPlatformSetHookEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformHook!
   customPlatformSetProductsEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformFeed!
-  customPlatformTestHook(platformId: Int!): CustomPlatformHookTest!
+  customPlatformTestHook(body: String, platformId: Int!): CustomPlatformHookTest!
   customPlatformTestProducts(platformId: Int!): CustomPlatformTestResult!
 
   """
@@ -4064,8 +4112,10 @@ type Mutation {
   saveMerchantBankAccount(input: BankAccountInput!): ID!
   saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProductPricing(input: SaveProductPricingInput!): Int!
+  saveProductTraderDues(input: SaveProductTraderDuesInput!): Boolean!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
   saveStore(input: SaveStoreInput!): StoreSettings!
+  sendMyEmailVerification: OkResult!
   setBlogPostStatus(input: BlogPostStatusInput!): BlogAdminPostModel!
 
   """Replace the agents a group is assigned to."""
@@ -4103,6 +4153,7 @@ type Mutation {
   setStorePlan(input: SetStorePlanInput!): Boolean!
   setStoreProtection(input: StoreProtectionInput!): StoreSettings!
   setStoreTrusted(merchantId: String!, storeId: String, trusted: Boolean!): Boolean!
+  setTraderWalletTxnStatus(input: SetTraderWalletTxnStatusInput!): Boolean!
 
   """
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
@@ -4135,6 +4186,8 @@ type Mutation {
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
   trackLandingView(landingPageId: String!): Boolean!
+  traderWalletStartStatement(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): ExportJob!
+  traderWithdraw(input: TraderWithdrawInput!): ID!
 
   """
   Advance one legal edge. Refusals are errors; `stockWarnings` carries the low-stock SKUs a successful dispatch left behind.
@@ -5550,6 +5603,27 @@ type ProductStatusModel {
   transitions: [ProductTransitionModel!]!
 }
 
+input ProductTraderDueInput {
+  amount: String
+  countryId: Int!
+  currencyCode: String!
+}
+
+type ProductTraderDueRow {
+  amount: String
+  countryCode: String!
+  countryId: Int!
+  currencyCode: String!
+  nameAr: String!
+  nameEn: String!
+}
+
+type ProductTraderDues {
+  currencies: [TraderDueCurrency!]!
+  rows: [ProductTraderDueRow!]!
+  traders: [String!]!
+}
+
 input ProductTransitionInput {
   note: String
   productId: Int!
@@ -5859,6 +5933,7 @@ type Query {
   adminActivityActors(search: String): [AdminActivityActor!]!
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
   adminAgent(id: ID!): AdminAgentRow!
+  adminAgentDayOrders(cold: Boolean!, id: ID!, worked: Boolean!): [AdminAgentDayOrder!]!
   adminAgentStats(allTime: Boolean, ids: [ID!]!): [AdminMerchantStats!]!
   adminAgents(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, period: String, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
@@ -6416,6 +6491,7 @@ type Query {
   perishableStatus(productIds: [Int!]!): [PerishableStatus!]!
   phoneCheck(input: PhoneCheckInput!): PhoneCheck!
   productPricing(productId: Int!): ProductPricingModel!
+  productTraderDues(productId: Int!): ProductTraderDues!
   profileFee(id: ID!): ProfileFee!
   profileFeeOptions: [FeeOption!]!
   profileFees(countryId: Int, includeAgency: Boolean, operation: ProfileOperation, operations: [ProfileOperation!], public: Boolean, search: String): [ProfileFee!]!
@@ -6496,12 +6572,19 @@ type Query {
   storeSitemap: [StoreSitemapEntry!]!
   storefrontAccess(landing: String, store: String): StorefrontAccess!
   stores(active: Boolean, page: Int! = 1, perPage: Int! = 25, search: String): StoreList!
+  traderWalletCountries(traderId: Int!): [TraderWalletCountry!]!
+  traderWalletDispatched(traderId: Int!): TraderWalletDispatched!
+  traderWalletOverview(traderId: Int!): TraderWalletOverview!
+  traderWalletTotals(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): [TraderWalletTotal!]!
+  traderWalletTransaction(id: ID!): TraderWalletTxnDetail!
+  traderWalletTransactions(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): TraderWalletTxnPage!
   userProfile(userId: ID!): UserProfile!
 
   """
   Countries that have wallet rows — the Source filter options. Scoped like the grid.
   """
   walletCountries(userId: ID): [WalletCountry!]!
+  walletCurrencies: [WalletCurrency!]!
 
   """
   Orders currently in DIP for one wallet (COD, fees) + per-currency totals. Scoped like the grid.
@@ -6880,6 +6963,11 @@ input SaveProductPricingInput {
   rows: [PricingRowInput!]!
 }
 
+input SaveProductTraderDuesInput {
+  productId: Int!
+  rows: [ProductTraderDueInput!]!
+}
+
 input SaveProfileFeeInput {
   agencyId: ID
   callCenterOn: Boolean
@@ -7029,6 +7117,12 @@ input SetStorePlanInput {
   amount: String
   merchantId: String!
   plan: String!
+}
+
+input SetTraderWalletTxnStatusInput {
+  note: String
+  status: TraderWalletTxnStatus!
+  txnId: ID!
 }
 
 input SetUserRolesInput {
@@ -7833,11 +7927,158 @@ type SubscriptionChargePage {
   total: Int!
 }
 
+type TraderDueCurrency {
+  code: String!
+  rate: String!
+}
+
 input TraderInput {
   active: Boolean! = true
   code: String!
   id: Int
   name: String!
+}
+
+type TraderWalletCountry {
+  code: String!
+  id: Int!
+  nameAr: String!
+  nameEn: String!
+}
+
+type TraderWalletDispatched {
+  rows: [TraderWalletDispatchedRow!]!
+  totals: [TraderWalletDispatchedTotal!]!
+}
+
+type TraderWalletDispatchedRow {
+  amount: String
+  countryCode: String!
+  currencyCode: String
+  orderId: ID!
+  qty: Int!
+  status: String!
+}
+
+type TraderWalletDispatchedTotal {
+  amount: String
+  count: Int!
+  currencyCode: String
+  qty: Int!
+}
+
+type TraderWalletLine {
+  kind: String!
+  productId: Int!
+  qty: Int!
+  skuCode: String
+  skuId: ID!
+  title: String
+  total: String!
+  unit: String!
+}
+
+type TraderWalletOverview {
+  availableBase: String!
+  availableSrc: String!
+  currencyCode: String!
+  delivered: TraderWalletStage!
+  dispatching: TraderWalletStage!
+  dueBase: String!
+  dueSrc: String!
+  returned: TraderWalletStage!
+  traderCode: String!
+  traderId: Int!
+  traderName: String!
+  withdrawnBase: String!
+  withdrawnSrc: String!
+}
+
+type TraderWalletStage {
+  base: String!
+  currencyCode: String!
+  pieces: Int!
+  src: String!
+}
+
+type TraderWalletTotal {
+  amount: String!
+  amountBase: String!
+  count: Int!
+  currencyCode: String!
+  qty: Int!
+}
+
+type TraderWalletTxnDetail {
+  balanceAfterBase: String!
+  balanceAfterSrc: String
+  balanceBeforeBase: String!
+  balanceBeforeSrc: String
+  balanceCurrency: String
+  canCorrect: Boolean!
+  canReview: Boolean!
+  createdByLabel: String
+  decidedByLabel: String
+  lines: [TraderWalletLine!]!
+  replacedByTxnId: ID
+  replacesTxnId: ID
+  row: TraderWalletTxnRow!
+  traderCode: String!
+  traderName: String!
+}
+
+"""
+order = the due amount of one paid order; refund = its exact negative mirror; withdrawal = money paid out to the trader; compensate / deduct = money staff added / took off by hand.
+"""
+enum TraderWalletTxnKind {
+  compensate
+  deduct
+  order
+  refund
+  withdrawal
+}
+
+type TraderWalletTxnPage {
+  pageInfo: AdminPageInfo!
+  rows: [TraderWalletTxnRow!]!
+}
+
+type TraderWalletTxnRow {
+  countryCode: String
+  countryName: String
+  createdAt: DateTime!
+  currencyCode: String!
+  decidedAt: DateTime
+  details: [WalletTxnExtraDetail!]
+  exchangeRate: String!
+  grossBase: String!
+  grossSrc: String!
+  id: ID!
+  kind: TraderWalletTxnKind!
+  label: String!
+  note: String
+  orderId: ID
+  orderStatus: String
+  proofUrl: String
+  qty: Int!
+  status: TraderWalletTxnStatus!
+  traderId: Int!
+}
+
+"""Only approved rows count in the balance."""
+enum TraderWalletTxnStatus {
+  approved
+  pending
+  rejected
+}
+
+input TraderWithdrawInput {
+  amount: String!
+  currencyCode: String!
+  idemKey: String!
+  note: String
+  proofPath: String
+  traderId: Int!
 }
 
 input TransitionOrderInput {
@@ -8046,6 +8287,8 @@ input VerifyPasswordResetCodeInput {
 
 enum WalletCategory {
   adjustment
+  compensate
+  deduct
   delivered
   invoice_payment
   other_order
@@ -8073,6 +8316,11 @@ type WalletCountry {
   id: Int!
   nameAr: String!
   nameEn: String!
+}
+
+type WalletCurrency {
+  code: String!
+  rate: String!
 }
 
 type WalletDispatched {
@@ -8255,6 +8503,16 @@ type WalletTxnDetail {
   row: WalletTxnRow!
 }
 
+type WalletTxnExtraDetail {
+  key: String!
+  value: String!
+}
+
+input WalletTxnExtraDetailInput {
+  key: String!
+  value: String!
+}
+
 type WalletTxnFeeLine {
   amount: String!
   feeKey: String!
@@ -8262,12 +8520,14 @@ type WalletTxnFeeLine {
 }
 
 """
-order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee; agency_fee = the fees an agency owes for one order of its merchants (Billing on agency).
+order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee; agency_fee = the fees an agency owes for one order of its merchants (Billing on agency); compensate / deduct = money staff added / took off by hand.
 """
 enum WalletTxnKind {
   adjustment
   agency_fee
   commission
+  compensate
+  deduct
   order
   payout
   refund
@@ -8309,6 +8569,7 @@ type WalletTxnRow {
   createdAt: DateTime!
   currencyCode: String
   decidedAt: DateTime
+  details: [WalletTxnExtraDetail!]
   docType: WalletDocType!
   epoch: Int
   feesTotal: String

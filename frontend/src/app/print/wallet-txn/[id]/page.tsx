@@ -121,6 +121,15 @@ export default function WalletTxnPrintPage() {
         </Section>
       </div>
 
+      {(r.details || (r.proofUrl && !p)) && (
+        <Section title="Details">
+          {(r.details ?? []).map((d, i) => (
+            <Line key={i} k={d.key} v={d.value} />
+          ))}
+          {r.proofUrl && <Line k="Attachment" v={proofHref(r.proofUrl)} />}
+        </Section>
+      )}
+
       {p && (
         <Section title={p.direction === "withdrawal" ? "Withdrawal" : "Invoice payment"}>
           <Line

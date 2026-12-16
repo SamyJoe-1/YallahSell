@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Pill, TONE_CLASS } from "@/components/table/cells";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { BalanceDetails, PaymentDetails } from "./PaymentDetails";
+import { BalanceDetails, ManualDetails, PaymentDetails } from "./PaymentDetails";
 import { feeDetailLines } from "@/lib/wallet-fee-details";
 import { useCorrectionEditor } from "./WalletTxnCorrection";
 import { usePaymentEditor } from "./WalletPaymentEdit";
@@ -400,6 +400,8 @@ export function WalletTxnDrawer({
             </h4>
             <BalanceDetails balance={detail.balance} row={detail.row} />
           </section>
+
+          <ManualDetails row={detail.row} />
 
           {detail.payment && (
             <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">

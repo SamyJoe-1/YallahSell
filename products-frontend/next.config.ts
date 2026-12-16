@@ -18,6 +18,9 @@ const nextConfig: NextConfig = {
    */
   output: "standalone",
 
+  // Never stop a build to ask "Upgrade now / Skip". Upgrades are done by hand.
+  experimental: { agentUpgrade: false },
+
   /**
    * Same-origin `/graphql` — see frontend/next.config.ts for the full rationale.
    * Production routes this at Caddy; this rewrite exists so `next dev` on the

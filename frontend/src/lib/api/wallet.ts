@@ -19,7 +19,14 @@ import type { ExportJob } from "./exports";
  * order's own currency — display only.
  */
 
-export type WalletTxnKind = "order" | "adjustment" | "payout" | "refund" | "commission";
+export type WalletTxnKind =
+  | "order"
+  | "adjustment"
+  | "payout"
+  | "refund"
+  | "commission"
+  | "compensate"
+  | "deduct";
 export type WalletTxnStatus = "approved" | "pending" | "rejected";
 /**
  * What the settled order produced. `payout` = we owe the merchant; `invoice` =
@@ -71,6 +78,43 @@ export interface WalletOverview {
   feesCurrency?: string | null;
 }
 
+/** One line of the free details on a manual transaction (141). */
+export interface TxnExtraDetail {
+  key: string;
+  value: string;
+}
+
+/** Money staff add (compensate) or take off (deduct) by hand (141). */
+export interface ManualTxnInput {
+  type: "compensate" | "deduct";
+  amount: string;
+  currencyCode: string;
+  details: TxnExtraDetail[];
+  proofPath: string | null;
+  idemKey: string;
+}
+
+export function createManualWalletTxn(
+  input: ManualTxnInput & { userId: string },
+): Promise<unknown> {
+  return gql(
+    `mutation CreateManualWalletTxn($input: CreateManualWalletTxnInput!) {
+       createManualWalletTxn(input: $input)
+     }`,
+    { input },
+    { auth: true },
+  );
+}
+
+/** Currencies a manual transaction can be in, with today's rate (per USD). */
+export function fetchWalletCurrencies(): Promise<Array<{ code: string; rate: string }>> {
+  return gql<{ walletCurrencies: Array<{ code: string; rate: string }> }>(
+    `query WalletCurrencies { walletCurrencies { code rate } }`,
+    {},
+    { auth: true },
+  ).then((r) => r.walletCurrencies);
+}
+
 export interface WalletTxnRow {
   id: string;
   kind: WalletTxnKind;
@@ -97,6 +141,7 @@ export interface WalletTxnRow {
   feesTotal?: string | null;
   /** Proof file (relative path) of a withdrawal / invoice payment row. */
   proofUrl?: string | null;
+  details?: TxnExtraDetail[] | null;
   note: string | null;
   createdAt: string;
   decidedAt: string | null;
@@ -266,7 +311,7 @@ export interface WalletTxnPayment {
 const ROW_FIELDS = `
   id kind docType label status userId userLabel orderId epoch
   grossBase grossSrc currencyCode codAmount orderStatus primaryTotal feesTotal proofUrl
-  note createdAt decidedAt
+  details { key value } note createdAt decidedAt
 `;
 
 // ── Overview ────────────────────────────────────────────────────────────────

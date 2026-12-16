@@ -35,6 +35,13 @@ import {
 import { buildOrderDraft } from './wallet-correction.calc';
 import { bankLabel } from '../invoices/bank-fields';
 import { paymentEditDeadline } from '../invoices/payment-edit';
+import { liveRates } from '../common/db/live-rates';
+import {
+  detailsOf,
+  isManualKind,
+  MANUAL_KINDS,
+  manualLabel,
+} from './manual-txn';
 
 /** The slice of a withdrawal / invoice payment the GRID needs per row. */
 interface RowPayment {
@@ -152,7 +159,7 @@ export class WalletService {
           }),
           this.lifetime(userId, rollup?.ver ?? 0n),
         ]);
-        const { withdrawals, fees, commission } = lifetime;
+        const { withdrawals, fees, commission, manual } = lifetime;
 
         const codView = (payment: 'paid' | 'unpaid') => {
           let base = ZERO;
@@ -181,12 +188,14 @@ export class WalletService {
           pendingBase,
         );
         // Available Balance = Total Orders − Total Fees − Total Withdrawn
-        // − Pending + affiliate commission (099).
+        // − Pending + affiliate commission (099) + manual compensations,
+        // minus deductions (141).
         const withdrawnBase = totalOrders.base
           .sub(fees.base)
           .sub(withdrawals.base)
           .sub(pendingBase)
-          .add(commission.base);
+          .add(commission.base)
+          .add(manual.base);
         const isInvoice = (rollup?.withdrawnBase ?? ZERO).isNegative();
         const availCurrencies = new Set(
           [
@@ -195,6 +204,7 @@ export class WalletService {
             [withdrawals.base, withdrawals.local.currency],
             [pendingBase, pendingView.currency],
             [commission.base, commission.local.currency],
+            [manual.base, manual.local.currency],
           ]
             .filter(([b]) => !(b as Prisma.Decimal).isZero())
             .map(([, c]) => c as string),
@@ -208,7 +218,8 @@ export class WalletService {
                 .sub(fees.local.amount)
                 .sub(withdrawals.local.amount)
                 .sub(pendingView.amount)
-                .add(commission.local.amount);
+                .add(commission.local.amount)
+                .add(manual.local.amount);
         const withdrawnView = {
           amount: availLocal.toFixed(2),
           currency: availCur,
@@ -1062,6 +1073,7 @@ export class WalletService {
     withdrawals: { base: Prisma.Decimal; local: { amount: string; currency: string } };
     fees: { base: Prisma.Decimal; local: { amount: string; currency: string } };
     commission: { base: Prisma.Decimal; local: { amount: string; currency: string } };
+    manual: { base: Prisma.Decimal; local: { amount: string; currency: string } };
   }> {
     const doc = await getOrLoadStamped(
       this.cache,
@@ -1070,19 +1082,22 @@ export class WalletService {
       // The owner's balance version AND his fees signal: either moving rebuilds.
       async () => {
         const [fees] = await this.cache.mgetStrings([`ver:${walletFeesNs(userId)}`]);
-        // `.c` = the document carries the affiliate-commission total (099).
-        return `${ver}.${fees ?? '0'}.c`;
+        // `.cm` = the document carries the affiliate-commission (099) and the
+        // manual (141) totals.
+        return `${ver}.${fees ?? '0'}.cm`;
       },
       async () => {
-        const [w, f, c] = await Promise.all([
+        const [w, f, c, m] = await Promise.all([
           this.totalWithdrawn(userId),
           this.totalFees(userId),
-          this.totalCommission(userId),
+          this.approvedTotal(userId, ['commission']),
+          this.approvedTotal(userId, MANUAL_KINDS),
         ]);
         return {
           w: { base: w.base.toFixed(2), local: w.local },
           f: { base: f.base.toFixed(2), local: f.local },
           c: { base: c.base.toFixed(2), local: c.local },
+          m: { base: m.base.toFixed(2), local: m.local },
         };
       },
     );
@@ -1090,22 +1105,27 @@ export class WalletService {
       withdrawals: { base: new D(doc.w.base), local: doc.w.local },
       fees: { base: new D(doc.f.base), local: doc.f.local },
       commission: { base: new D(doc.c.base), local: doc.c.local },
+      manual: { base: new D(doc.m.base), local: doc.m.local },
     };
   }
 
   /**
-   * Affiliate commission (099): Σ approved `kind='commission'` rows. A reset
-   * flips the row to rejected (and bumps the rollup version that keys the
-   * cached document), so it drops out here. Tiny set per affiliate; the
-   * `(user_id, kind, …)` prefix of `uq_wtxn_event` serves the range.
+   * Σ approved rows of these kinds: the affiliate commission (099), and the
+   * manual compensations / deductions (141). A reset flips a commission row to
+   * rejected (and bumps the rollup version that keys the cached document), so it
+   * drops out here. Tiny set per owner; the `(user_id, kind, …)` prefix of
+   * `uq_wtxn_event` serves the range.
    */
-  private async totalCommission(userId: bigint): Promise<{
+  private async approvedTotal(
+    userId: bigint,
+    kinds: readonly ('commission' | (typeof MANUAL_KINDS)[number])[],
+  ): Promise<{
     base: Prisma.Decimal;
     local: { amount: string; currency: string };
   }> {
     const groups = await this.db.walletTxn.groupBy({
       by: ['currencyCode'],
-      where: { userId, kind: 'commission', status: 'approved' },
+      where: { userId, kind: { in: [...kinds] }, status: 'approved' },
       _sum: { grossBase: true, grossSrc: true },
     });
     const base = groups.reduce((s, g) => s.add(g._sum.grossBase ?? ZERO), ZERO);
@@ -1353,6 +1373,16 @@ export class WalletService {
         }));
       },
     );
+  }
+
+  /**
+   * Currencies with a usable exchange rate (141). Not cached: one small read when
+   * a form opens, and the rate beside it must be today's.
+   */
+  async currencies(): Promise<{ code: string; rate: string }[]> {
+    return [...(await liveRates(this.db))]
+      .map(([code, rate]) => ({ code, rate: rate.toFixed(6) }))
+      .sort((a, b) => a.code.localeCompare(b.code));
   }
 
   // ── Cache invalidation (called by the write service after commit) ───────────
@@ -1618,7 +1648,8 @@ export class WalletService {
       orderReference: m?.reference ?? null,
       // Export-only: whether this order's COD is part of the Total Orders card.
       codCounts: m?.codCounts ?? false,
-      proofUrl: pay?.proofPath ?? null,
+      proofUrl: pay?.proofPath ?? r.proofPath ?? null,
+      details: detailsOf(r.details),
       // A row a payment produced carries what the PERSON typed on the request,
       // never the system string ("Withdrawal (admin)") the ledger stamps itself.
       note: pay ? (pay.note ?? null) : (r.note ?? null),
@@ -1661,6 +1692,7 @@ export class WalletService {
     sourceUserId: string | null = null,
   ): string {
     if (kind === 'store_fee') return 'Store fee';
+    if (isManualKind(kind)) return manualLabel(kind);
     if (kind === 'agency_fee') {
       return `Fees of order #${orderId ?? '—'} (merchant #${sourceUserId ?? '—'})`;
     }
@@ -1722,6 +1754,9 @@ export class WalletService {
         return { kind: 'adjustment', ...noPayment };
       case WalletCategoryGql.payout:
         return { kind: 'payout', ...noPayment };
+      case WalletCategoryGql.compensate:
+      case WalletCategoryGql.deduct:
+        return { kind: c };
     }
   }
 
@@ -1734,6 +1769,8 @@ export class WalletService {
     if (s.startsWith('deliver')) return WalletCategoryGql.delivered;
     if (s.startsWith('invoice pay')) return WalletCategoryGql.invoice_payment;
     if (s.startsWith('adjust')) return WalletCategoryGql.adjustment;
+    if (s.startsWith('compens')) return WalletCategoryGql.compensate;
+    if (s.startsWith('deduct')) return WalletCategoryGql.deduct;
     return null;
   }
 

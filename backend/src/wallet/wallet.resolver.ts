@@ -15,6 +15,7 @@ import { WalletWriteService } from './wallet-write.service';
 import { WalletStatementService } from './wallet-statement.service';
 import { WalletCorrectionService } from './wallet-correction.service';
 import { ExportJobModel } from '../admin/admin.models';
+import { CreateManualWalletTxnInput, WalletCurrencyModel } from './manual-txn';
 import {
   SetWalletTxnStatusInput,
   WalletCountryModel,
@@ -218,6 +219,35 @@ export class WalletResolver {
   }
 
   // ── Write ──────────────────────────────────────────────────────────────────
+
+  /** 141 — currencies with a usable rate, for the manual transaction form. */
+  @Query(() => [WalletCurrencyModel])
+  async walletCurrencies(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<WalletCurrencyModel[]> {
+    // Either side of the form needs it, and @Permissions means ALL.
+    if (
+      !(await this.authz.hasAny(me.id, [
+        'wallet.review',
+        'traders.wallet.manage',
+      ]))
+    ) {
+      throw AppException.forbidden();
+    }
+    return this.wallet.currencies();
+  }
+
+  @Mutation(() => ID, {
+    description:
+      'Add money to a merchant wallet, or take it off (141). Approved at once and moves the available balance. Returns the transaction id.',
+  })
+  @Permissions('wallet.review')
+  async createManualWalletTxn(
+    @Args('input') input: CreateManualWalletTxnInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return (await this.write.createManual(input, me.id)).toString();
+  }
 
   @Mutation(() => Boolean, {
     description:

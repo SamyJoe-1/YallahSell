@@ -93,6 +93,11 @@ export class VerifyEmailInput {
 }
 
 @InputType()
+export class ConfirmMyEmailInput {
+  @Field() @IsString() @Length(4, 8) code!: string;
+}
+
+@InputType()
 export class ResendEmailOtpInput {
   @Field() @IsString() @IsNotEmpty() registrationToken!: string;
 }

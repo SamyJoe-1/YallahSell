@@ -110,7 +110,8 @@ const WALLET_TXN_ALIAS: Record<string, string> = { status: "txnStatus", kind: "t
  */
 function coerceExtra(kind: string, state: TableState): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  const alias = kind === "wallet-txn" ? WALLET_TXN_ALIAS : undefined;
+  const alias =
+    kind === "wallet-txn" || kind === "trader-wallet-txn" ? WALLET_TXN_ALIAS : undefined;
   for (const [stateKey, v] of Object.entries(state.values)) {
     if (v === undefined || v === "") continue;
     // The Products filter's URL/state keys are `traderId` / `categoryId` (kept

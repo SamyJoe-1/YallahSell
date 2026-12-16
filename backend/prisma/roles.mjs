@@ -100,6 +100,8 @@ const MODERATION_LOCKED_KEYS = [
   'wallet.bankAccounts.manage',
   // Wallets (052) — the fleet-wide zero-out is the sharpest act on the page.
   'wallet.reset',
+  // Trader wallet (140): may look, may not move or price a trader's money.
+  'traders.wallet.manage',
   'profile-fees.manage',
   'margin-profiles.manage',
   // Archive — may look, may not restore (purge already gone with DELETE_GRANTS)

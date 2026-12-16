@@ -119,6 +119,15 @@ export type ActivityAction =
   // balance — "who deleted this, and when?" with no matching rollup change.
   | 'wallet.txn_deleted'
   | 'wallet.txn_corrected'
+  // 141: staff added money to a wallet, or took it off, by hand.
+  | 'wallet.manual_txn'
+  | 'trader_wallet.manual_txn'
+  // Trader wallet (140): staff decisions on what a trader is owed, the payout
+  // itself, and the per-piece due amounts every future credit is built from.
+  | 'trader_wallet.txn_status_changed'
+  | 'trader_wallet.txn_corrected'
+  | 'trader_wallet.withdrawn'
+  | 'product.trader_due_changed'
   // Invoices (046). A merchant owes the platform; these four are the payment
   // trail. `.requested` and `.recorded` are distinct doors (merchant asks vs
   // admin books it directly); `.approved` / `.rejected` are the admin's

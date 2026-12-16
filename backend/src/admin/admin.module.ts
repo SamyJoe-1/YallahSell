@@ -29,6 +29,7 @@ import { AdminMutationsService } from './admin.mutations.service';
 import { AdminRateSyncService } from './admin.rate-sync.service';
 import { ExportModule } from '../export/export.module';
 import { WalletModule } from '../wallet/wallet.module';
+import { TraderWalletModule } from '../trader-wallet/trader-wallet.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { GeoModule } from '../geo/geo.module';
 import { PricingModule } from '../pricing/pricing.module';
@@ -61,6 +62,8 @@ import { SkuListResolver } from '../sku-list/sku-list.resolver';
     AuthzModule,
     // Provides WalletService for the `wallet-txn` export fetcher.
     WalletModule,
+    // Provides TraderWalletService for the `trader-wallet-txn` export fetcher.
+    TraderWalletModule,
     // Provides InvoicesService for the `invoices` / `bank-accounts` export
     // fetchers (046).
     InvoicesModule,

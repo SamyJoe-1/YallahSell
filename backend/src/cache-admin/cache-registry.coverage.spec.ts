@@ -44,6 +44,10 @@ const CACHES: Array<[string, string | null]> = [
   ['wallet:t32:u1|1|25', 'wallet'],
   ['wallet:countries2:all', 'wallet'],
   ['inv:list2:nopii|1|25|desc|', 'invoices'],
+  ['traderw:ov:3', 'traderWallet'],
+  ['traderw:list:[3]|1|25|date|desc', 'traderWallet'],
+  ['traderw:totals:[3]', 'traderWallet'],
+  ['traderw:countries:3', 'traderWallet'],
   // reports / insights / stock
   ['rpt:v7:abc', 'reports'],
   ['rpt:v7:mst:495000:abc', 'reports'],

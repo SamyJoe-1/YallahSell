@@ -322,6 +322,8 @@ export class AdminExportArgs extends AdminListArgs {
     'invoice_payment',
     'adjustment',
     'payout',
+    'compensate',
+    'deduct',
   ])
   category?: string;
   @Field({ nullable: true })

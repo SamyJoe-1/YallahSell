@@ -41,9 +41,10 @@ export interface AppConfig {
    *
    *   1 (default) — the full wizard: account → business info → KYC → email OTP.
    *                 The account stays `draft` until the emailed code is verified.
-   *   2           — single step: the account form is the whole registration. No
-   *                 OTP is issued, no email is sent, the account is created
-   *                 `active` and the caller is logged in immediately.
+   *   2           — single step: the account form is the whole registration. The
+   *                 account is created `active` and the caller is logged in
+   *                 immediately; a verification code is emailed (never awaited)
+   *                 and can be confirmed later from /account.
    *
    * Mode 2 means the email address is NEVER proved to belong to the signer, so
    * `emailVerifiedAt` stays null (the DB must not claim a verification that did

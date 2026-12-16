@@ -135,6 +135,7 @@ const svc = new OrderApplyService(
   null as never,
   null as never,
   null as never,
+  null as never,
 );
 
 // ─── accrueFee (flat, once per epoch) ───────────────────────────────────────

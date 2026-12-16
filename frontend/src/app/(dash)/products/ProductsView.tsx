@@ -39,6 +39,7 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { deleteMyProduct } from "@/lib/api/admin-mutations";
 import { PricingDialog } from "./PricingDialog";
+import { DueTraderDialog } from "./DueTraderDialog";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 
 /**
@@ -228,6 +229,7 @@ export function ProductsView({ stats = false }: { stats?: boolean }) {
   const router = useAppRouter();
   const remove = useRowDialog<AdminProductRow>();
   const pricing = useRowDialog<AdminProductRow>();
+  const dueTrader = useRowDialog<AdminProductRow>();
   const myDelete = useRowDialog<AdminProductRow>();
   const urlParams = useSearchParams();
   const allTime = stats && urlParams.get("period") === "all";
@@ -748,6 +750,15 @@ export function ProductsView({ stats = false }: { stats?: boolean }) {
           onSelect: pricing.show,
         },
         {
+          key: "dueTrader",
+          label: t("act.dueTrader"),
+          icon: <TagIcon />,
+          tone: "danger" as const,
+          menu: true,
+          permission: "traders.wallet.manage",
+          onSelect: dueTrader.show,
+        },
+        {
           key: "delete",
           label: t("act.delete"),
           icon: <TrashIcon />,
@@ -818,6 +829,13 @@ export function ProductsView({ stats = false }: { stats?: boolean }) {
         productId={pricing.row ? Number(pricing.row.id) : null}
         productTitle={pricing.row?.title}
         canEdit={canPrice}
+      />
+
+      <DueTraderDialog
+        open={dueTrader.open}
+        onClose={dueTrader.close}
+        productId={dueTrader.row ? Number(dueTrader.row.id) : null}
+        productTitle={dueTrader.row?.title}
       />
 
       <ArchiveDialog

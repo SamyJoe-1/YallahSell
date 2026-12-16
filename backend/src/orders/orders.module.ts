@@ -6,6 +6,7 @@ import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { ActivityModule } from '../activity/activity.module';
 import { WalletModule } from '../wallet/wallet.module';
+import { TraderWalletModule } from '../trader-wallet/trader-wallet.module';
 import { ExportModule } from '../export/export.module';
 import { SettingsModule } from '../settings/settings.module';
 import { OrdersResolver } from './orders.resolver';
@@ -93,6 +94,8 @@ import { DispatchGateRegistry } from './dispatch-gate';
     // OrderApplyService writes the wallet projection (wallet_txn + wallet_rollup)
     // inside its own settlement transaction — see WalletWriteService.
     WalletModule,
+    // 140: same idea for the traders' wallet (TraderWalletWriteService).
+    TraderWalletModule,
     // The Redis-backed export job engine, shared with AdminModule. Drives
     // `ordersStartExport` — the queue, as the caller sees it, to xlsx.
     ExportModule,

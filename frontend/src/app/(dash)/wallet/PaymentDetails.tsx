@@ -102,6 +102,47 @@ export function BalanceDetails({
   );
 }
 
+/** A compensation / deduction's own details and attachment (141). */
+export function ManualDetails({ row }: { row: WalletTxnRow }) {
+  const proof = proofHref(row.proofUrl ?? null);
+  const isManual = row.kind === "compensate" || row.kind === "deduct";
+  if (!isManual || (!row.details && !proof)) return null;
+  return (
+    <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+      <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+        Details
+      </h4>
+      <table className="w-full text-[13px]">
+        <tbody>
+          {(row.details ?? []).map((d, i) => (
+            <tr key={i} className="border-b border-[var(--border-subtle)] last:border-0">
+              <td className="w-40 break-words px-2.5 py-1.5 align-top text-[var(--text-muted)]">
+                {d.key}
+              </td>
+              <td className="break-words px-2.5 py-1.5">{d.value}</td>
+            </tr>
+          ))}
+          {proof && (
+            <tr>
+              <td className="w-40 px-2.5 py-1.5 text-[var(--text-muted)]">Attachment</td>
+              <td className="px-2.5 py-1.5">
+                <a
+                  href={proof}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[var(--color-primary)] hover:underline"
+                >
+                  View attachment
+                </a>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /** The original one-line figure: "113.00 SAR ($30.13)" — used in the phone rows. */
 function InlineMoney({
   src,

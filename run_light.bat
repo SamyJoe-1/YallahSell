@@ -1,9 +1,10 @@
 @echo off
 rem Low-RAM run of infra + apps, budgeted for 3GB total. Slower is expected.
 rem No dev servers (they alone exceed 3GB): runs production builds, so NO hot reload.
-rem   run_light.bat         asks: run, or build then run
-rem   run_light.bat run     start (builds only what has never been built)
-rem   run_light.bat build   rebuild everything first (needed after code changes)
+rem   run_light.bat         rebuild everything, then run. Asks nothing.
+rem                         (stops the running app servers first, then applies
+rem                         catalog + blog SQL updates and new permissions)
+rem   run_light.bat run     start without rebuilding (builds only what has never been built)
 rem Stop with killer.bat then infra-killer.bat. Do not run alongside run.bat/infra.bat.
 rem
 rem Heap budget (MB): backend 640, frontend 320, products 224, exporter 128.
@@ -18,6 +19,12 @@ rem nginx/PHP/phpMyAdmin are not started here, to save RAM.
 setlocal
 cd /d "%~dp0"
 
+set "MODE=%~1"
+if not defined MODE set MODE=build
+
+rem Build replaces what the running servers serve, so stop them first.
+if /i "%MODE%"=="build" call "%~dp0killer.bat"
+
 rem A leftover dev server alone can eat 3GB and holds the port, so refuse to start.
 powershell -NoProfile -Command "if(Get-NetTCPConnection -State Listen -EA 0 | Where-Object LocalPort -in 3000,3001,4000,4010){exit 1}"
 if errorlevel 1 (
@@ -25,12 +32,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-set "MODE=%~1"
-if defined MODE goto :mode_set
-choice /c RB /n /m "[R] Run   [B] Build then run: "
-if errorlevel 2 set MODE=build
-:mode_set
-
 set NEXT_TELEMETRY_DISABLED=1
 set KAFKA_BROKERS=
 
@@ -45,6 +46,15 @@ start "redis-wsl" /min wsl -d Ubuntu -u root -- bash -c "service redis-server st
 start "mysql-wsl" /min wsl -d Ubuntu-24.04 -u root -- bash -c "service mysql start; exec sleep infinity"
 ping -n 16 127.0.0.1 >nul
 
+rem A new screen stays hidden until its tables and permissions exist.
+rem perms:sync only adds. The main DB (prisma migrate) is NOT applied here.
+if /i not "%MODE%"=="build" goto :apps
+echo Updating database and permissions ...
+pushd backend
+call npm run catalog:migrate && call npm run blog:migrate && call npm run perms:sync || (popd & goto :fail)
+popd
+:apps
+
 rem node is started directly (no npm wrapper process, saves RAM per app).
 rem The "cd <app>" text in each command line is what killer.bat matches on.
 start "backend" /min cmd /k "cd backend && set NODE_OPTIONS=--max-old-space-size=640 --max-semi-space-size=2&& set UV_THREADPOOL_SIZE=4&& node dist/src/main"
@@ -58,6 +68,10 @@ exit /b 0
 if /i not "%3"=="build" if exist "%1\%2" exit /b 0
 echo Building %1 ...
 pushd %1
+rem The backend build does not regenerate the Prisma clients on its own.
+if "%1"=="backend" (
+  call npx --no-install prisma generate && call npm run catalog:generate && call npm run blog:generate || (popd & exit /b 1)
+)
 call npm run build
 set ERR=%errorlevel%
 popd

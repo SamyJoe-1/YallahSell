@@ -5,6 +5,8 @@ import { DataTable } from "@/components/table/DataTable";
 import { DateCell, Num, StatusPill, EditIcon, TrashIcon } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import { fetchTraders, type AdminTraderRow } from "@/lib/api/admin";
+import { Icon } from "@/components/shell/icons";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useI18n } from "@/lib/i18n";
 import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { TraderFormDialog } from "./TraderFormDialog";
@@ -19,6 +21,7 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
  */
 export default function TradersPage() {
   const { t } = useI18n();
+  const router = useAppRouter();
   const create = useDialog();
   const edit = useRowDialog<AdminTraderRow>();
   const remove = useRowDialog<AdminTraderRow>();
@@ -102,6 +105,14 @@ export default function TradersPage() {
             tone: "primary",
             onSelect: edit.show,
             permission: "traders.manage",
+          },
+          {
+            key: "wallet",
+            label: t("nav.wallet"),
+            icon: <Icon name="wallet" size={14} />,
+            tone: "success",
+            onSelect: (r) => router.push(`/traders/${r.id}/wallet`),
+            permission: "traders.wallet.view",
           },
           {
             key: "delete",

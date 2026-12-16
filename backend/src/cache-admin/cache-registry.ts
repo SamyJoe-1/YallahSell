@@ -711,6 +711,15 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
   {
+    id: 'traderWallet',
+    label: 'Trader wallets (cards, transactions, totals)',
+    description:
+      'Every cached trader wallet read (`traderw:*`). Written by set-as-paid, refund, reset, withdrawal and review; this is for direct SQL edits.',
+    strategy: { kind: 'pattern', patterns: async () => ['traderw:*'] },
+    inspect: async () => ['traderw:*'],
+    impact: 'low',
+  },
+  {
     id: 'invoices',
     label: 'Invoices / Wallets table',
     description:

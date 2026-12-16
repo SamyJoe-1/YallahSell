@@ -115,11 +115,14 @@ import { WalletService } from '../wallet/wallet.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import type { BankAccountListArgs } from '../invoices/invoices.models';
 import type { WalletTxnListArgs } from '../wallet/wallet.models';
+import { TraderWalletService } from '../trader-wallet/trader-wallet.service';
+import type { TraderWalletTxnListArgs } from '../trader-wallet/trader-wallet.models';
 import {
   CASCADE_PLANS,
   isEntityKey,
   type EntityKey,
 } from '../soft-delete/cascade-plan';
+import { detailsText } from '../wallet/manual-txn';
 import { AppException } from '../common/errors/app.exception';
 
 /**
@@ -204,6 +207,7 @@ export class AdminResolver {
     private readonly feeWaiver: FeeWaiverService,
     private readonly scope: MerchantScopeService,
     private readonly pdf: PdfDocumentService,
+    private readonly traderWallet: TraderWalletService,
   ) {}
 
   /**
@@ -1570,6 +1574,41 @@ export class AdminResolver {
       { key: 'denyCount', label: 'User denies', type: 'int', width: 13 },
       { key: 'orphaned', label: 'Unused', type: 'bool', width: 10 },
     ],
+    'trader-wallet-txn': [
+      { key: 'id', label: 'ID', type: 'int', width: 10 },
+      {
+        key: 'createdAt',
+        label: 'Date',
+        type: 'date',
+        width: 20,
+        filter: true,
+      },
+      { key: 'label', label: 'Label', width: 26 },
+      { key: 'orderId', label: 'Order ID', type: 'int', width: 14 },
+      { key: 'countryName', label: 'Country', width: 18 },
+      { key: 'status', label: 'Status', width: 12 },
+      {
+        key: 'qty',
+        label: 'Pieces',
+        type: 'int',
+        width: 10,
+        sumIf: APPROVED_ONLY,
+      },
+      // No sum: one wallet can hold several currencies. USD carries the total.
+      { key: 'grossSrc', label: 'Amount', type: 'number', width: 14 },
+      { key: 'currencyCode', label: 'Currency', width: 10 },
+      { key: 'exchangeRate', label: 'Rate (per USD)', type: 'number', width: 14 },
+      {
+        key: 'grossBase',
+        label: 'Amount USD',
+        type: 'number',
+        width: 14,
+        sumIf: APPROVED_ONLY,
+      },
+      { key: 'note', label: 'Note', width: 34 },
+      { key: 'detailsText', label: 'Details', width: 34 },
+      { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
+    ],
     'wallet-txn': [
       { key: 'id', label: 'ID', type: 'int', width: 10 },
       {
@@ -1655,6 +1694,7 @@ export class AdminResolver {
       },
       { key: 'currencyCode', label: 'Currency', width: 10 },
       { key: 'note', label: 'Note', width: 30 },
+      { key: 'detailsText', label: 'Details', width: 34 },
       { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
     ],
     // 046 / 052 — Finance → Wallets: one row per merchant with a non-zero
@@ -2120,6 +2160,35 @@ export class AdminResolver {
           );
           return { total: r.pageInfo.total, rows: r.rows };
         };
+      case 'trader-wallet-txn':
+        return async (page, perPage) => {
+          if (!(await this.authz.hasAll(me.id, ['traders.wallet.view']))) {
+            throw AppException.forbidden();
+          }
+          const eb = base as AdminExportArgs;
+          if (eb.traderIds?.length !== 1) {
+            throw AppException.validation('Open one trader wallet to export it.');
+          }
+          const r = await this.traderWallet.list(
+            withPage(
+              {
+                ...eb,
+                traderId: eb.traderIds[0],
+                status: eb.txnStatus,
+                kind: eb.txnKind,
+              } as unknown as TraderWalletTxnListArgs,
+              page,
+              perPage,
+            ),
+          );
+          return {
+            total: r.pageInfo.total,
+            rows: r.rows.map((row) => ({
+              ...row,
+              detailsText: detailsText(row.details),
+            })),
+          };
+        };
       case 'wallet-txn': {
         // Totals-row parity with the page footer: COD and Fees count ONCE per
         // order (on its first approved `order` row), exactly like
@@ -2168,7 +2237,9 @@ export class AdminResolver {
                 row.orderId != null && row.epoch != null
                   ? byRow.get(`${row.orderId}:${row.epoch}`)
                   : undefined;
-              const extra: Record<string, string | null> = {};
+              const extra: Record<string, string | null> = {
+                detailsText: detailsText(row.details),
+              };
               // Order-level money (not in order_fees): only on the order's own
               // rows, and a zero is left blank so an unused column can vanish.
               const ord =

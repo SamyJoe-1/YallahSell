@@ -15,7 +15,9 @@ export interface JournalEntry {
     | 'withdrawal'
     | 'invoice_payment'
     | 'reset'
-    | 'adjustment';
+    | 'adjustment'
+    | 'compensate'
+    | 'deduct';
   walletTxnId?: bigint | null;
   orderId?: bigint | null;
   epoch?: number | null;

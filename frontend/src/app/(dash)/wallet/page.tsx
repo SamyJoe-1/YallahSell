@@ -245,6 +245,8 @@ export default function WalletPage() {
           { value: "adjustment", label: "Adjustments" },
           { value: "payout", label: "Payouts" },
           { value: "refunded", label: "Refunded orders" },
+          { value: "compensate", label: "Compensations" },
+          { value: "deduct", label: "Deductions" },
         ],
       },
       {

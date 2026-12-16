@@ -887,6 +887,7 @@ const LEAF_CRUMBS: Array<[RegExp, MessageKey]> = [
   [/^\/integrations\/[^/]+\/edit$/, "act.edit"],
   [/^\/profile-fees\/create$/, "act.addProfileFee"],
   [/^\/roles\/[^/]+\/permissions$/, "nav.permissions"],
+  [/^\/traders\/[^/]+\/wallet$/, "nav.wallet"],
 ];
 
 /**

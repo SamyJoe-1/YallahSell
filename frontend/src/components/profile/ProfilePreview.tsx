@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Avatar } from "./Avatar";
 import { ProfileCover } from "./ProfileCover";
+import { ConfirmEmail } from "./ConfirmEmail";
 import { SocialIcon, hasSocialIcon } from "./social-icons";
 import { StatusPill } from "@/components/table/cells";
 import type { UserProfile } from "@/lib/api/profile";
@@ -31,11 +32,13 @@ export function ProfilePreview({
    */
   actions,
   accountManager,
+  onEmailVerified,
 }: {
   profile: UserProfile;
   /** Admin-only. undefined = not entitled / still loading (row hidden); null = none assigned. */
   accountManager?: { id: string; label: string } | null;
   actions?: React.ReactNode;
+  onEmailVerified: () => void;
 }) {
   const fullName = [profile.firstName, profile.lastName].filter(Boolean).join(" ");
   const socials = profile.socials.filter((s) => hasSocialIcon(s.platform));
@@ -146,7 +149,15 @@ export function ProfilePreview({
               check is on the VALUE, not on a permission flag, precisely so this
               component never has to know the permission rules. */}
           {profile.email && (
-            <Row label="Email" verified={profile.emailVerified}>
+            <Row
+              label="Email"
+              verified={profile.emailVerified}
+              action={
+                profile.isSelf && !profile.emailVerified ? (
+                  <ConfirmEmail email={profile.email} onVerified={onEmailVerified} />
+                ) : null
+              }
+            >
               <a
                 href={`mailto:${profile.email}`}
                 className="break-all hover:text-[var(--color-primary)]"
@@ -193,11 +204,14 @@ export function ProfilePreview({
 function Row({
   label,
   verified,
+  action,
   children,
 }: {
   label: string;
   /** Undefined = the concept does not apply; the badge is omitted entirely. */
   verified?: boolean;
+  /** Sits right after the badge. */
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -214,6 +228,7 @@ function Row({
             Unverified
           </span>
         )}
+        {action}
       </dt>
       <dd className="mt-1 truncate text-sm text-[var(--text-strong)]">{children}</dd>
     </div>

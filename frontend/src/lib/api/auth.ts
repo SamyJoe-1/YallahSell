@@ -297,3 +297,15 @@ export async function logout(): Promise<void> {
   }
   authStore.clear();
 }
+
+/** Signed-in email confirmation (the "Confirm" link on /account). */
+export async function sendMyEmailVerification(): Promise<void> {
+  await gql(`mutation SendMyEmailVerification { sendMyEmailVerification { ok } }`, {});
+}
+
+export async function confirmMyEmail(code: string): Promise<void> {
+  await gql(
+    `mutation ConfirmMyEmail($input: ConfirmMyEmailInput!){ confirmMyEmail(input:$input){ ok } }`,
+    { input: { code } },
+  );
+}

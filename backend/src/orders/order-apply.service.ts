@@ -60,6 +60,7 @@ import {
 } from '../notifications/stock-band.service';
 import type { StagedNotification } from '../notifications/notifications.types';
 import { WalletWriteService } from '../wallet/wallet-write.service';
+import { TraderWalletWriteService } from '../trader-wallet/trader-wallet-write.service';
 import { listIdsOf, moveOfferUnits, moveTotals } from '../sku-list/sku-list.store';
 
 /** Round half-up to 2dp — money boundary rounding, applied once. */
@@ -196,6 +197,7 @@ export class OrderApplyService {
     private readonly db: CatalogPrismaService,
     private readonly stockBands: StockBandService,
     private readonly wallet: WalletWriteService,
+    private readonly traderWallet: TraderWalletWriteService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -1360,6 +1362,7 @@ export class OrderApplyService {
   ): Promise<void> {
     await this.restoreStock(tx, order, 'reset', actorId);
     await this.reverseFinance(tx, order);
+    await this.traderWallet.onReset(tx, order, actorId);
 
     await tx.order.update({
       where: { id: order.id },
@@ -1442,6 +1445,7 @@ export class OrderApplyService {
 
     const paidCtx: ApplyContext = { ...order, payment: 'paid' };
     await this.settleFinance(tx, paidCtx, actorId);
+    await this.traderWallet.onPaid(tx, order, actorId);
     // The estimate is spent: the money is real now.
     await this.refreshProjection(tx, paidCtx);
     return true;
@@ -1571,6 +1575,7 @@ export class OrderApplyService {
       },
     });
 
+    await this.traderWallet.onRefunded(tx, order, actorId);
     await this.restoreStock(tx, refunded, 'return', actorId);
     await this.refreshProjection(tx, refunded);
     return true;

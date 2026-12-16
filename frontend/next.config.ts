@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
    */
   output: "standalone",
 
+  // Never stop a build to ask "Upgrade now / Skip". Upgrades are done by hand.
+  experimental: { agentUpgrade: false },
+
   /**
    * DEV ONLY (ignored by `next build`/`start`): keep compiled routes alive.
    * Default is to evict a route after 60s idle / beyond 5 buffered, so the next

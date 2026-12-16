@@ -53,6 +53,8 @@ export const LOG_SECTIONS: readonly LogSection[] = [
       'logout',
       'verifyemail',
       'resendverification',
+      'sendmyemailverification',
+      'confirmmyemail',
       'otp',
       'requestpasswordreset',
       'verifypasswordresetcode',

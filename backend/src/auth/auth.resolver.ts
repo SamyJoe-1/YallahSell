@@ -8,6 +8,7 @@ import {
   AdditionalInfoInput,
   ChangeMyPasswordInput,
   CompleteProfileInput,
+  ConfirmMyEmailInput,
   GoogleLoginInput,
   IdentityInput,
   LoginInput,
@@ -122,6 +123,26 @@ export class AuthResolver {
     @Context() ctx: { req: any },
   ): Promise<AuthPayload> {
     return this.auth.verifyEmail(input, requestMeta(ctx.req));
+  }
+
+  @Mutation(() => OkResult)
+  @UseGuards(GqlAuthGuard)
+  async sendMyEmailVerification(
+    @CurrentUser() user: AuthContextUser,
+  ): Promise<OkResult> {
+    await this.auth.sendMyEmailVerification(user.id);
+    return ok('A code has been sent.');
+  }
+
+  @Mutation(() => OkResult)
+  @UseGuards(GqlAuthGuard)
+  async confirmMyEmail(
+    @Args('input') input: ConfirmMyEmailInput,
+    @CurrentUser() user: AuthContextUser,
+    @Context() ctx: { req: any },
+  ): Promise<OkResult> {
+    await this.auth.confirmMyEmail(user.id, input.code, requestMeta(ctx.req));
+    return ok('Email verified.');
   }
 
   // ── login ──

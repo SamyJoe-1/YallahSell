@@ -119,6 +119,7 @@ export function ProfilePage({
       ) : tab === "preview" ? (
         <ProfilePreview
           profile={profile}
+          onEmailVerified={load}
           accountManager={canSeeManager ? manager : undefined}
           /*
             THE ONE ACTION A PROFILE OFFERS, overlaid on the cover.

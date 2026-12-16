@@ -9,6 +9,17 @@ import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import { WalletService } from './wallet.service';
 import { ReferralIndexService } from './referral-index.service';
 import { writeJournal, type JournalEntry } from './wallet-journal';
+import { withDeadlockRetry } from '../common/db/retry-transaction';
+import { liveRates } from '../common/db/live-rates';
+import {
+  assertSameManualTxn,
+  detailsJson,
+  detailsText,
+  isManualKind,
+  manualLabel,
+  manualMoney,
+  type CreateManualWalletTxnInput,
+} from './manual-txn';
 
 /** Prisma transaction client. The settlement hooks demand one. */
 type Tx = Prisma.TransactionClient;
@@ -676,6 +687,99 @@ export class WalletWriteService {
   }
 
   /**
+   * 141 — staff add money to a merchant's wallet, or take it off. Approved at
+   * once: the row and the available balance move in one transaction. There is no
+   * lower limit, a deduction may leave the merchant owing us.
+   *
+   * Idempotent on `idemKey`: the wallet row is locked first, so a double click
+   * waits and then finds the first row.
+   */
+  async createManual(
+    input: CreateManualWalletTxnInput,
+    actorId: bigint,
+  ): Promise<bigint> {
+    const userId = BigInt(input.userId);
+    const [owner, rates] = await Promise.all([
+      // The same accounts the form's picker offers.
+      this.db.users.findFirst({
+        where: {
+          id: userId,
+          deleted_at: null,
+          user_roles: {
+            some: { roles: { key: { in: ['merchant', 'agency'] } } },
+          },
+        },
+        select: { id: true },
+      }),
+      liveRates(this.db, [input.currencyCode]),
+    ]);
+    if (!owner) throw AppException.notFound('That merchant does not exist.');
+    const { grossSrc, grossBase } = manualMoney(
+      input,
+      rates.get(input.currencyCode),
+    );
+
+    const r = await withDeadlockRetry(
+      () =>
+        this.db.$transaction(async (tx) => {
+          // A wallet's first row has no rollup to lock; the user row always exists.
+          await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+          await tx.$queryRaw`SELECT user_id FROM wallet_rollup WHERE user_id = ${userId} FOR UPDATE`;
+          const dup = await tx.walletTxn.findUnique({
+            where: { idemKey: input.idemKey },
+          });
+          if (dup) {
+            assertSameManualTxn(dup, dup.userId === userId, input, grossSrc);
+            return { id: dup.id, created: false };
+          }
+          const row = await tx.walletTxn.create({
+            data: {
+              userId,
+              kind: input.type,
+              grossBase,
+              grossSrc,
+              currencyCode: input.currencyCode,
+              status: 'approved',
+              details: detailsJson(input.details),
+              proofPath: input.proofPath ?? null,
+              idemKey: input.idemKey,
+              decidedBy: actorId,
+              decidedAt: new Date(),
+            },
+            select: { id: true },
+          });
+          await this.applyRollupDelta(
+            tx,
+            userId,
+            { withdrawn: grossBase },
+            {
+              event: input.type,
+              walletTxnId: row.id,
+              deltaSrc: grossSrc,
+              currencyCode: input.currencyCode,
+              note: detailsText(input.details),
+              actorId,
+            },
+          );
+          return { id: row.id, created: true };
+        }),
+      `manual wallet txn #${userId}`,
+    );
+    if (r.created) {
+      await this.cache.del(walletOverviewKey(userId));
+      await this.wallet.invalidateLists();
+      this.activity.record({
+        action: 'wallet.manual_txn',
+        entityType: 'wallet-txn',
+        entityId: r.id,
+        summary: `${manualLabel(input.type)} of ${grossSrc.abs().toFixed(2)} ${input.currencyCode} on the wallet of merchant #${userId}`,
+        actorId,
+      });
+    }
+    return r.id;
+  }
+
+  /**
    * Approve / hold / reject one settled transaction.
    *
    *   approved  feeds Withdrawn Balance (card 2)
@@ -802,6 +906,13 @@ export class WalletWriteService {
   async deleteTxn(txnId: bigint, actorId: bigint): Promise<{ userId: bigint }> {
     const row = await this.db.walletTxn.findUnique({ where: { id: txnId } });
     if (!row) throw AppException.notFound('That transaction no longer exists.');
+    // 141 — the Available card SUMS these rows, so deleting one would move the
+    // card and not the real balance.
+    if (isManualKind(row.kind)) {
+      throw AppException.validation(
+        'A compensation or deduction cannot be deleted. Create the opposite one instead.',
+      );
+    }
 
     await this.db.walletTxn.delete({ where: { id: txnId } });
     // The row itself is gone from every page it could appear on — the admin

@@ -11,6 +11,7 @@ import {
   type PdfSummaryLine,
 } from '../export/pdf-document.service';
 import type { WalletViewer } from './wallet.service';
+import { isManualKind, manualLabel } from './manual-txn';
 import {
   WalletDocTypeGql,
   WalletTxnKindGql,
@@ -620,9 +621,15 @@ export function statementFilter(args: WalletTxnListArgs): StatementFilter {
       [WalletTxnKindGql.adjustment]: ['reset', 'adjustment'],
       [WalletTxnKindGql.store_fee]: ['store_fee'],
       [WalletTxnKindGql.agency_fee]: ['order_settled', 'order_reversed'],
+      [WalletTxnKindGql.compensate]: ['compensate'],
+      [WalletTxnKindGql.deduct]: ['deduct'],
     };
     and.push({ event: { in: events[args.kind] ?? [] } });
     labels.push(`Kind: ${args.kind}`);
+  }
+  if (args.category && isManualKind(args.category)) {
+    and.push({ event: args.category });
+    labels.push(`Type: ${manualLabel(args.category)}`);
   }
   if (args.status) {
     if (args.status !== WalletTxnStatusGql.approved) {
@@ -681,6 +688,9 @@ export function describe(l: {
       return 'Wallet reset';
     case 'opening':
       return 'Balance brought forward';
+    case 'compensate':
+    case 'deduct':
+      return [manualLabel(l.event), l.note].filter(Boolean).join(' · ');
     default:
       return l.note ?? 'Adjustment';
   }

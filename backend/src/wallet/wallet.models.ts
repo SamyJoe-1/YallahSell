@@ -24,6 +24,7 @@ import {
 import { Type } from 'class-transformer';
 import { AdminListArgs } from '../admin/admin.args';
 import { PageInfoModel } from '../admin/admin.models';
+import { TxnDetailModel } from './manual-txn';
 
 /**
  * Wallet, API surface (031).
@@ -48,11 +49,13 @@ export enum WalletTxnKindGql {
   commission = 'commission',
   store_fee = 'store_fee',
   agency_fee = 'agency_fee',
+  compensate = 'compensate',
+  deduct = 'deduct',
 }
 registerEnumType(WalletTxnKindGql, {
   name: 'WalletTxnKind',
   description:
-    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee; agency_fee = the fees an agency owes for one order of its merchants (Billing on agency).',
+    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee; agency_fee = the fees an agency owes for one order of its merchants (Billing on agency); compensate / deduct = money staff added / took off by hand.',
 });
 
 /**
@@ -94,6 +97,8 @@ export enum WalletCategoryGql {
   adjustment = 'adjustment',
   payout = 'payout',
   refunded = 'refunded',
+  compensate = 'compensate',
+  deduct = 'deduct',
 }
 registerEnumType(WalletCategoryGql, { name: 'WalletCategory' });
 
@@ -219,6 +224,9 @@ export class WalletTxnRowModel {
    * the grid shows as a small link under the label. Null for every other row.
    */
   @Field(() => String, { nullable: true }) proofUrl?: string | null;
+  /** 141 — what staff typed on a compensation / deduction. */
+  @Field(() => [TxnDetailModel], { nullable: true })
+  details?: TxnDetailModel[] | null;
   @Field(() => String, { nullable: true }) note!: string | null;
   @Field() createdAt!: Date;
   @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
