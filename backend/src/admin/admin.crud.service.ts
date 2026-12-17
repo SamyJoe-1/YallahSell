@@ -11,6 +11,7 @@ import type { ActivityAction } from '../activity/activity.types';
 import { TokenService } from '../auth/token.service';
 import { GeoService } from '../geo/geo.service';
 import { ConfigService } from '@nestjs/config';
+import { duplicateKeyIndex } from '../common/db/duplicate-key';
 import { AppException } from '../common/errors/app.exception';
 import { timezoneForCountry } from '../common/datetime/country-timezone';
 import { assertActorOutranksTarget } from '../authz/rank';
@@ -1450,11 +1451,8 @@ export class AdminCrudService {
     try {
       return await run();
     } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        const target = String(e.meta?.target ?? '');
-        if (target.includes('username')) {
-          throw AppException.conflict(`The handle “${username}” is taken.`);
-        }
+      if (duplicateKeyIndex(e)?.includes('username')) {
+        throw AppException.conflict(`The handle “${username}” is taken.`);
       }
       throw e;
     }

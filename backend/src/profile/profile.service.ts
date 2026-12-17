@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AuthzService } from '../authz/authz.service';
 import { ActivityService } from '../activity/activity.service';
+import { duplicateKeyIndex } from '../common/db/duplicate-key';
 import { AppException } from '../common/errors/app.exception';
 import { isValidTimeZone } from '../common/datetime/zoned-time';
 import { resolvePhoneForSave } from '../common/phone/phone.guard';
@@ -350,13 +351,12 @@ export class ProfileService {
       // The DB is the authority on uniqueness, not the pre-check: two admins
       // claiming the same handle in the same millisecond both pass a SELECT and
       // one of them must still get a clean message instead of a driver error.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        const target = String(e.meta?.target ?? '');
-        throw AppException.conflict(
-          target.includes('email')
-            ? `${email} is already registered.`
-            : `The handle “${username}” is taken.`,
-        );
+      const index = duplicateKeyIndex(e);
+      if (index?.includes('email')) {
+        throw AppException.conflict(`${email} is already registered.`);
+      }
+      if (index?.includes('username')) {
+        throw AppException.conflict(`The handle “${username}” is taken.`);
       }
       throw e;
     }

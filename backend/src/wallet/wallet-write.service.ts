@@ -913,6 +913,10 @@ export class WalletWriteService {
         'A compensation or deduction cannot be deleted. Create the opposite one instead.',
       );
     }
+    // The Available card knows from this row that the wallet was reset.
+    if (row.kind === 'adjustment') {
+      throw AppException.validation('A wallet reset cannot be deleted.');
+    }
 
     await this.db.walletTxn.delete({ where: { id: txnId } });
     // The row itself is gone from every page it could appear on — the admin

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { confirmMyEmail, sendMyEmailVerification } from "@/lib/api/auth";
+import { GraphQLError } from "@/lib/graphql";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
@@ -18,7 +19,7 @@ export function ConfirmEmail({ email, onVerified }: { email: string; onVerified:
   const [error, setError] = React.useState<string | null>(null);
   const [sent, setSent] = React.useState(false);
 
-  const send = async () => {
+  const send = async (opening = false) => {
     setSending(true);
     setSent(false);
     setError(null);
@@ -26,7 +27,9 @@ export function ConfirmEmail({ email, onVerified }: { email: string; onVerified:
       await sendMyEmailVerification();
       setSent(true);
     } catch (e) {
-      setError(message(e));
+      // Reopened within the resend wait: the code sent moments ago still works.
+      if (opening && e instanceof GraphQLError && e.code === "OTP_THROTTLED") setSent(true);
+      else setError(message(e));
     } finally {
       setSending(false);
     }
@@ -55,7 +58,7 @@ export function ConfirmEmail({ email, onVerified }: { email: string; onVerified:
           // Open first, send inside: a click must answer instantly.
           setOpen(true);
           setCode("");
-          void send();
+          void send(true);
         }}
         className="text-xs font-semibold normal-case text-[var(--color-primary)] underline underline-offset-2"
       >
@@ -78,10 +81,19 @@ export function ConfirmEmail({ email, onVerified }: { email: string; onVerified:
         <div className="space-y-4">
           {error && <Alert tone="error">{error}</Alert>}
           {sent && !error && <Alert tone="success">Code sent. Check your inbox and spam.</Alert>}
-          <OtpInput value={code} onChange={setCode} onComplete={verify} error={!!error} />
+          {/* Red boxes mean "wrong code" only: a full code the server refused. */}
+          <OtpInput
+            value={code}
+            onChange={(v) => {
+              setCode(v);
+              setError(null);
+            }}
+            onComplete={verify}
+            error={!!error && code.length === 6}
+          />
           <button
             type="button"
-            onClick={send}
+            onClick={() => send()}
             disabled={sending}
             className="mx-auto block text-sm font-medium text-[var(--color-primary)] hover:underline disabled:opacity-50"
           >

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
+import { duplicateKeyIndex } from '../common/db/duplicate-key';
 import { AppException } from '../common/errors/app.exception';
 import { timezoneForCountry } from '../common/datetime/country-timezone';
 import { searchWhere } from '../common/search-query';
@@ -186,11 +187,7 @@ export class AgencyMerchantsService {
         }),
       );
     } catch (e) {
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === 'P2002' &&
-        String(e.meta?.target ?? '').includes('email')
-      ) {
+      if (duplicateKeyIndex(e)?.includes('email')) {
         throw AppException.conflict(`${email} is already registered.`);
       }
       throw e;

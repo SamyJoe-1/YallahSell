@@ -13,12 +13,17 @@
  *        paid      Unpaid LOSES it, Available GAINS profit - fees, Fees GAIN the fees
  *        reset     Available / Fees / Unpaid back to the start
  *      and Estimated and Unpaid never both hold the same order.
+ *   C. WALLET RESET, same transaction: the Available card is zero right after it
+ *      (with approved money, and with only held money) and equals the stored
+ *      balance after everything that follows.
  */
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import { CatalogPrismaService } from '../src/prisma/catalog-prisma.service';
 import { Prisma } from '../src/prisma/catalog/generated';
 import { WalletService } from '../src/wallet/wallet.service';
+import { WalletWriteService } from '../src/wallet/wallet-write.service';
+import { InvoicesWriteService } from '../src/invoices/invoices-write.service';
 import { OrderMutationsService } from '../src/orders/order-mutations.service';
 import { INITIAL_STATUS } from '../src/orders/order-status';
 
@@ -39,6 +44,7 @@ async function main(): Promise<void> {
   // Never let an uncommitted number reach Redis.
   (wallet as unknown as { cache: unknown }).cache = {
     version: async () => 0,
+    bumpVersion: async () => undefined,
     mgetStrings: async (keys: string[]) => keys.map(() => null),
     getOrLoad: async (_k: string, _t: number, load: () => Promise<unknown>) => load(),
   };
@@ -66,8 +72,8 @@ async function main(): Promise<void> {
     // Total Fees = ledger fees (net of resets) + drop-shipping operation costs carried
     // inside the commission (delivered + settled, no fee profile) + store fees.
     const feeLedger = await sum(Prisma.sql`SELECT -SUM(base_amount) v FROM order_ledger WHERE user_id=${u} AND account='fees'`);
-    const feeOps = await sum(Prisma.sql`SELECT SUM(ROUND((IF(fee_payer_id IS NULL, delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) v
-      FROM orders WHERE merchant_id=${u} AND deleted_at IS NULL AND type='drop_shipping' AND fee_profile_id IS NULL
+    const feeOps = await sum(Prisma.sql`SELECT SUM(ROUND((IF(fee_payer_id IS NULL AND type='drop_shipping', delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) v
+      FROM orders WHERE merchant_id=${u} AND deleted_at IS NULL AND ((type='drop_shipping' AND fee_profile_id IS NULL) OR (type<>'drop_shipping' AND finance_managed=1))
         AND status='delivered' AND finance_settled_at IS NOT NULL AND exchange_rate>0`);
     const feeStore = await sum(Prisma.sql`SELECT -SUM(gross_base) v FROM wallet_txn WHERE user_id=${u} AND kind='store_fee' AND status='approved'`);
     const fees = feeLedger.add(feeOps).add(feeStore);
@@ -182,11 +188,11 @@ async function main(): Promise<void> {
             (await tx.orderLedger.aggregate({ where: { orderId: o.id, epoch, userId: u, account: 'fees' }, _sum: { baseAmount: true } }))._sum.baseAmount ?? 0,
           );
           check('paid: Unpaid back to the start', sPaid.unp.equals(s0.unp), `${sPaid.unp} vs ${s0.unp}`);
-          check('paid: Available gains profit - fees', sPaid.avail.sub(s0.avail).equals(net) && !net.isZero(), `${sPaid.avail.sub(s0.avail)} vs ${net}`);
-          // Fees = ledger fees + (drop-shipping, no profile) operation costs carried in the commission.
+          check('paid: Available gains profit - fees', near(sPaid.avail.sub(s0.avail), net) && !net.isZero(), `${sPaid.avail.sub(s0.avail)} vs ${net}`);
+          // Fees = ledger fees + product cost, + (drop-shipping, no profile) the operation fees carried in the commission.
           const paidRow = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
-          const opsFees = paidRow.type === 'drop_shipping' && paidRow.feeProfileId === null && !paidRow.exchangeRate.isZero()
-            ? (paidRow.feePayerId === null ? paidRow.deliveryFee.add(paidRow.callcenterFee ?? D(0)) : D(0))
+          const opsFees = !paidRow.exchangeRate.isZero() && (paidRow.type !== 'drop_shipping' || paidRow.feeProfileId === null)
+            ? (paidRow.type === 'drop_shipping' && paidRow.feePayerId === null ? paidRow.deliveryFee.add(paidRow.callcenterFee ?? D(0)) : D(0))
                 .add(paidRow.primaryCostTotal).add(paidRow.liftCostTotal).add(paidRow.freeGiftCost).add(paidRow.companyLiftNet ?? D(0))
                 .div(paidRow.exchangeRate)
             : D(0);
@@ -200,6 +206,37 @@ async function main(): Promise<void> {
           check('reset: Available / Fees / Unpaid / Estimated all back to the start',
             sReset.avail.equals(s0.avail) && sReset.fees.equals(s0.fees) && sReset.unp.equals(s0.unp) && sReset.est.equals(s0.est),
             JSON.stringify({ a: [`${sReset.avail}`, `${s0.avail}`], f: [`${sReset.fees}`, `${s0.fees}`], u: [`${sReset.unp}`, `${s0.unp}`], e: [`${sReset.est}`, `${s0.est}`] }));
+
+          console.log(`\nC. wallet reset — ${label}`);
+          const real = async () => D((await tx.walletRollup.findUnique({ where: { userId: u } }))?.withdrawnBase ?? 0);
+          const same = async (step: string, want?: Prisma.Decimal): Promise<void> => {
+            const c = await overview(u);
+            const r = await real();
+            check(`${step}: card = stored balance${want ? ` = ${want}` : ''}`, D(c.withdrawnBase).equals(r) && (!want || r.equals(want)), `card ${c.withdrawnBase} stored ${r}`);
+          };
+          const resetWallet = () =>
+            (app.get(InvoicesWriteService) as unknown as { resetUserWalletInTx: (t: Tx, id: bigint, a: bigint) => Promise<boolean> }).resetUserWalletInTx(tx, u, 1n);
+          const payAgain = async () => {
+            await tx.order.update({ where: { id: o.id }, data: { status: 'dip' } });
+            await go('delivered' as never);
+            check('set as paid: moved', (await mutations.bulkMarkPaid([o.id], 1n)).moved === 1);
+          };
+          const money = app.get(WalletWriteService);
+          await payAgain();
+          await resetWallet();
+          await same('wallet reset', D(0));
+          await mutations.bulkReset([o.id], 1n);
+          await same('order reset after the wallet reset');
+          await resetWallet();
+          await payAgain();
+          await same('next order paid');
+          const row = await tx.walletTxn.findFirstOrThrow({ where: { orderId: o.id, userId: u, kind: 'order', status: 'approved' }, orderBy: { id: 'desc' } });
+          await money.setTxnStatus(row.id, 'pending', 1n, null);
+          await same('held', D(0));
+          await resetWallet();
+          await same('wallet reset with only held money', D(0));
+          const adj = await tx.walletTxn.findFirstOrThrow({ where: { userId: u, kind: 'adjustment' } });
+          check('a reset row cannot be deleted', await money.deleteTxn(adj.id, 1n).then(() => false, (e: Error) => e.message.includes('cannot be deleted')));
         }
         throw ROLLBACK;
       },

@@ -72,7 +72,7 @@ const ELIGIBLE: Record<TxnAction, (r: WalletTxnRow) => boolean> = {
     r.kind === "order" &&
     r.status === "approved" &&
     Date.now() - new Date(r.createdAt).getTime() < WEEK_MS,
-  delete: (r) => r.kind !== "compensate" && r.kind !== "deduct",
+  delete: (r) => r.kind !== "compensate" && r.kind !== "deduct" && r.kind !== "adjustment",
 };
 
 const NEXT_STATUS = {

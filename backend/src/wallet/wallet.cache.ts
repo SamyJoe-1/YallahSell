@@ -23,7 +23,8 @@
 export const walletOverviewKey = (userId: bigint | string): string =>
   // v3: the cached cards embed Total Withdrawn, whose formula now counts only
   // approved payouts - old v2 documents may hold the rejected-row overcount.
-  `wallet:ov:v3:u${userId}`;
+  // v4: Available Balance follows a wallet reset, Total Fees the product cost.
+  `wallet:ov:v4:u${userId}`;
 export const WALLET_OVERVIEW_TTL = 24 * 60 * 60;
 
 /**
@@ -41,7 +42,9 @@ export const walletLifetimeKey = (userId: bigint | string): string =>
   // per owner (freshness is a stamp stored INSIDE the value - see
   // `getOrLoadStamped`). Bump the revision whenever totalFees/totalWithdrawn change.
   // r6 = Total Withdrawn counts approved payouts only.
-  `wallet:life:r6:u${userId}`;
+  // r7 = Total Fees counts the product cost of Payment-ON profile orders too, and
+  // the document says whether the wallet was ever reset.
+  `wallet:life:r7:u${userId}`;
 
 /**
  * Per-owner "his ledger fees may have changed" counter. The lifetime figures used

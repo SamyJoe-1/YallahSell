@@ -67,13 +67,15 @@ const SORT_MAP: Record<
 
 /**
  * The figure the wallet calls "Fees" on every surface (grid, footer, export, the
- * Total Fees card): the order's fees PLUS, on a settled delivered drop-shipping
- * order, the product cost — what we keep out of the COD. Commission is then
- * COD − Fees. The detail drawer / print still show each part separately.
+ * Total Fees card): the order's fees PLUS, on a settled delivered order whose
+ * money we hold (drop-shipping, or a fee profile with Payment ON), the product
+ * cost — what we keep out of the COD. Commission is then COD − Fees. A profile
+ * that does not deduct the product cost (117) stored it as 0. The detail drawer / print still show each part separately.
  */
 type CostParts = {
   type: string;
   status: string;
+  financeManaged: boolean;
   financeSettledAt: Date | null;
   primaryCostTotal: Prisma.Decimal;
   liftCostTotal: Prisma.Decimal;
@@ -81,7 +83,9 @@ type CostParts = {
   companyLiftNet: Prisma.Decimal | null;
 };
 const isSettledDelivery = (o: CostParts): boolean =>
-  o.type === 'drop_shipping' && o.status === 'delivered' && o.financeSettledAt !== null;
+  (o.type === 'drop_shipping' || o.financeManaged) &&
+  o.status === 'delivered' &&
+  o.financeSettledAt !== null;
 /** Product cost: primary + lift (up/cross-sell) + free-gift cost. The export's "Product Cost". */
 const productCostOf = (o: CostParts): Prisma.Decimal =>
   isSettledDelivery(o) ? o.primaryCostTotal.add(o.liftCostTotal).add(o.freeGiftCost) : ZERO;
@@ -159,7 +163,7 @@ export class WalletService {
           }),
           this.lifetime(userId, rollup?.ver ?? 0n),
         ]);
-        const { withdrawals, fees, commission, manual } = lifetime;
+        const { withdrawals, fees, commission, manual, wasReset } = lifetime;
 
         const codView = (payment: 'paid' | 'unpaid') => {
           let base = ZERO;
@@ -189,13 +193,16 @@ export class WalletService {
         );
         // Available Balance = Total Orders − Total Fees − Total Withdrawn
         // − Pending + affiliate commission (099) + manual compensations,
-        // minus deductions (141).
-        const withdrawnBase = totalOrders.base
-          .sub(fees.base)
-          .sub(withdrawals.base)
-          .sub(pendingBase)
-          .add(commission.base)
-          .add(manual.base);
+        // minus deductions (141). A wallet reset is in none of those lifetime
+        // figures, so once there was one the card is the stored balance itself.
+        const withdrawnBase = wasReset
+          ? (rollup?.withdrawnBase ?? ZERO)
+          : totalOrders.base
+              .sub(fees.base)
+              .sub(withdrawals.base)
+              .sub(pendingBase)
+              .add(commission.base)
+              .add(manual.base);
         const isInvoice = (rollup?.withdrawnBase ?? ZERO).isNegative();
         const availCurrencies = new Set(
           [
@@ -220,10 +227,9 @@ export class WalletService {
                 .sub(pendingView.amount)
                 .add(commission.local.amount)
                 .add(manual.local.amount);
-        const withdrawnView = {
-          amount: availLocal.toFixed(2),
-          currency: availCur,
-        };
+        const withdrawnView = wasReset
+          ? await this.localViewOfTxns(userId, 'approved', withdrawnBase)
+          : { amount: availLocal.toFixed(2), currency: availCur };
         // Currency of the debt — resolved ONLY when there is one, so the
         // common positive-balance load pays nothing. Duplicates
         // InvoicesService.resolveCurrencies deliberately: importing that here
@@ -402,12 +408,12 @@ export class WalletService {
             where: orderWhere,
             _sum: { feesTotal: true, deliveryFee: true, callcenterFee: true, rtoFee: true },
           }),
-          // Product cost of settled delivered drop-shipping orders (see costOf).
+          // Product cost of settled delivered orders (see costOf).
           this.db.order.groupBy({
             by: ['currencyCode'],
             where: {
               ...orderWhere,
-              type: 'drop_shipping',
+              OR: [{ type: 'drop_shipping' }, { financeManaged: true }],
               status: 'delivered',
               financeSettledAt: { not: null },
             },
@@ -1036,10 +1042,10 @@ export class WalletService {
 
   /**
    * Local-currency display of a settled-money card. Same rule and blended rate
-   * as `InvoicesService.resolveCurrencies` (what the withdraw dialog uses), so
-   * the Withdrawn card and the dialog can never disagree: exactly ONE currency
-   * among the user's rows in `status` ⇒ that currency, else USD. Display only —
-   * the USD figure is never derived from this.
+   * as `InvoicesService.resolveCurrencies` (what the withdraw dialog uses):
+   * exactly ONE currency among the user's rows in `status` ⇒ that currency, else
+   * USD. The USD row a wallet reset writes is not a currency he trades in, so it
+   * is left out. Display only — the USD figure is never derived from this.
    */
   private async localViewOfTxns(
     userId: bigint,
@@ -1050,7 +1056,12 @@ export class WalletService {
     if (base.isZero()) return usd;
     const groups = await this.db.walletTxn.groupBy({
       by: ['currencyCode'],
-      where: { userId, status, currencyCode: { not: null } },
+      where: {
+        userId,
+        status,
+        kind: { not: 'adjustment' },
+        currencyCode: { not: null },
+      },
       _sum: { grossBase: true, grossSrc: true },
     });
     const only = groups[0];
@@ -1074,6 +1085,8 @@ export class WalletService {
     fees: { base: Prisma.Decimal; local: { amount: string; currency: string } };
     commission: { base: Prisma.Decimal; local: { amount: string; currency: string } };
     manual: { base: Prisma.Decimal; local: { amount: string; currency: string } };
+    /** Staff reset this wallet to zero at least once. */
+    wasReset: boolean;
   }> {
     const doc = await getOrLoadStamped(
       this.cache,
@@ -1087,17 +1100,35 @@ export class WalletService {
         return `${ver}.${fees ?? '0'}.cm`;
       },
       async () => {
-        const [w, f, c, m] = await Promise.all([
+        const [w, f, c, m, reset] = await Promise.all([
           this.totalWithdrawn(userId),
           this.totalFees(userId),
           this.approvedTotal(userId, ['commission']),
           this.approvedTotal(userId, MANUAL_KINDS),
+          // The reset's own row, or (only held money to clear) the held rows it
+          // rejected.
+          this.db.walletTxn.findFirst({
+            where: {
+              userId,
+              OR: [
+                { kind: 'adjustment' },
+                {
+                  kind: 'order',
+                  status: 'rejected',
+                  note: 'reset',
+                  decidedBy: { not: null },
+                },
+              ],
+            },
+            select: { id: true },
+          }),
         ]);
         return {
           w: { base: w.base.toFixed(2), local: w.local },
           f: { base: f.base.toFixed(2), local: f.local },
           c: { base: c.base.toFixed(2), local: c.local },
           m: { base: m.base.toFixed(2), local: m.local },
+          r: reset !== null,
         };
       },
     );
@@ -1106,6 +1137,7 @@ export class WalletService {
       fees: { base: new D(doc.f.base), local: doc.f.local },
       commission: { base: new D(doc.c.base), local: doc.c.local },
       manual: { base: new D(doc.m.base), local: doc.m.local },
+      wasReset: doc.r,
     };
   }
 
@@ -1205,19 +1237,19 @@ export class WalletService {
        GROUP BY o.currency_code`;
     // 130 — when an agency PAYS an order's fees (fee_payer_id), the delivery + call-center
     // legs are NOT this merchant's fees: they sit in the PAYER's own ledger row (counted above).
-    // A DELIVERED drop-shipping order carries its delivery + call-center fees and
-    // its product cost (and, on old 50/50-split orders, our lift share) INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
+    // A DELIVERED order whose money we hold carries its product cost, and a
+    // drop-shipping one also its delivery + call-center fees (and, on old 50/50-split orders, our lift share) INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
     // a row), so the ledger sum above misses them. Add them from the order's
     // snapshot; a reset order has them zeroed and finance_settled_at cleared, so
     // it nets out the same way the ledger does.
     const ops = await this.db.$queryRaw<
       Array<{ currency_code: string; amount: Prisma.Decimal | null; base_amount: Prisma.Decimal | null }>
     >`SELECT currency_code,
-             SUM(IF(fee_payer_id IS NULL, delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) AS amount,
-             SUM(ROUND((IF(fee_payer_id IS NULL, delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) AS base_amount
+             SUM(IF(fee_payer_id IS NULL AND type = 'drop_shipping', delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) AS amount,
+             SUM(ROUND((IF(fee_payer_id IS NULL AND type = 'drop_shipping', delivery_fee + callcenter_fee, 0) + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) AS base_amount
         FROM orders
        WHERE merchant_id = ${userId} AND deleted_at IS NULL
-         AND type = 'drop_shipping' AND fee_profile_id IS NULL
+         AND IF(type = 'drop_shipping', fee_profile_id IS NULL, finance_managed = 1)
          AND status = 'delivered' AND finance_settled_at IS NOT NULL
          AND exchange_rate > 0
        GROUP BY currency_code`;
@@ -1471,6 +1503,7 @@ export class WalletService {
           id: true,
           type: true,
           status: true,
+          financeManaged: true,
           financeSettledAt: true,
           primaryCostTotal: true,
           liftCostTotal: true,
