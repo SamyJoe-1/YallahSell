@@ -3,8 +3,8 @@ import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 /**
  * Trader wallet cache policy (140).
  *
- *   keys   `traderw:ov:{traderId}`, `traderw:list:{sig}`, `traderw:totals:{sig}`,
- *          `traderw:countries:{traderId}` — stable keys, overwritten in place.
+ *   keys   `traderw:ov:{sig}`, `traderw:list:{sig}`, `traderw:totals:{sig}`,
+ *          `traderw:countries:{traderId}`, `traderw:products:{traderId}` — stable keys, overwritten in place.
  *   fresh  a stamp inside the value (`getOrLoadStamped`) over three namespaces:
  *            trader-wallet  every write of this module (status, correction,
  *                           withdrawal, due amounts);
@@ -12,7 +12,7 @@ import { WALLET_LIST_NS } from '../wallet/wallet.cache';
  *                           which is also when trader money and pieces move. This
  *                           module only LISTENS to it, it never bumps it;
  *            admincount     trader / product / country-rate edits.
- *   TTL    24h for the cards, 6h for the filter combinations. Reclaims space only.
+ *   TTL    24h for the unfiltered cards, 6h for the filter combinations. Reclaims space only.
  *   none   one transaction's drawer and the Due Trader dialog (both must show the
  *          state being edited), and every decision inside a mutation.
  */
@@ -27,6 +27,6 @@ export const TRADER_OVERVIEW_TTL = 24 * 60 * 60;
 export const TRADER_LIST_TTL = 6 * 60 * 60;
 
 export const traderWalletKey = (
-  kind: 'ov' | 'list' | 'totals' | 'countries',
+  kind: 'ov' | 'list' | 'totals' | 'countries' | 'products',
   signature: string | number,
 ): string => `traderw:${kind}:${signature}`;

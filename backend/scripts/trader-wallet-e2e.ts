@@ -64,6 +64,10 @@ async function main(): Promise<void> {
   const statements = app.get(TraderWalletStatementService);
   const dues = app.get(TraderDueService);
   const tag = Date.now().toString(36);
+  // The cards start at the moment 140 ran. Here: yesterday.
+  await db.$executeRaw`CREATE TABLE IF NOT EXISTS _catalog_migrations (name VARCHAR(191) PRIMARY KEY, checksum CHAR(64) NOT NULL, applied_at TIMESTAMP NOT NULL, duration_ms INT UNSIGNED NULL)`;
+  await db.$executeRaw`REPLACE INTO _catalog_migrations (name, checksum, applied_at) VALUES ('140_trader_wallet.sql', '', NOW() - INTERVAL 1 DAY)`;
+  const before140 = new Date(Date.now() - 3 * 86_400_000);
   const actor = 1n;
 
   // ── Fixtures ───────────────────────────────────────────────────────────────
@@ -157,12 +161,12 @@ async function main(): Promise<void> {
     );
   const money = async (id: number) => {
     await cache.bumpVersion(WALLET_LIST_NS); // fixtures are written behind the services' back
-    const o = await wallet.overview(id);
+    const o = await wallet.overview(list(id));
     return [`${o.dueSrc} ${o.currencyCode}`, o.withdrawnSrc, o.availableSrc, o.availableBase];
   };
   const stages = async (id: number) => {
     await cache.bumpVersion(WALLET_LIST_NS);
-    const o = await wallet.overview(id);
+    const o = await wallet.overview(list(id));
     return [o.dispatching, o.delivered, o.returned].map((s) => `${s.pieces}:${s.src} ${s.currencyCode}`);
   };
   const key = (): string => {
@@ -186,7 +190,7 @@ async function main(): Promise<void> {
   const ae1 = await sku(P, AE);
   const d0 = await dues.get(P);
   check('one row per country, not per SKU, in each country currency', d0.rows.map((r) => `${r.countryCode}:${r.amount}:${r.currencyCode}`).sort(), ['AE:null:AED', 'KW:null:KWD', 'SA:null:SAR']);
-  check('trader shown', d0.traders.length, 1);
+  check('trader shown, and paid', [d0.traders.map((t) => t.id), d0.traderId], [[A], A]);
   await dues.save({ productId: P, rows: [
     { countryId: SA.id, amount: '10', currencyCode: 'SAR' },
     { countryId: KW.id, amount: '1.25', currencyCode: 'KWD' },
@@ -241,10 +245,38 @@ async function main(): Promise<void> {
   const two = await product([A, B]);
   const tB = await sku(two, SA, B);
   const tNone = await sku(two, SA);
-  await dues.save({ productId: two, rows: [{ countryId: SA.id, amount: '7', currencyCode: 'SAR' }] }, actor);
+  const seven = [{ countryId: SA.id, amount: '7', currencyCode: 'SAR' }];
+  await refused('two traders: the amount needs a chosen one', () => dues.save({ productId: two, rows: seven }, actor), 'Choose');
+  await refused('a trader who is not on the product', () => dues.save({ productId: noDue, traderId: B, rows: [] }, actor), 'not linked');
+  await dues.save({ productId: two, traderId: B, rows: seven }, actor);
   const oTwo = await order(SA, [[tB, 1], [tNone, 1, 'up_sell']]);
   await pay(oTwo);
-  check('two traders: the SKU trader is paid, the unmarked SKU pays nobody', await rows(oTwo), [`${B}|order|approved|1|7.00 SAR|1.87`]);
+  check('two traders: the chosen one is paid for every SKU', await rows(oTwo), [`${B}|order|approved|2|14.00 SAR|3.73`]);
+
+  // The owner's case: amount saved for one trader, a second one linked later.
+  const Pav = await trader('Pavel');
+  const Other = await trader('Other');
+  const gram = await product([Pav]);
+  const gs = await sku(gram, SA);
+  await dues.save({ productId: gram, rows: [{ countryId: SA.id, amount: '1.20', currencyCode: 'SAR' }] }, actor);
+  await db.productTrader.create({ data: { productId: gram, traderId: Other } });
+  const running = await order(SA, [[gs, 5]]);
+  await db.order.update({ where: { id: running }, data: { status: 'dip' } });
+  const oGram = await order(SA, [[gs, 4]]);
+  await pay(oGram);
+  check('second trader linked later: the first is still paid', await rows(oGram), [`${Pav}|order|approved|4|4.80 SAR|1.28`]);
+  check('the dialog still names him', (await dues.get(gram)).traderId, Pav);
+  check('his cards: running and delivered pieces', (await stages(Pav)).slice(0, 2), ['5:6.00 SAR', '4:4.80 SAR']);
+  check('the second trader has none of it', (await stages(Other)).map((x) => x.split(' ')[0]), ['0:0.00', '0:0.00', '0:0.00']);
+  await dues.save({ productId: gram, traderId: Other, rows: [] }, actor);
+  const oSwitch = await order(SA, [[gs, 1]]);
+  await pay(oSwitch);
+  check('chosen trader changed: the next order pays the new one', await rows(oSwitch), [`${Other}|order|approved|1|1.20 SAR|0.32`]);
+  check('and what the first one earned stays his', (await stages(Pav))[1], '4:4.80 SAR');
+  await db.productTrader.deleteMany({ where: { productId: gram, traderId: Other } });
+  const oLeft = await order(SA, [[gs, 1]]);
+  await pay(oLeft);
+  check('chosen trader removed from the product: the only one left is paid', await rows(oLeft), [`${Pav}|order|approved|1|1.20 SAR|0.32`]);
 
   const gone = await trader('Gone');
   const archived = await product([gone]);
@@ -365,7 +397,12 @@ async function main(): Promise<void> {
   await order(EG, [[eg, 2]], { status: 'wfd' });
   await order(EG, [[eg, 3]], { status: 'dip' });
   await order(EG, [[eg, 7]], { status: 'confirmed' });
-  await order(EG, [[eg, 4]], { status: 'returned' });
+  await order(EG, [[eg, 4]], { status: 'returned', returnedAt: new Date() });
+  // History from before the wallet existed: none of it may show on the cards.
+  await order(EG, [[eg, 100]], { deliveredAt: before140 });
+  await order(EG, [[eg, 200]], { deliveredAt: before140, payment: 'paid', paidAt: before140 });
+  await order(EG, [[eg, 300]], { deliveredAt: null });
+  await order(EG, [[eg, 400]], { status: 'returned', deliveredAt: before140, returnedAt: before140 });
   await order(EG, [[eg, 9]], { status: 'cancelled' });
   await order(EG, [[eg, 1]], { financeManaged: false });
   await order(EG, [[eg, 8]], { payment: 'paid', paidAt: new Date() });
@@ -373,6 +410,11 @@ async function main(): Promise<void> {
   await pay(ePaid);
   check('dispatching = wfd + dip, delivered, returned; old paid orders count pieces, not money', await stages(E), ['5:485.00 EGP', '14:485.00 EGP', '4:388.00 EGP']);
   check('Due counts only what was credited', await money(E), ['485.00 EGP', '0.00', '485.00', '10.00']);
+  const late = await order(EG, [[eg, 6]], { deliveredAt: before140 });
+  check('delivered before, not paid yet: not counted', (await stages(E))[1], '14:485.00 EGP');
+  await pay(late);
+  check('the same order counts once it is set as paid', (await stages(E))[1], '20:1067.00 EGP');
+  await db.traderWalletTxn.deleteMany({ where: { orderId: late } });
   await order(US, [[us, 2]], { status: 'dip' });
   const disp = await wallet.dispatched(E);
   check('dispatching pop-up', disp.rows.map((r) => `${r.countryCode}:${r.status}:${r.qty}:${r.amount}:${r.currencyCode}`), ['US:dip:2:null:null', 'EG:dip:3:291.00:EGP', 'EG:wfd:2:194.00:EGP']);
@@ -523,7 +565,7 @@ async function main(): Promise<void> {
   // Trader.
   const T1 = await trader('T1');
   const avail = async (t: number): Promise<string[]> => {
-    const o = await wallet.overview(t);
+    const o = await wallet.overview(list(t));
     return [`${o.availableSrc} ${o.currencyCode}`, o.availableBase, `${o.dueSrc}`, `${o.withdrawnSrc}`];
   };
   const merchantSide = await dump();
@@ -553,6 +595,59 @@ async function main(): Promise<void> {
   await give(M2, 'compensate', '1', 'USD');
   check('merchant rows change nothing for traders', JSON.stringify(await db.traderWalletTxn.count()), traderSide);
   check('currency list', (await mWallet.currencies()).map((c) => c.code), ['AED', 'EGP', 'KWD', 'SAR', 'USD']);
+
+  // ── 13. Filters drive the cards ────────────────────────────────────────────
+  console.log('\n13. Filters on the cards');
+  const G = await trader('G');
+  const PG1 = await product([G]);
+  const PG2 = await product([G]);
+  await product([A]); // another trader's product
+  const g1 = await sku(PG1, SA);
+  const g2 = await sku(PG2, SA);
+  const g1eg = await sku(PG1, EG);
+  await dues.save({ productId: PG1, rows: [{ countryId: SA.id, amount: '1.2', currencyCode: 'SAR' }, { countryId: EG.id, amount: '10', currencyCode: 'EGP' }] }, actor);
+  await dues.save({ productId: PG2, rows: [{ countryId: SA.id, amount: '5', currencyCode: 'SAR' }] }, actor);
+  const both = await order(SA, [[g1, 6], [g2, 2]]); // 7.20 + 10.00
+  const egOrder = await order(EG, [[g1eg, 4]]); // 40 EGP
+  const back = await order(SA, [[g2, 3]]); // 15.00, refunded below
+  await pay(both, egOrder, back);
+  await orders.bulkRefund([back], actor);
+  await order(SA, [[g1, 5]], { status: 'dip', dipAt: new Date() });
+  await order(SA, [[g2, 7]], { status: 'wfd', wfdAt: before140 });
+  await order(SA, [[g1, 9]], { deliveredAt: before140 });
+  await giveT(G, 'compensate', '3', 'SAR');
+  await withdraw(G, '1', 'USD');
+  const cards = async (over: object = {}) => {
+    await cache.bumpVersion(WALLET_LIST_NS);
+    const o = await wallet.overview(list(G, over));
+    return [o.currencyCode, o.dueSrc, o.withdrawnSrc, o.availableSrc, o.dispatching.pieces, o.delivered.pieces, o.returned.pieces];
+  };
+  check('products offered: only this trader\'s', (await wallet.products(G)).map((p) => p.id).sort((a, b) => a - b), [PG1, PG2].sort((a, b) => a - b));
+  // 17.20 SAR = 4.59, 40 EGP = 0.82, 3 SAR = 0.80
+  check('no filter', await cards(), ['USD', '5.41', '1.00', '5.21', 12, 12, 3]);
+  check('one product: only its own pieces and money', await cards({ productIds: [PG1], countryIds: [SA.id] }), ['SAR', '7.20', '0.00', '7.20', 5, 6, 0]);
+  check('the other product', await cards({ productIds: [PG2] }), ['SAR', '10.00', '0.00', '10.00', 7, 2, 3]);
+  check('both products', await cards({ productIds: [PG1, PG2], countryIds: [SA.id] }), ['SAR', '17.20', '0.00', '17.20', 12, 8, 3]);
+  check('country', await cards({ countryIds: [EG.id] }), ['EGP', '40.00', '0.00', '40.00', 0, 4, 0]);
+  check('order id', await cards({ orderIds: [both.toString()] }), ['SAR', '17.20', '0.00', '17.20', 0, 8, 0]);
+  check('type: delivered orders', (await cards({ kind: 'order', countryIds: [SA.id] })).slice(4), [0, 8, 0]);
+  check('type: refunds', await cards({ kind: 'refund' }), ['SAR', '-15.00', '0.00', '-15.00', 0, 0, 3]);
+  check('type: withdrawals', await cards({ kind: 'withdrawal' }), ['USD', '0.00', '1.00', '-1.00', 0, 0, 0]);
+  check('type: compensations', await cards({ kind: 'compensate' }), ['SAR', '0.00', '0.00', '3.00', 0, 0, 0]);
+  check('status rejected: nothing counts', (await cards({ status: 'rejected' })).slice(1), ['0.00', '0.00', '0.00', 0, 0, 0]);
+  check('today: the order waiting since before is out', (await cards({ datePreset: 'today' })).slice(4), [5, 12, 3]);
+  check('yesterday: nothing', (await cards({ datePreset: 'yesterday' })).slice(1), ['0.00', '0.00', '0.00', 0, 0, 0]);
+  // The cards and the table must accept the same transactions, filter by filter.
+  for (const over of [{}, { datePreset: 'today' }, { datePreset: 'yesterday' }, { countryIds: [SA.id] }, { orderIds: [both.toString(), back.toString()] }, { search: both.toString() }, { search: 'Refund' }, { kind: 'order' }, { kind: 'compensate' }, { status: 'approved' }, { status: 'pending' }, { currencyCode: 'egp' }, { minAmount: '1' }, { maxAmount: '-0.5' }, { productIds: [PG1, PG2] }, { productIds: [99999999] }]) {
+    await cache.bumpVersion(WALLET_LIST_NS);
+    const t = await wallet.totals(list(G, over));
+    const o = await wallet.overview(list(G, over));
+    check(`cards = table footer: ${JSON.stringify(over)}`, o.availableBase, t.reduce((a, x) => a + Number(x.amountBase), 0).toFixed(2));
+  }
+  check('table by product: orders that include it', (await wallet.list(list(G, { productIds: [PG1] }))).rows.map((r) => r.orderId).sort(), [both, egOrder].map(String).sort());
+  const bothTxn = await db.traderWalletTxn.findFirstOrThrow({ where: { orderId: both } });
+  await write.correct(bothTxn.id, '8.60', 'half', actor);
+  check('after a correction each product keeps its share', [await cards({ productIds: [PG1], countryIds: [SA.id] }), await cards({ productIds: [PG2] })].map((x) => [x[1], x[5]]), [['3.60', 6], ['5.00', 2]]);
 
   console.log(`\n${passed} passed, ${failures} failed`);
   await app.close();

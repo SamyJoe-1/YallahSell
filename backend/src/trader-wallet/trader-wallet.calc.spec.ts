@@ -16,6 +16,7 @@ const line = (over: Partial<DueLine> = {}): DueLine => ({
   productId: 5,
   kind: 'primary',
   qty: 1,
+  dueTraderId: null,
   skuTraderId: null,
   amount: D('10'),
   currencyCode: 'SAR',
@@ -44,17 +45,21 @@ const group = (
 });
 
 describe('resolveTrader', () => {
-  it('pays the only linked trader, whatever the SKU says', () => {
-    expect(resolveTrader([3], null)).toBe(3);
-    expect(resolveTrader([3], 9)).toBe(3);
+  it('pays the trader saved with the amount, however many are linked', () => {
+    expect(resolveTrader([3, 4], 3, null)).toBe(3);
+    expect(resolveTrader([3, 4, 5], 3, 4)).toBe(3);
   });
-  it('lets the SKU decide between several', () => {
-    expect(resolveTrader([3, 4], 4)).toBe(4);
+  it('pays the only linked trader when the saved one left the product', () => {
+    expect(resolveTrader([3], null, null)).toBe(3);
+    expect(resolveTrader([3], 8, 9)).toBe(3);
+  });
+  it('lets the SKU decide between several when none is saved', () => {
+    expect(resolveTrader([3, 4], null, 4)).toBe(4);
   });
   it('pays nobody when there is no trader or no clear one', () => {
-    expect(resolveTrader([], 4)).toBeNull();
-    expect(resolveTrader([3, 4], null)).toBeNull();
-    expect(resolveTrader([3, 4], 9)).toBeNull();
+    expect(resolveTrader([], 4, 4)).toBeNull();
+    expect(resolveTrader([3, 4], null, null)).toBeNull();
+    expect(resolveTrader([3, 4], 8, 9)).toBeNull();
   });
 });
 

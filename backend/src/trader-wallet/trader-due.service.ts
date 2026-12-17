@@ -4,6 +4,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import { liveRates } from '../common/db/live-rates';
+import { resolveTrader } from './trader-wallet.calc';
 import { TraderWalletWriteService } from './trader-wallet-write.service';
 import type {
   ProductTraderDuesModel,
@@ -37,11 +38,7 @@ export class TraderDueService {
       this.productCountries(productId),
       this.db.traderDue.findMany({ where: { productId } }),
       liveRates(this.db),
-      this.db.productTrader.findMany({
-        where: { productId, trader: { deletedAt: null } },
-        select: { trader: { select: { name: true } } },
-        orderBy: { traderId: 'asc' },
-      }),
+      this.linkedTraders(productId),
     ]);
     const due = new Map(dues.map((d) => [d.countryId, d]));
     return {
@@ -56,7 +53,12 @@ export class TraderDueService {
       currencies: [...rates]
         .map(([code, rate]) => ({ code, rate: rate.toFixed(6) }))
         .sort((a, b) => a.code.localeCompare(b.code)),
-      traders: traders.map((t) => t.trader.name),
+      traders,
+      traderId: resolveTrader(
+        traders.map((t) => t.id),
+        dues[0]?.traderId ?? null,
+        null,
+      ),
     };
   }
 
@@ -89,9 +91,25 @@ export class TraderDueService {
       }
     }
 
-    const before = await this.db.traderDue.findMany({ where: { productId } });
-    await this.db.$transaction(
-      rows.map((r) => {
+    const [before, traders] = await Promise.all([
+      this.db.traderDue.findMany({ where: { productId } }),
+      this.linkedTraders(productId),
+    ]);
+    const linked = traders.map((t) => t.id);
+    if (input.traderId != null && !linked.includes(input.traderId)) {
+      throw AppException.validation(
+        'This trader is not linked to the product. Reload and try again.',
+      );
+    }
+    const wasPaid = before[0]?.traderId ?? null;
+    const traderId = input.traderId ?? resolveTrader(linked, wasPaid, null);
+    if (traderId === null && linked.length > 1) {
+      throw AppException.validation(
+        'This product has several traders. Choose the one who is paid.',
+      );
+    }
+    await this.db.$transaction([
+      ...rows.map((r) => {
         const key = { productId, countryId: r.countryId };
         if (r.amount == null)
           return this.db.traderDue.deleteMany({ where: key });
@@ -106,7 +124,12 @@ export class TraderDueService {
           update: value,
         });
       }),
-    );
+      // One trader per product: every country pays the same one.
+      this.db.traderDue.updateMany({
+        where: { productId },
+        data: { traderId },
+      }),
+    ]);
     await this.wallet.invalidate();
 
     const old = new Map(
@@ -126,6 +149,13 @@ export class TraderDueService {
         diff[countries.get(r.countryId)?.code ?? r.countryId] = [was, now];
       }
     }
+    if (before.length > 0 && wasPaid !== traderId) {
+      const nameOf = (id: number | null): string | null =>
+        id === null
+          ? null
+          : (traders.find((t) => t.id === id)?.name ?? `#${id}`);
+      diff.trader = [nameOf(wasPaid), nameOf(traderId)];
+    }
     if (Object.keys(diff).length > 0) {
       this.activity.record({
         action: 'product.trader_due_changed',
@@ -137,6 +167,17 @@ export class TraderDueService {
       });
     }
     return true;
+  }
+
+  private async linkedTraders(
+    productId: number,
+  ): Promise<{ id: number; name: string }[]> {
+    const links = await this.db.productTrader.findMany({
+      where: { productId, trader: { deletedAt: null } },
+      select: { trader: { select: { id: true, name: true } } },
+      orderBy: { traderId: 'asc' },
+    });
+    return links.map((l) => l.trader);
   }
 
   private async assertProduct(id: number): Promise<void> {

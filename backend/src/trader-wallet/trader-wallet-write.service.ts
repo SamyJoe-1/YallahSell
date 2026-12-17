@@ -80,10 +80,11 @@ export class TraderWalletWriteService {
         kind: string;
         qty: number;
         trader_id: number | null;
+        due_trader_id: number | null;
         amount: Dec;
         currency_code: string;
       }[]
-    >`SELECT oi.id, oi.sku_id, oi.product_id, oi.kind, oi.qty, s.trader_id, d.amount, d.currency_code
+    >`SELECT oi.id, oi.sku_id, oi.product_id, oi.kind, oi.qty, s.trader_id, d.trader_id AS due_trader_id, d.amount, d.currency_code
         FROM order_items oi
         JOIN product_skus s ON s.id = oi.sku_id
         JOIN trader_due d ON d.product_id = oi.product_id AND d.country_id = s.country_id
@@ -96,6 +97,7 @@ export class TraderWalletWriteService {
       productId: Number(r.product_id),
       kind: r.kind,
       qty: Number(r.qty),
+      dueTraderId: r.due_trader_id === null ? null : Number(r.due_trader_id),
       skuTraderId: r.trader_id === null ? null : Number(r.trader_id),
       amount: new D(r.amount),
       currencyCode: r.currency_code,
@@ -117,7 +119,7 @@ export class TraderWalletWriteService {
       tx,
       lines.map((l) => l.currencyCode),
     );
-    const { credits, skipped } = buildCredits(lines, linked, (cur) =>
+    const { credits, skipped, unclear } = buildCredits(lines, linked, (cur) =>
       // Same currency as the order → the rate the order itself is settled at.
       cur === order.currencyCode && order.exchangeRate.gt(0)
         ? order.exchangeRate
@@ -128,6 +130,11 @@ export class TraderWalletWriteService {
       // the rate was removed afterwards. Never block the merchant's payment.
       this.logger.error(
         `order #${order.id}: no exchange rate for ${s.currencyCode}, trader due of product #${s.productId} NOT credited`,
+      );
+    }
+    for (const u of unclear) {
+      this.logger.error(
+        `order #${order.id}: product #${u.productId} has several traders and none is chosen in Due Trader, NOT credited`,
       );
     }
     for (const c of credits) {
@@ -599,8 +606,27 @@ export async function balanceGroups(
     where: { traderId, status: 'approved' },
     _sum: { grossBase: true, grossSrc: true },
   });
+  return toBalanceGroups(
+    rows.map((r) => ({
+      kind: r.kind,
+      currencyCode: r.currencyCode,
+      base: r._sum.grossBase ?? new D(0),
+      src: r._sum.grossSrc ?? new D(0),
+    })),
+  );
+}
+
+export function toBalanceGroups(
+  rows: readonly {
+    kind: string;
+    currencyCode: string;
+    base: Prisma.Decimal;
+    src: Prisma.Decimal;
+  }[],
+): BalanceGroup[] {
   const out = new Map<string, BalanceGroup>();
   for (const r of rows) {
+    const { base, src } = r;
     const g = out.get(r.currencyCode) ?? {
       currencyCode: r.currencyCode,
       dueBase: new D(0),
@@ -610,8 +636,6 @@ export async function balanceGroups(
       manualBase: new D(0),
       manualSrc: new D(0),
     };
-    const base = r._sum.grossBase ?? new D(0);
-    const src = r._sum.grossSrc ?? new D(0);
     if (r.kind === 'withdrawal') {
       g.withdrawnBase = g.withdrawnBase.sub(base);
       g.withdrawnSrc = g.withdrawnSrc.sub(src);

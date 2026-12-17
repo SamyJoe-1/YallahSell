@@ -756,6 +756,8 @@ export function ProductsView({ stats = false }: { stats?: boolean }) {
           tone: "danger" as const,
           menu: true,
           permission: "traders.wallet.manage",
+          // No trader linked = nobody to pay, so the option is not offered.
+          hidden: (p: AdminProductRow) => p.traders.length === 0,
           onSelect: dueTrader.show,
         },
         {

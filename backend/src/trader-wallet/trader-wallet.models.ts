@@ -198,6 +198,13 @@ export class TraderWalletCountryModel {
   @Field() nameAr!: string;
 }
 
+@ObjectType('TraderWalletProduct')
+export class TraderWalletProductModel {
+  @Field(() => Int) id!: number;
+  @Field() titleEn!: string;
+  @Field() titleAr!: string;
+}
+
 // ── Due Trader (the product dialog) ──────────────────────────────────────────
 
 @ObjectType('ProductTraderDueRow')
@@ -219,13 +226,21 @@ export class TraderDueCurrencyModel {
   @Field() rate!: string;
 }
 
+@ObjectType('ProductTraderOption')
+export class ProductTraderOptionModel {
+  @Field(() => Int) id!: number;
+  @Field() name!: string;
+}
+
 @ObjectType('ProductTraderDues')
 export class ProductTraderDuesModel {
   /** One row per country the product has SKUs in. */
   @Field(() => [ProductTraderDueRowModel]) rows!: ProductTraderDueRowModel[];
   @Field(() => [TraderDueCurrencyModel]) currencies!: TraderDueCurrencyModel[];
-  /** Names of the linked traders; empty = nobody will be paid. */
-  @Field(() => [String]) traders!: string[];
+  /** The linked traders; empty = nobody will be paid. */
+  @Field(() => [ProductTraderOptionModel]) traders!: ProductTraderOptionModel[];
+  /** The one who is paid. Null = several are linked and none is chosen yet. */
+  @Field(() => Int, { nullable: true }) traderId!: number | null;
 }
 
 /** Above zero, at most 10 digits and 2 decimals (DECIMAL(12,2)). */
@@ -250,6 +265,12 @@ export class ProductTraderDueInput {
 @InputType()
 export class SaveProductTraderDuesInput {
   @Field(() => Int) @IsInt() @Min(1) productId!: number;
+  /** Who is paid, in every country. Omitted = whoever is paid now. */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  traderId?: number | null;
   @Field(() => [ProductTraderDueInput])
   @IsArray()
   @ArrayMaxSize(300)
@@ -336,6 +357,14 @@ export class TraderWalletTxnListArgs extends AdminListArgs {
   @ArrayMaxSize(100)
   @IsInt({ each: true })
   countryIds?: number[];
+
+  /** Transactions that include any of these products. */
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  productIds?: number[];
 
   @Field({ nullable: true })
   @IsOptional()

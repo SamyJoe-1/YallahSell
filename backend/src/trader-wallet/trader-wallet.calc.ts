@@ -15,7 +15,9 @@ export interface DueLine {
   productId: number;
   kind: string;
   qty: number;
-  /** `product_skus.trader_id` — decides only when the product has several traders. */
+  /** The trader saved with the due amount (142). */
+  dueTraderId: number | null;
+  /** `product_skus.trader_id` — the last resort, see `resolveTrader`. */
   skuTraderId: number | null;
   /** Due per piece, in `currencyCode`. */
   amount: Dec;
@@ -49,14 +51,17 @@ export const money = (v: Dec): Dec => v.toDecimalPlaces(2, D.ROUND_HALF_UP);
 export const toUsd = (src: Dec, rate: Dec): Dec => money(src.div(rate));
 
 /**
- * Who is paid for a line of this product: its only linked trader, or — when
- * several are linked — the one set on the sold SKU. Nobody otherwise: money is
- * never sent to a guess.
+ * Who is paid for a line of this product: the trader saved with its due amount,
+ * however many others are linked. If that one is not on the product any more:
+ * its only linked trader, then the one set on the sold SKU. Nobody otherwise:
+ * money is never sent to a guess.
  */
 export function resolveTrader(
   linked: readonly number[],
+  dueTraderId: number | null,
   skuTraderId: number | null,
 ): number | null {
+  if (dueTraderId !== null && linked.includes(dueTraderId)) return dueTraderId;
   if (linked.length === 1) return linked[0];
   return skuTraderId !== null && linked.includes(skuTraderId)
     ? skuTraderId
@@ -66,19 +71,20 @@ export function resolveTrader(
 /**
  * One credit per (trader, currency) for a paid order. `rateOf` returns null for
  * a currency nobody has a usable rate for; that line is reported in `skipped`.
+ * `unclear` lists the lines whose product has several traders and none chosen.
  */
 export function buildCredits(
   lines: readonly DueLine[],
   linkedByProduct: ReadonlyMap<number, readonly number[]>,
   rateOf: (currencyCode: string) => Dec | null,
-): { credits: TraderCredit[]; skipped: DueLine[] } {
+): { credits: TraderCredit[]; skipped: DueLine[]; unclear: DueLine[] } {
   const out = new Map<string, TraderCredit>();
   const skipped: DueLine[] = [];
+  const unclear: DueLine[] = [];
   for (const l of lines) {
-    const traderId = resolveTrader(
-      linkedByProduct.get(l.productId) ?? [],
-      l.skuTraderId,
-    );
+    const linked = linkedByProduct.get(l.productId) ?? [];
+    const traderId = resolveTrader(linked, l.dueTraderId, l.skuTraderId);
+    if (traderId === null && linked.length > 1) unclear.push(l);
     if (traderId === null || l.qty <= 0) continue;
     const rate = rateOf(l.currencyCode);
     if (!rate || rate.lte(0)) {
@@ -118,7 +124,7 @@ export function buildCredits(
     (a, b) =>
       a.traderId - b.traderId || a.currencyCode.localeCompare(b.currencyCode),
   );
-  return { credits, skipped };
+  return { credits, skipped, unclear };
 }
 
 /** Approved money of one wallet in one currency. `withdrawn*` are magnitudes. */

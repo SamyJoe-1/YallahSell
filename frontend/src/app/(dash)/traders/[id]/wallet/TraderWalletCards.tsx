@@ -24,13 +24,13 @@ const STAGES = [
     key: "delivered",
     label: "Delivered",
     skin: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
-    title: "All delivered orders, including those not paid yet (estimated)",
+    title: "Delivered since the trader wallet started, including those not paid yet (estimated)",
   },
   {
     key: "returned",
     label: "Returned",
     skin: "bg-rose-500/15 text-rose-800 dark:text-rose-300",
-    title: "Returned and refunded orders",
+    title: "Returned and refunded since the trader wallet started",
   },
 ] as const;
 
@@ -105,7 +105,14 @@ function Card({
   );
 }
 
-export function TraderWalletCards({ data }: { data: TraderWalletOverview | null }) {
+export function TraderWalletCards({
+  data,
+  filtered,
+}: {
+  data: TraderWalletOverview | null;
+  /** The table's filters are on, so the totals are not the whole wallet. */
+  filtered: boolean;
+}) {
   const cur = data?.currencyCode ?? "USD";
   const money = (src?: string): string => (src == null ? "…" : formatMoney(src));
   const usd = (base?: string): string | null =>
@@ -137,7 +144,7 @@ export function TraderWalletCards({ data }: { data: TraderWalletOverview | null 
       </Card>
       <Card
         label="Withdrawn Balance"
-        sub="all time"
+        sub={filtered ? "filtered" : "all time"}
         value={money(data?.withdrawnSrc)}
         unit={cur}
         usd={usd(data?.withdrawnBase)}
@@ -146,7 +153,7 @@ export function TraderWalletCards({ data }: { data: TraderWalletOverview | null 
       />
       <Card
         label="Available Balance"
-        sub={owes ? "the trader owes this back" : "withdrawable"}
+        sub={filtered ? "filtered" : owes ? "the trader owes this back" : "withdrawable"}
         value={money(data?.availableSrc)}
         unit={cur}
         usd={usd(data?.availableBase)}

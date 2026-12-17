@@ -348,6 +348,13 @@ export class AdminExportArgs extends AdminListArgs {
   @ArrayMaxSize(100)
   @IsInt({ each: true })
   countryIds?: number[];
+  /** `trader-wallet-txn` only. */
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  productIds?: number[];
   // Bank Accounts (BankAccountListArgs)
   @Field(() => ID, { nullable: true })
   @IsOptional()

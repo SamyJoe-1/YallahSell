@@ -61,6 +61,7 @@ const EXTRA_EXPORT_FIELDS = [
   "maxAmount",
   "orderIds",
   "countryIds",
+  "productIds",
   "userId",
 ] as const;
 
@@ -76,6 +77,7 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
     case "countryIds":
     case "traderIds":
     case "categoryIds":
+    case "productIds":
       return `$${f}: [Int!]`;
     case "availability":
     case "inStock":
@@ -123,8 +125,10 @@ function coerceExtra(kind: string, state: TableState): Record<string, unknown> {
           ? "categoryIds"
           : (alias?.[stateKey] ?? stateKey);
     if (!(EXTRA_EXPORT_FIELDS as readonly string[]).includes(key)) continue;
+    // Orders and Clients have a filter of the same name that their export does not take.
+    if (key === "productIds" && kind !== "trader-wallet-txn") continue;
     if (BOOL_FIELDS.has(key)) out[key] = v === "true";
-    else if (key === "countryIds" || key === "traderIds" || key === "categoryIds") {
+    else if (["countryIds", "traderIds", "categoryIds", "productIds"].includes(key)) {
       const ids = (Array.isArray(v) ? v : [v]).map(Number).filter(Number.isInteger);
       if (ids.length) out[key] = ids;
     } else if (key === "orderIds") {

@@ -99,6 +99,12 @@ export interface TraderWalletCountry {
   nameAr: string;
 }
 
+export interface TraderWalletProduct {
+  id: number;
+  titleEn: string;
+  titleAr: string;
+}
+
 export interface TraderDispatched {
   rows: Array<{
     orderId: string;
@@ -123,16 +129,20 @@ const ROW_FIELDS = `
   grossBase grossSrc currencyCode exchangeRate note proofUrl details { key value } createdAt decidedAt
 `;
 
-export function fetchTraderWallet(traderId: number): Promise<TraderWalletOverview> {
+/** The cards. With the table's query they follow its filters; without = the whole wallet. */
+export function fetchTraderWallet(
+  traderId: number,
+  q = new URLSearchParams(),
+): Promise<TraderWalletOverview> {
   return gql<{ traderWalletOverview: TraderWalletOverview }>(
-    `query TraderWalletOverview($traderId: Int!) {
-       traderWalletOverview(traderId: $traderId) {
+    `query TraderWalletOverview(${LIST_VARS}) {
+       traderWalletOverview(${LIST_ARGS}) {
          traderId traderName traderCode currencyCode
          dueSrc dueBase withdrawnSrc withdrawnBase availableSrc availableBase
          dispatching ${STAGE} delivered ${STAGE} returned ${STAGE}
        }
      }`,
-    { traderId },
+    { ...listVars(q), traderId },
     AUTH,
   ).then((r) => r.traderWalletOverview);
 }
@@ -141,15 +151,16 @@ const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
   "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$traderId: Int!, $status: TraderWalletTxnStatus, $kind: TraderWalletTxnKind, " +
-  "$orderIds: [String!], $countryIds: [Int!]";
+  "$orderIds: [String!], $countryIds: [Int!], $productIds: [Int!]";
 const LIST_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "traderId: $traderId, status: $status, kind: $kind, " +
-  "orderIds: $orderIds, countryIds: $countryIds";
+  "orderIds: $orderIds, countryIds: $countryIds, productIds: $productIds";
 
 function listVars(q: URLSearchParams): Record<string, unknown> {
   const countryIds = q.getAll("countryIds").map(Number).filter(Number.isInteger);
+  const productIds = q.getAll("productIds").map(Number).filter(Number.isInteger);
   return {
     page: Number(q.get("page") ?? 1) || 1,
     perPage: Number(q.get("perPage") ?? 25) || 25,
@@ -164,6 +175,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     kind: q.get("kind") || undefined,
     orderIds: q.getAll("orderIds").length ? q.getAll("orderIds") : undefined,
     countryIds: countryIds.length ? countryIds : undefined,
+    productIds: productIds.length ? productIds : undefined,
   };
 }
 
@@ -199,6 +211,17 @@ export function fetchTraderWalletCountries(traderId: number): Promise<TraderWall
     { traderId },
     AUTH,
   ).then((r) => r.traderWalletCountries);
+}
+
+/** The products linked to this trader. */
+export function fetchTraderWalletProducts(traderId: number): Promise<TraderWalletProduct[]> {
+  return gql<{ traderWalletProducts: TraderWalletProduct[] }>(
+    `query TraderWalletProducts($traderId: Int!) {
+       traderWalletProducts(traderId: $traderId) { id titleEn titleAr }
+     }`,
+    { traderId },
+    AUTH,
+  ).then((r) => r.traderWalletProducts);
 }
 
 export function fetchTraderDispatched(traderId: number): Promise<TraderDispatched> {
@@ -313,8 +336,10 @@ export interface ProductTraderDues {
     currencyCode: string;
   }>;
   currencies: Array<{ code: string; rate: string }>;
-  /** Names of the linked traders; empty = nobody will be paid. */
-  traders: string[];
+  /** The linked traders; empty = nobody will be paid. */
+  traders: Array<{ id: number; name: string }>;
+  /** The one who is paid. Null = several are linked and none is chosen yet. */
+  traderId: number | null;
 }
 
 export function fetchProductTraderDues(productId: number): Promise<ProductTraderDues> {
@@ -323,7 +348,8 @@ export function fetchProductTraderDues(productId: number): Promise<ProductTrader
        productTraderDues(productId: $productId) {
          rows { countryId countryCode nameEn nameAr amount currencyCode }
          currencies { code rate }
-         traders
+         traders { id name }
+         traderId
        }
      }`,
     { productId },
@@ -333,13 +359,14 @@ export function fetchProductTraderDues(productId: number): Promise<ProductTrader
 
 export async function saveProductTraderDues(
   productId: number,
+  traderId: number | null,
   rows: Array<{ countryId: number; amount: string | null; currencyCode: string }>,
 ): Promise<void> {
   await gql(
     `mutation SaveProductTraderDues($input: SaveProductTraderDuesInput!) {
        saveProductTraderDues(input: $input)
      }`,
-    { input: { productId, rows } },
+    { input: { productId, traderId, rows } },
     AUTH,
   );
 }

@@ -51,6 +51,7 @@ export function DueTraderDialog({
   const { locale } = useI18n();
   const [data, setData] = React.useState<ProductTraderDues | null>(null);
   const [draft, setDraft] = React.useState<Draft>({});
+  const [traderId, setTraderId] = React.useState<number | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
@@ -67,6 +68,7 @@ export function DueTraderDialog({
         if (cancelled) return;
         setData(d);
         setDraft(draftOf(d));
+        setTraderId(d.traderId);
       })
       .catch((e: unknown) => !cancelled && setLoadError(friendlyMessage(e).message));
     return () => {
@@ -91,7 +93,13 @@ export function DueTraderDialog({
     const a = draft[id]?.amount.trim() ?? "";
     return a !== "" && !AMOUNT_RE.test(a);
   };
-  const hasError = (data?.rows ?? []).some((r) => invalid(r.countryId));
+  const mustChoose = (data?.traders.length ?? 0) > 1 && traderId === null;
+  const hasError = mustChoose || (data?.rows ?? []).some((r) => invalid(r.countryId));
+  // A trader picked while no amount is set stores nothing.
+  const traderChanged =
+    data != null &&
+    traderId !== data.traderId &&
+    data.rows.some((r) => draft[r.countryId]?.amount.trim());
 
   const set = (id: number, patch: Partial<Draft[number]>): void =>
     setDraft((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
@@ -102,6 +110,7 @@ export function DueTraderDialog({
     try {
       await saveProductTraderDues(
         productId,
+        traderId,
         changed.map((r) => ({
           countryId: r.countryId,
           amount: draft[r.countryId].amount.trim() || null,
@@ -135,7 +144,7 @@ export function DueTraderDialog({
           <Button
             onClick={() => void save()}
             loading={busy}
-            disabled={changed.length === 0 || hasError}
+            disabled={(changed.length === 0 && !traderChanged) || hasError}
           >
             Save
           </Button>
@@ -153,9 +162,31 @@ export function DueTraderDialog({
           ) : (
             <p className="text-[var(--text-muted)]">
               Paid to{" "}
-              <span className="font-semibold text-[var(--text-heading)]">
-                {data.traders.join(", ")}
-              </span>{" "}
+              {data.traders.length === 1 ? (
+                <span className="font-semibold text-[var(--text-heading)]">
+                  {data.traders[0].name}
+                </span>
+              ) : (
+                <select
+                  value={traderId ?? ""}
+                  aria-label="Trader who is paid"
+                  aria-invalid={mustChoose}
+                  onChange={(e) => setTraderId(Number(e.target.value))}
+                  className={cn(
+                    "h-8 rounded-[var(--radius-md)] border bg-[var(--surface)] px-2 font-semibold text-[var(--text-heading)] outline-none focus:ring-2 focus:ring-[var(--ring)]/30",
+                    mustChoose ? "border-danger" : "border-[var(--border)]",
+                  )}
+                >
+                  <option value="" disabled>
+                    Choose a trader
+                  </option>
+                  {data.traders.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              )}{" "}
               for every piece sold, once its order is delivered and paid.
             </p>
           )}

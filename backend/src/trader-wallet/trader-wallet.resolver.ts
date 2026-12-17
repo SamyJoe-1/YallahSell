@@ -19,6 +19,7 @@ import {
   TraderWalletCountryModel,
   TraderWalletDispatchedModel,
   TraderWalletOverviewModel,
+  TraderWalletProductModel,
   TraderWalletTotalModel,
   TraderWalletTxnDetailModel,
   TraderWalletTxnListArgs,
@@ -45,9 +46,9 @@ export class TraderWalletResolver {
   @Query(() => TraderWalletOverviewModel)
   @Permissions('traders.wallet.view')
   traderWalletOverview(
-    @Args('traderId', { type: () => Int }) traderId: number,
+    @Args() args: TraderWalletTxnListArgs,
   ): Promise<TraderWalletOverviewModel> {
-    return this.wallet.overview(traderId);
+    return this.wallet.overview(args);
   }
 
   @Query(() => TraderWalletTxnPageModel)
@@ -72,6 +73,14 @@ export class TraderWalletResolver {
     @Args('traderId', { type: () => Int }) traderId: number,
   ): Promise<TraderWalletCountryModel[]> {
     return this.wallet.countries(traderId);
+  }
+
+  @Query(() => [TraderWalletProductModel])
+  @Permissions('traders.wallet.view')
+  traderWalletProducts(
+    @Args('traderId', { type: () => Int }) traderId: number,
+  ): Promise<TraderWalletProductModel[]> {
+    return this.wallet.products(traderId);
   }
 
   @Query(() => TraderWalletDispatchedModel)

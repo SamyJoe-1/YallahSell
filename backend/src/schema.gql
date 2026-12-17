@@ -3692,7 +3692,7 @@ type Mutation {
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
-  adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, categoryIds: [Int!], countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, format: String, group: String, hasAccount: Boolean, hasOrders: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
+  adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, categoryIds: [Int!], countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, format: String, group: String, hasAccount: Boolean, hasOrders: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, productIds: [Int!], roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
   adminSyncExchangeRates: ExchangeRateSyncResult!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateAgent(input: UpdateAgentInput!): ID!
@@ -4186,7 +4186,7 @@ type Mutation {
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
   trackLandingView(landingPageId: String!): Boolean!
-  traderWalletStartStatement(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): ExportJob!
+  traderWalletStartStatement(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [Int!], search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): ExportJob!
   traderWithdraw(input: TraderWithdrawInput!): ID!
 
   """
@@ -5621,7 +5621,13 @@ type ProductTraderDueRow {
 type ProductTraderDues {
   currencies: [TraderDueCurrency!]!
   rows: [ProductTraderDueRow!]!
-  traders: [String!]!
+  traderId: Int
+  traders: [ProductTraderOption!]!
+}
+
+type ProductTraderOption {
+  id: Int!
+  name: String!
 }
 
 input ProductTransitionInput {
@@ -6574,10 +6580,11 @@ type Query {
   stores(active: Boolean, page: Int! = 1, perPage: Int! = 25, search: String): StoreList!
   traderWalletCountries(traderId: Int!): [TraderWalletCountry!]!
   traderWalletDispatched(traderId: Int!): TraderWalletDispatched!
-  traderWalletOverview(traderId: Int!): TraderWalletOverview!
-  traderWalletTotals(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): [TraderWalletTotal!]!
+  traderWalletOverview(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [Int!], search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): TraderWalletOverview!
+  traderWalletProducts(traderId: Int!): [TraderWalletProduct!]!
+  traderWalletTotals(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [Int!], search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): [TraderWalletTotal!]!
   traderWalletTransaction(id: ID!): TraderWalletTxnDetail!
-  traderWalletTransactions(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): TraderWalletTxnPage!
+  traderWalletTransactions(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [Int!], search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): TraderWalletTxnPage!
   userProfile(userId: ID!): UserProfile!
 
   """
@@ -6966,6 +6973,7 @@ input SaveProductPricingInput {
 input SaveProductTraderDuesInput {
   productId: Int!
   rows: [ProductTraderDueInput!]!
+  traderId: Int
 }
 
 input SaveProfileFeeInput {
@@ -7992,6 +8000,12 @@ type TraderWalletOverview {
   traderName: String!
   withdrawnBase: String!
   withdrawnSrc: String!
+}
+
+type TraderWalletProduct {
+  id: Int!
+  titleAr: String!
+  titleEn: String!
 }
 
 type TraderWalletStage {

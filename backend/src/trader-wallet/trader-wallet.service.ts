@@ -6,7 +6,7 @@ import { getOrLoadStamped, nsStamp } from '../cache/stamped';
 import { AppException } from '../common/errors/app.exception';
 import { paginate, resolveDateWindow } from '../admin/admin.util';
 import { DatePreset, SortDir } from '../admin/admin.args';
-import { balanceGroups } from './trader-wallet-write.service';
+import { toBalanceGroups } from './trader-wallet-write.service';
 import { money, walletMoney, type FrozenLine } from './trader-wallet.calc';
 import { liveRates } from '../common/db/live-rates';
 import { detailsOf, isManualKind, manualLabel } from '../wallet/manual-txn';
@@ -20,6 +20,7 @@ import type {
   TraderWalletCountryModel,
   TraderWalletDispatchedModel,
   TraderWalletOverviewModel,
+  TraderWalletProductModel,
   TraderWalletStageModel,
   TraderWalletTotalModel,
   TraderWalletTxnDetailModel,
@@ -43,11 +44,13 @@ const SORT_MAP: Record<
 };
 
 const DISPATCHED_ROWS = 500;
+/** Options of the product filter. More than any trader supplies. */
+const PRODUCT_OPTIONS = 2000;
 
 /**
- * The order lines that belong to a trader right now: products linked to them,
- * and, when the product has several live traders, only the SKUs set to them.
- * The same rule as `resolveTrader`. Driven by `product_traders` →
+ * The order lines that belong to a trader right now, by the same rule as
+ * `resolveTrader`: the trader saved with the due amount (`ts`, when still on the
+ * product), else the product's only live trader, else the SKU's. Driven by `product_traders` →
  * `idx_items_product`, so it reads this trader's lines, never all orders.
  */
 const linesOf = (traderId: number): Prisma.Sql => Prisma.sql`
@@ -63,8 +66,10 @@ const linesOf = (traderId: number): Prisma.Sql => Prisma.sql`
   JOIN orders o ON o.id = oi.order_id
   JOIN product_skus s ON s.id = oi.sku_id
   LEFT JOIN trader_due d ON d.product_id = oi.product_id AND d.country_id = s.country_id
+  LEFT JOIN product_traders ps ON ps.product_id = d.product_id AND ps.trader_id = d.trader_id
+  LEFT JOIN traders ts ON ts.id = ps.trader_id AND ts.deleted_at IS NULL
   WHERE pt.trader_id = ${traderId}
-    AND (l.n = 1 OR s.trader_id = ${traderId})
+    AND IF(ts.id IS NOT NULL, ts.id = ${traderId}, l.n = 1 OR s.trader_id = ${traderId})
     AND o.deleted_at IS NULL`;
 
 type Stage = 'dispatching' | 'delivered' | 'returned';
@@ -81,6 +86,12 @@ interface StagePart {
 const stageOf = (status: string): Stage =>
   status === 'delivered' || status === 'returned' ? status : 'dispatching';
 
+/** "Type" names a transaction; on the pieces it means the matching stage. */
+const STAGE_OF_TYPE: Partial<Record<TraderWalletTxnKindGql, Stage>> = {
+  order: 'delivered',
+  refund: 'returned',
+};
+
 const sum = (xs: readonly Dec[]): Dec =>
   xs.reduce((a, x) => a.add(x), new D(0));
 
@@ -93,14 +104,15 @@ export class TraderWalletService {
   ) {}
 
   private cached<T>(
-    kind: 'ov' | 'list' | 'totals' | 'countries',
+    kind: 'ov' | 'list' | 'totals' | 'countries' | 'products',
     sig: string | number,
     load: () => Promise<T>,
+    ttl = TRADER_LIST_TTL,
   ): Promise<T> {
     return getOrLoadStamped(
       this.cache,
       traderWalletKey(kind, sig),
-      kind === 'ov' ? TRADER_OVERVIEW_TTL : TRADER_LIST_TTL,
+      ttl,
       nsStamp(this.cache, TRADER_WALLET_STAMP_NS),
       load,
     );
@@ -108,13 +120,23 @@ export class TraderWalletService {
 
   // ── Cards ──────────────────────────────────────────────────────────────────
 
-  overview(traderId: number): Promise<TraderWalletOverviewModel> {
-    return this.cached('ov', traderId, () => this.loadOverview(traderId));
+  /** The cards, narrowed by the same filters as the grid. */
+  overview(args: TraderWalletTxnListArgs): Promise<TraderWalletOverviewModel> {
+    const sig = signature(args);
+    const plain =
+      sig === signature({ traderId: args.traderId } as TraderWalletTxnListArgs);
+    return this.cached(
+      'ov',
+      sig,
+      () => this.loadOverview(args),
+      plain ? TRADER_OVERVIEW_TTL : TRADER_LIST_TTL,
+    );
   }
 
   private async loadOverview(
-    traderId: number,
+    args: TraderWalletTxnListArgs,
   ): Promise<TraderWalletOverviewModel> {
+    const { traderId } = args;
     const trader = await this.db.trader.findUnique({
       where: { id: traderId },
       select: { name: true, code: true },
@@ -122,8 +144,8 @@ export class TraderWalletService {
     if (!trader) throw AppException.notFound('That trader does not exist.');
 
     const [groups, parts] = await Promise.all([
-      balanceGroups(this.db, traderId),
-      this.stageParts(traderId),
+      this.moneyGroups(args),
+      this.stageParts(args),
     ]);
     const seen = new Set(
       parts.flatMap((p) => (p.currencyCode ? [p.currencyCode] : [])),
@@ -160,6 +182,27 @@ export class TraderWalletService {
     };
   }
 
+  /** Approved money matching the filters, per kind and currency. */
+  private async moneyGroups(args: TraderWalletTxnListArgs) {
+    const rows = await this.db.$queryRaw<
+      { kind: string; cur: string; base: Dec; src: Dec }[]
+    >`SELECT t.kind, t.currency_code AS cur,
+             SUM(${share('gross_base', args)}) AS base,
+             SUM(${share('gross_src', args)}) AS src
+        FROM trader_wallet_txn t
+       WHERE ${txnFilter(args)} AND t.status = 'approved'
+         ${args.kind ? Prisma.sql`AND t.kind = ${args.kind}` : Prisma.empty}
+       GROUP BY t.kind, t.currency_code`;
+    return toBalanceGroups(
+      rows.map((r) => ({
+        kind: r.kind,
+        currencyCode: r.cur,
+        base: money(new D(r.base)),
+        src: money(new D(r.src)),
+      })),
+    );
+  }
+
   /**
    * Pieces and money per stage, from two disjoint sets of lines:
    *   frozen  lines already credited: what was really credited, whoever the
@@ -167,11 +210,23 @@ export class TraderWalletService {
    *   live    every other line of this trader: pieces as they are, money
    *           estimated at today's due amount, and only for orders that can
    *           still be set as paid. An order paid before a due amount existed
-   *           counts its pieces and no money.
+   *           counts its pieces and no money. Delivered and returned lines
+   *           count only from the moment migration 140 ran on this database:
+   *           older ones are history from before traders had a wallet.
+   * Filters: "Type" picks the stage (delivered orders / refunded orders, the
+   * other types have no pieces). Live lines have no transaction yet, so a
+   * filter on the transaction itself (status, note, amount) leaves them out.
+   * The date is the stage's own date.
    * The explicit COLLATE is needed: tables here were created under different
    * default collations, and MySQL refuses to compare those.
    */
-  private async stageParts(traderId: number): Promise<StagePart[]> {
+  private async stageParts(
+    args: TraderWalletTxnListArgs,
+  ): Promise<StagePart[]> {
+    const { traderId } = args;
+    const only = args.kind ? (STAGE_OF_TYPE[args.kind] ?? 'none') : null;
+    if (only === 'none') return [];
+    const stage = only ? Prisma.sql`AND o.status = ${only}` : Prisma.empty;
     const [frozen, live] = await Promise.all([
       this.db.$queryRaw<
         {
@@ -181,13 +236,14 @@ export class TraderWalletService {
           src: Dec;
           base: Dec;
         }[]
-      >`SELECT o.status, t.currency_code, SUM(t.qty) AS pieces,
-               SUM(IF(t.status <> 'rejected' OR t.note = 'refunded', t.gross_src, 0)) AS src,
-               SUM(IF(t.status <> 'rejected' OR t.note = 'refunded', t.gross_base, 0)) AS base
+      >`SELECT o.status, t.currency_code, SUM(${share('qty', args)}) AS pieces,
+               SUM(IF(t.status <> 'rejected' OR t.note = 'refunded', ${share('gross_src', args)}, 0)) AS src,
+               SUM(IF(t.status <> 'rejected' OR t.note = 'refunded', ${share('gross_base', args)}, 0)) AS base
           FROM trader_wallet_txn t
           JOIN orders o ON o.id = t.order_id AND o.epoch = t.epoch AND o.deleted_at IS NULL
           LEFT JOIN trader_wallet_txn r ON r.replaces_txn_id = t.id
-         WHERE t.trader_id = ${traderId} AND t.kind = 'order' AND r.id IS NULL
+         WHERE ${txnFilter(args, Prisma.sql`IF(o.status = 'returned', COALESCE(o.returned_at, t.created_at), t.created_at)`)}
+           AND t.kind = 'order' AND r.id IS NULL ${stage}
          GROUP BY o.status, t.currency_code`,
       this.db.$queryRaw<
         {
@@ -206,8 +262,12 @@ export class TraderWalletService {
                        IF(o.payment = 'unpaid' AND o.finance_managed = 1, d.currency_code, NULL) AS cur,
                        IF(o.payment = 'unpaid' AND o.finance_managed = 1, oi.qty * d.amount, 0) AS src,
                        (d.currency_code COLLATE utf8mb4_unicode_ci = o.currency_code AND o.exchange_rate > 0) AS own
-                ${linesOf(traderId)}
-                  AND o.status IN ('wfd', 'dip', 'delivered', 'returned')
+                ${linesOf(traderId)} ${stage} AND ${liveFilter(args)}
+                  AND (o.status IN ('wfd', 'dip')
+                    OR (o.status IN ('delivered', 'returned')
+                      AND IF(o.status = 'returned', o.returned_at, o.delivered_at) >=
+                          (SELECT m.applied_at FROM _catalog_migrations m
+                            WHERE m.name = '140_trader_wallet.sql')))
                   AND NOT EXISTS (
                     SELECT 1 FROM trader_wallet_txn t
                      WHERE t.order_id = o.id AND t.epoch = o.epoch AND t.kind = 'order'
@@ -223,8 +283,8 @@ export class TraderWalletService {
         stage: stageOf(r.status),
         pieces: Number(r.pieces),
         currencyCode: r.currency_code,
-        src: new D(r.src),
-        base: new D(r.base),
+        src: money(new D(r.src)),
+        base: money(new D(r.base)),
       })),
       ...live.map((r) => {
         const rate = r.currency_code ? rates.get(r.currency_code) : undefined;
@@ -365,6 +425,21 @@ export class TraderWalletService {
         select: { id: true, code: true, nameEn: true, nameAr: true },
         orderBy: { nameEn: 'asc' },
       });
+    });
+  }
+
+  /** The products linked to this trader: the product filter's options. */
+  products(traderId: number): Promise<TraderWalletProductModel[]> {
+    return this.cached('products', traderId, async () => {
+      const links = await this.db.productTrader.findMany({
+        where: { traderId, product: { deletedAt: null } },
+        select: {
+          product: { select: { id: true, titleEn: true, titleAr: true } },
+        },
+        orderBy: { productId: 'desc' },
+        take: PRODUCT_OPTIONS,
+      });
+      return links.map((l) => l.product);
     });
   }
 
@@ -545,6 +620,7 @@ function signature(a: TraderWalletTxnListArgs): string {
     a.kind ?? '',
     a.orderIds ?? [],
     a.countryIds ?? [],
+    a.productIds ?? [],
     a.currencyCode?.toUpperCase() ?? '',
     a.minAmount ?? '',
     a.maxAmount ?? '',
@@ -553,7 +629,136 @@ function signature(a: TraderWalletTxnListArgs): string {
     a.datePreset ?? DatePreset.all,
     a.dateFrom ?? '',
     a.dateTo ?? '',
+    // "Today" is another filter tomorrow: the day it stands for is in the key.
+    windowOf(a).gte?.getTime() ?? 0,
   ]);
+}
+
+const windowOf = (a: TraderWalletTxnListArgs) =>
+  resolveDateWindow(a.datePreset ?? DatePreset.all, a.dateFrom, a.dateTo);
+
+const idsIn = (raw: readonly string[]): bigint[] =>
+  raw
+    .map((x) => x.trim().replace(/^#/, ''))
+    .filter((x) => /^\d{1,15}$/.test(x))
+    .map((x) => BigInt(x));
+
+/** Numbers search orders; anything else searches the notes. */
+function searchOf(a: TraderWalletTxnListArgs): {
+  orderIds?: bigint[];
+  note?: string;
+} {
+  const term = a.search?.trim();
+  if (!term) return {};
+  const parts = term.split(/[\s,;]+/);
+  const ids = idsIn(parts);
+  return ids.length === parts.length ? { orderIds: ids } : { note: term };
+}
+
+const inList = (
+  col: Prisma.Sql,
+  ids: readonly (number | bigint)[],
+): Prisma.Sql =>
+  ids.length
+    ? Prisma.sql`${col} IN (${Prisma.join([...ids])})`
+    : Prisma.sql`FALSE`;
+
+function inWindow(col: Prisma.Sql, a: TraderWalletTxnListArgs): Prisma.Sql[] {
+  const win = windowOf(a);
+  return [
+    ...(win.gte ? [Prisma.sql`${col} >= ${win.gte}`] : []),
+    ...(win.lt ? [Prisma.sql`${col} < ${win.lt}`] : []),
+  ];
+}
+
+/**
+ * `traderTxnWhere` in SQL, for the cards (alias `t`). The two must accept the
+ * same rows; scripts/trader-wallet-e2e.ts compares them filter by filter.
+ * "Type" is left to the caller, because it means a stage for the pieces.
+ */
+function txnFilter(
+  a: TraderWalletTxnListArgs,
+  date: Prisma.Sql = Prisma.sql`t.created_at`,
+): Prisma.Sql {
+  const order = Prisma.sql`t.order_id`;
+  const { orderIds, note } = searchOf(a);
+  const and = [Prisma.sql`t.trader_id = ${a.traderId}`, ...inWindow(date, a)];
+  if (orderIds) and.push(inList(order, orderIds));
+  if (note) and.push(Prisma.sql`t.note LIKE ${`%${note}%`}`);
+  if (a.status) and.push(Prisma.sql`t.status = ${a.status}`);
+  if (a.orderIds?.length) and.push(inList(order, idsIn(a.orderIds)));
+  if (a.ids?.length) and.push(inList(Prisma.sql`t.id`, idsIn(a.ids)));
+  if (a.countryIds?.length) {
+    and.push(inList(Prisma.sql`t.country_id`, a.countryIds));
+  }
+  if (a.productIds?.length) {
+    const has = a.productIds.map(
+      (id) =>
+        Prisma.sql`JSON_CONTAINS(JSON_EXTRACT(t.\`lines\`, '$[*].productId'), ${String(id)})`,
+    );
+    and.push(Prisma.sql`(${Prisma.join(has, ' OR ')})`);
+  }
+  if (a.currencyCode) {
+    and.push(Prisma.sql`t.currency_code = ${a.currencyCode.toUpperCase()}`);
+  }
+  if (a.minAmount) {
+    and.push(Prisma.sql`t.gross_base >= ${new D(a.minAmount)}`);
+  }
+  if (a.maxAmount) {
+    and.push(Prisma.sql`t.gross_base <= ${new D(a.maxAmount)}`);
+  }
+  return Prisma.join(and, ' AND ');
+}
+
+/** The same filters for an order line that has no transaction yet. */
+function liveFilter(a: TraderWalletTxnListArgs): Prisma.Sql {
+  const { orderIds, note } = searchOf(a);
+  if (
+    note ||
+    a.status ||
+    a.ids?.length ||
+    a.currencyCode ||
+    a.minAmount ||
+    a.maxAmount
+  ) {
+    return Prisma.sql`FALSE`;
+  }
+  const order = Prisma.sql`o.id`;
+  const and = [
+    Prisma.sql`TRUE`,
+    ...inWindow(
+      Prisma.sql`COALESCE(CASE o.status WHEN 'returned' THEN o.returned_at WHEN 'delivered' THEN o.delivered_at WHEN 'dip' THEN o.dip_at ELSE o.wfd_at END, o.created_at)`,
+      a,
+    ),
+  ];
+  if (orderIds) and.push(inList(order, orderIds));
+  if (a.orderIds?.length) and.push(inList(order, idsIn(a.orderIds)));
+  if (a.countryIds?.length) {
+    and.push(inList(Prisma.sql`o.country_id`, a.countryIds));
+  }
+  if (a.productIds?.length) {
+    and.push(inList(Prisma.sql`oi.product_id`, a.productIds));
+  }
+  return Prisma.join(and, ' AND ');
+}
+
+/**
+ * A transaction covers a whole order. Filtered by product, the cards count only
+ * the chosen products' part of it: their pieces, and their share of the money
+ * (a share, because a correction changes the amount and not the lines).
+ */
+function share(
+  col: 'qty' | 'gross_src' | 'gross_base',
+  a: TraderWalletTxnListArgs,
+): Prisma.Sql {
+  const whole = Prisma.raw(`t.${col}`);
+  if (!a.productIds?.length) return whole;
+  const of = (value: Prisma.Sql): Prisma.Sql =>
+    Prisma.sql`(SELECT SUM(${value}) FROM JSON_TABLE(t.\`lines\`, '$[*]' COLUMNS (pid INT PATH '$.productId', qty INT PATH '$.qty', total DECIMAL(14,2) PATH '$.total')) j)`;
+  const mine = inList(Prisma.sql`j.pid`, a.productIds);
+  return col === 'qty'
+    ? of(Prisma.sql`IF(${mine}, j.qty, 0)`)
+    : Prisma.sql`${whole} * ${of(Prisma.sql`IF(${mine}, j.total, 0)`)} / ${of(Prisma.sql`j.total`)}`;
 }
 
 /** Grid filters → WHERE. The statement and the export read through it too. */
@@ -561,23 +766,9 @@ export function traderTxnWhere(
   args: TraderWalletTxnListArgs,
 ): Prisma.TraderWalletTxnWhereInput {
   const and: Prisma.TraderWalletTxnWhereInput[] = [];
-  const idsIn = (raw: readonly string[]): bigint[] =>
-    raw
-      .map((x) => x.trim().replace(/^#/, ''))
-      .filter((x) => /^\d{1,15}$/.test(x))
-      .map((x) => BigInt(x));
-
-  // Numbers search orders; anything else searches the notes.
-  const term = args.search?.trim();
-  if (term) {
-    const parts = term.split(/[\s,;]+/);
-    const ids = idsIn(parts);
-    and.push(
-      ids.length === parts.length
-        ? { orderId: { in: ids } }
-        : { note: { contains: term } },
-    );
-  }
+  const { orderIds, note } = searchOf(args);
+  if (orderIds) and.push({ orderId: { in: orderIds } });
+  if (note) and.push({ note: { contains: note } });
   if (args.orderIds?.length) {
     and.push({ orderId: { in: idsIn(args.orderIds) } });
   }
@@ -585,13 +776,16 @@ export function traderTxnWhere(
   if (args.countryIds?.length) {
     and.push({ countryId: { in: args.countryIds } });
   }
+  if (args.productIds?.length) {
+    and.push({
+      OR: args.productIds.map((id) => ({
+        lines: { path: '$[*].productId', array_contains: id },
+      })),
+    });
+  }
   if (args.minAmount) and.push({ grossBase: { gte: new D(args.minAmount) } });
   if (args.maxAmount) and.push({ grossBase: { lte: new D(args.maxAmount) } });
-  const win = resolveDateWindow(
-    args.datePreset ?? DatePreset.all,
-    args.dateFrom,
-    args.dateTo,
-  );
+  const win = windowOf(args);
   if (win.gte) and.push({ createdAt: { gte: win.gte } });
   if (win.lt) and.push({ createdAt: { lt: win.lt } });
 

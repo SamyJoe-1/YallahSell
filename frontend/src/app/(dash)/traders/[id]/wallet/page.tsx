@@ -20,9 +20,11 @@ import {
   fetchTraderTxns,
   fetchTraderWallet,
   fetchTraderWalletCountries,
+  fetchTraderWalletProducts,
   type TraderTxnRow,
   type TraderWalletCountry,
   type TraderWalletOverview,
+  type TraderWalletProduct,
   type TraderWalletTotal,
 } from "@/lib/api/trader-wallet";
 import { TraderDispatchedDialog } from "./TraderDispatchedDialog";
@@ -30,6 +32,9 @@ import { TraderStatementDialog } from "./TraderStatementDialog";
 import { TraderTxnDrawer } from "./TraderTxnDrawer";
 import { TraderWalletCards } from "./TraderWalletCards";
 import { TraderWithdrawBar } from "./TraderWithdrawBar";
+
+/** The table filters that narrow the cards too (the date is checked apart). */
+const FILTER_KEYS = ["search", "kind", "orderIds", "status", "countryIds", "productIds"];
 
 /**
  * A trader's wallet (140). Its own ledger and API: nothing here reads or moves
@@ -50,9 +55,16 @@ function TraderWallet({ traderId }: { traderId: number }) {
 
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  // The whole wallet: what can be withdrawn never depends on the filters.
   const [overview, setOverview] = React.useState<TraderWalletOverview | null>(null);
+  // The cards: the same wallet narrowed by the table's filters.
+  const [cards, setCards] = React.useState<{
+    data: TraderWalletOverview | null;
+    filtered: boolean;
+  }>({ data: null, filtered: false });
   const [error, setError] = React.useState<string | null>(null);
   const [countries, setCountries] = React.useState<TraderWalletCountry[]>([]);
+  const [products, setProducts] = React.useState<TraderWalletProduct[]>([]);
   const [totals, setTotals] = React.useState<TraderWalletTotal[]>([]);
   const [dispatchOpen, setDispatchOpen] = React.useState(false);
   const drawer = useRowDialog<TraderTxnRow>();
@@ -68,6 +80,9 @@ function TraderWallet({ traderId }: { traderId: number }) {
       .catch((e: unknown) => !cancelled && setError(friendlyMessage(e).message));
     fetchTraderWalletCountries(traderId)
       .then((c) => !cancelled && setCountries(c))
+      .catch(() => undefined);
+    fetchTraderWalletProducts(traderId)
+      .then((p) => !cancelled && setProducts(p))
       .catch(() => undefined);
     return () => {
       cancelled = true;
@@ -222,8 +237,18 @@ function TraderWallet({ traderId }: { traderId: number }) {
           label: locale === "ar" ? c.nameAr : c.nameEn,
         })),
       },
+      {
+        key: "productIds",
+        label: "Products",
+        kind: "tagselect",
+        placeholder: "any product",
+        options: products.map((p) => ({
+          value: String(p.id),
+          label: `#${p.id} ${locale === "ar" ? p.titleAr : p.titleEn}`,
+        })),
+      },
     ],
-    [countries, locale],
+    [countries, products, locale],
   );
 
   // Approved rows over ALL pages of the current filters, one chip per currency.
@@ -276,10 +301,19 @@ function TraderWallet({ traderId }: { traderId: number }) {
   } | null>(null);
   const closeStatement = React.useCallback(() => setStatement(null), []);
 
+  const cardsCall = React.useRef(0);
   const load = React.useCallback(
     (q: URLSearchParams) => {
       q.set("traderId", String(traderId));
       lastQuery.current = new URLSearchParams(q);
+      // Only the newest answer may reach the cards: filters can change faster.
+      const call = ++cardsCall.current;
+      const filtered =
+        FILTER_KEYS.some((k) => q.get(k)) || (q.get("date") ?? "all") !== "all";
+      const show = (data: TraderWalletOverview | null): void => {
+        if (call === cardsCall.current) setCards({ data, filtered });
+      };
+      void fetchTraderWallet(traderId, q).then(show, () => show(null));
       // A failed totals call must not break the table.
       void fetchTraderTotals(q).then(setTotals, () => setTotals([]));
       return fetchTraderTxns(q);
@@ -301,7 +335,7 @@ function TraderWallet({ traderId }: { traderId: number }) {
 
   return (
     <div className="space-y-4">
-      <TraderWalletCards data={overview} />
+      <TraderWalletCards data={cards.data} filtered={cards.filtered} />
       {canManage && <TraderWithdrawBar data={overview} onDone={refresh} />}
 
       <DataTable<TraderTxnRow>
