@@ -13,6 +13,7 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumberString,
   IsOptional,
@@ -24,6 +25,7 @@ import {
 } from 'class-validator';
 import { AdminListArgs } from '../admin/admin.args';
 import { PageInfoModel } from '../admin/admin.models';
+import { ORDER_EXCLUDE_KEYS, type OrderExcludeKey } from './order-status';
 
 /**
  * Orders, API surface.
@@ -1203,6 +1205,14 @@ export class OrderListArgs extends AdminListArgs {
   @IsOptional()
   @IsBoolean()
   cold?: boolean;
+
+  /** Filters (by name) that exclude what they match instead of selecting it. */
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(ORDER_EXCLUDE_KEYS.length)
+  @IsIn(ORDER_EXCLUDE_KEYS, { each: true })
+  exclude?: OrderExcludeKey[];
 }
 
 /**

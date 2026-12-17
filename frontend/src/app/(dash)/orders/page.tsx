@@ -23,6 +23,7 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { fetchAgencyOptions } from "@/lib/api/agency";
 import {
   fetchOrders,
+  reverseExclude,
   fetchOrderAgents,
   fetchOrderMarketers,
   fetchCancelReasons,
@@ -412,6 +413,15 @@ export default function OrdersPage() {
   const meId = user?.id ?? null;
   // The active status-card group, on All / My only. Drives the loader below.
   const cardKey = showStats ? params.get("cards") : null;
+  // `?reverse=1`: the chosen filters exclude. Undefined on every normal visit.
+  const exclude = React.useMemo(
+    () =>
+      reverseExclude(new URLSearchParams(params.toString()), {
+        status: (VIEW_STATUSES[view] ?? cardGroupStatuses(cardKey)).length > 0,
+        agent: view === "mine",
+      }),
+    [params, view, cardKey],
+  );
 
   const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
   const [bulkStatusFor, setBulkStatusFor] = React.useState<string[] | null>(null);
@@ -527,9 +537,9 @@ export default function OrdersPage() {
       if (view === "unassigned") q.set("unassigned", "1");
       if (cold) q.set("cold", "1");
       if (view === "failed") q.set("failedShipping", "1");
-      return fetchOrders(q);
+      return fetchOrders(q, exclude);
     },
-    [view, cardKey, meId, cold],
+    [view, cardKey, meId, cold, exclude],
   );
 
   // Export args — the SAME projection `load` sends, minus the page/date bits
@@ -574,9 +584,10 @@ export default function OrdersPage() {
       if (view === "mine" && meId) args.agentId = meId;
       if (view === "unassigned") args.unassigned = true;
       if (cold) args.cold = true;
+      if (exclude) args.exclude = exclude;
       return args;
     },
-    [view, cardKey, meId, cold],
+    [view, cardKey, meId, cold, exclude],
   );
 
   const copyReference = React.useCallback(

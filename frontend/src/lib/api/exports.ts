@@ -1,4 +1,5 @@
 import { gql } from "../graphql";
+import { excludeArg, excludeVar } from "./orders";
 import type { TableState } from "@/components/table/types";
 
 /** Mirrors backend/src/admin/admin.models.ts ExportJobModel. */
@@ -222,7 +223,8 @@ export async function startOrdersExport(
 ): Promise<ExportJob> {
   // GraphQL silently ignores variables the operation does not declare, which
   // turns a forgotten filter into "export EVERYTHING". Refuse instead.
-  const declared = new Set([...ORDER_EXPORT_VARS.matchAll(/\$(\w+):/g)].map((m) => m[1]));
+  const vars = ORDER_EXPORT_VARS + excludeVar(args.exclude);
+  const declared = new Set([...vars.matchAll(/\$(\w+):/g)].map((m) => m[1]));
   const dropped = Object.entries(args)
     .filter(([k, v]) => v !== undefined && !declared.has(k))
     .map(([k]) => k);
@@ -230,8 +232,8 @@ export async function startOrdersExport(
     throw new Error(`Export filter not supported: ${dropped.join(", ")}`);
   }
   const res = await gql<{ ordersStartExport: ExportJob }>(
-    `mutation StartOrdersExport(${ORDER_EXPORT_VARS}) {
-       ordersStartExport(${ORDER_EXPORT_ARGS}) { ${FIELDS} }
+    `mutation StartOrdersExport(${vars}) {
+       ordersStartExport(${ORDER_EXPORT_ARGS}${excludeArg(args.exclude)}) { ${FIELDS} }
      }`,
     { page: 1, ...args },
     { auth: true },

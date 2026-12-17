@@ -82,6 +82,7 @@ import {
   canGoBackToPending,
   DISPATCH_STAGE_LABEL_KEY,
   type DispatchStage,
+  type OrderExcludeKey,
   type OrderStatus,
   type OrderType,
   mergeOrderTypes,
@@ -250,7 +251,35 @@ const DATE_COLUMN: Record<OrderDateField, keyof Prisma.OrderWhereInput> = {
   cancelled: 'cancelledAt',
 };
 
+/** `exclude` name → the filter fields it covers. */
+const EXCLUDABLE = {
+  search: ['search'],
+  status: ['status', 'statuses'],
+  type: ['type', 'types'],
+  country: ['countryId'],
+  city: ['cityId'],
+  merchant: ['merchantId', 'merchantIds'],
+  agent: ['agentId'],
+  cancelReason: ['cancelReasonId'],
+  product: ['productIds'],
+  sku: ['skuIds'],
+  callCount: ['callCount'],
+  payment: ['payment'],
+} as const satisfies Record<OrderExcludeKey, ReadonlyArray<keyof OrderListFilter>>;
+
+/** Nullable `orders` columns a filter above can compare against. */
+const NULLABLE_FILTER_COLUMNS = [
+  'reference',
+  'agentId',
+  'clientCityId',
+  'cancelReasonId',
+  'feeProfileId',
+  'dropProfileId',
+] as const;
+
 export interface OrderListFilter {
+  /** These filters EXCLUDE what they match, each on its own. Absent = normal. */
+  exclude?: OrderExcludeKey[] | null;
   status?: OrderStatus | null;
   /**
    * Coarse multi-status view (Processing = processing + no_answer, Shipping =
@@ -400,10 +429,52 @@ export class OrdersService {
     return c.ids.length ? { merchantId: { notIn: c.ids } } : null;
   }
 
+  /**
+   * `whereFor` with the `f.exclude` filters negated. The rest of the filter (and
+   * the viewer's scope) is built as usual; each excluded one is built ALONE by
+   * the same code, under a scope-less viewer, and added as its own `NOT` — so a
+   * caller can only ever narrow what he may already see.
+   */
+  private async excludingWhere(
+    viewer: Viewer,
+    f: OrderListFilter,
+    exclude: OrderExcludeKey[],
+  ): Promise<Prisma.OrderWhereInput> {
+    const kept: OrderListFilter = { ...f, exclude: null };
+    const nots: Prisma.OrderWhereInput[] = [];
+    for (const key of new Set(exclude)) {
+      const only: OrderListFilter = {};
+      for (const field of EXCLUDABLE[key]) {
+        Object.assign(only, { [field]: f[field] });
+        kept[field] = null;
+      }
+      const match = await this.whereFor({ id: 0n, canViewAll: true }, only);
+      delete match.deletedAt;
+      if (Object.keys(match).length) nots.push({ NOT: OrdersService.nullSafe(match) });
+    }
+    const base = await this.whereFor(viewer, kept);
+    return nots.length ? { AND: [base, ...nots] } : base;
+  }
+
+  /**
+   * Makes a clause safe to negate: in SQL `NOT (agent_id = 7)` is NULL, not
+   * true, for a row with no agent, which would silently drop it.
+   */
+  private static nullSafe(w: Prisma.OrderWhereInput): Prisma.OrderWhereInput {
+    const out: Prisma.OrderWhereInput = { ...w };
+    if (Array.isArray(w.AND)) out.AND = w.AND.map((c) => OrdersService.nullSafe(c));
+    if (w.OR) out.OR = w.OR.map((c) => OrdersService.nullSafe(c));
+    const guards = NULLABLE_FILTER_COLUMNS.filter((c) => w[c] != null).map(
+      (c): Prisma.OrderWhereInput => ({ [c]: { not: null } }),
+    );
+    return guards.length ? { AND: [out, ...guards] } : out;
+  }
+
   private async whereFor(
     viewer: Viewer,
     f: OrderListFilter,
   ): Promise<Prisma.OrderWhereInput> {
+    if (f.exclude?.length) return this.excludingWhere(viewer, f, f.exclude);
     const picked = numericIds(f.ids ?? undefined);
     const merchants = OrdersService.merchantSet(f);
     const typeSet = mergeOrderTypes(f.type, f.types);
@@ -980,6 +1051,8 @@ export class OrdersService {
       `n${f.perPage ?? 25}`,
       `${f.sort ?? 'createdAt'}.${f.dir ?? 'desc'}`,
       `${f.dateField ?? 'created'}.${f.datePreset ?? 'all'}.${f.dateFrom ?? ''}.${f.dateTo ?? ''}`,
+      // Only when present, so every normal key stays exactly what it was.
+      ...(f.exclude?.length ? [`not.${[...new Set(f.exclude)].sort().join('+')}`] : []),
     ].join(':');
   }
 
@@ -1642,6 +1715,7 @@ export class OrdersService {
   private rollupScope(viewer: Viewer, f: OrderListFilter): RollupScope | null {
     const typeSet = mergeOrderTypes(f.type, f.types);
     if (
+      f.exclude?.length ||
       f.search?.trim() ||
       f.productIds?.length ||
       f.skuIds?.length ||

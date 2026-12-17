@@ -571,6 +571,30 @@ const LIST_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo";
 
+const EXCLUDE_KEYS = [
+  "search", "status", "type", "country", "city", "merchant", "agent",
+  "cancelReason", "product", "sku", "callCount", "payment",
+];
+
+/**
+ * `?reverse=1` → the filters that exclude instead of select. What the view or a
+ * card pins is not one of the user's filters, so it is never reversed.
+ * `undefined` (the normal case) leaves every request exactly as it is.
+ */
+export function reverseExclude(
+  q: URLSearchParams,
+  pinned: { status?: boolean; agent?: boolean },
+): string[] | undefined {
+  if (q.get("reverse") !== "1") return undefined;
+  return EXCLUDE_KEYS.filter(
+    (k) => !(k === "status" && pinned.status) && !(k === "agent" && pinned.agent),
+  );
+}
+
+/** Extra operation text, only when something is excluded. */
+export const excludeVar = (on: unknown): string => (on ? ", $exclude: [String!]" : "");
+export const excludeArg = (on: unknown): string => (on ? ", exclude: $exclude" : "");
+
 /** The `<DataTable>` state, plus the view's pinned `statuses` / `agentId`. */
 function listVars(q: URLSearchParams): Record<string, unknown> {
   const statuses = q.getAll("statuses");
@@ -623,15 +647,16 @@ export function fetchFailedShippingCount(): Promise<number> {
 
 export function fetchOrders(
   q: URLSearchParams,
+  exclude?: string[],
 ): Promise<TablePage<OrderRow>> {
   return gql<{ orders: { rows: OrderRow[]; pageInfo: PageInfo } }>(
-    `query Orders(${LIST_VARS}, ${ORDER_FILTER_VARS}) {
-       orders(${LIST_ARGS}, ${ORDER_FILTER_ARGS}) {
+    `query Orders(${LIST_VARS}, ${ORDER_FILTER_VARS}${excludeVar(exclude)}) {
+       orders(${LIST_ARGS}, ${ORDER_FILTER_ARGS}${excludeArg(exclude)}) {
          rows { ${ORDER_ROW_FIELDS} }
          pageInfo { page perPage total totalPages from to clamped }
        }
      }`,
-    listVars(q),
+    exclude ? { ...listVars(q), exclude } : listVars(q),
     { auth: true },
   ).then((r) => r.orders);
 }
@@ -694,16 +719,17 @@ export function fetchOrderMoneySummary(
     statuses?: OrderStatus[] | null;
   },
 ): Promise<OrderMoneySummary> {
+  const vars = countVars(q, overrides, true);
   return gql<{ orderMoneySummary: OrderMoneySummary }>(
-    `query OrderMoneySummary(${COUNT_VARS}) {
-       orderMoneySummary(${COUNT_ARGS}) {
+    `query OrderMoneySummary(${COUNT_VARS}${excludeVar(vars.exclude)}) {
+       orderMoneySummary(${COUNT_ARGS}${excludeArg(vars.exclude)}) {
          revenue { ${MONEY_BLOCK} }
          earnings { ${MONEY_BLOCK} }
          returns { ${MONEY_BLOCK} }
          delivered shipped
        }
      }`,
-    countVars(q, overrides, true),
+    vars,
     { auth: true },
   ).then((r) => r.orderMoneySummary);
 }
@@ -732,7 +758,12 @@ function countVars(
         ? undefined
         : v.statuses
     : undefined;
+  const exclude = reverseExclude(q, {
+    status: !!overrides?.statuses?.length,
+    agent: !!overrides?.agentId,
+  });
   return {
+    ...(exclude ? { exclude } : {}),
     status: withStatus && !cardActive && !statuses ? v.status : undefined,
     statuses,
     search: v.search,
@@ -761,13 +792,14 @@ export function fetchOrderStatusCounts(
   q: URLSearchParams,
   overrides?: { agentId?: string | null; unassigned?: boolean },
 ): Promise<Array<{ status: OrderStatus; count: number }>> {
+  const vars = countVars(q, overrides);
   return gql<{ orderStatusCounts: Array<{ status: OrderStatus; count: number }> }>(
-    `query OrderStatusCounts(${COUNT_VARS}) {
-       orderStatusCounts(${COUNT_ARGS}) {
+    `query OrderStatusCounts(${COUNT_VARS}${excludeVar(vars.exclude)}) {
+       orderStatusCounts(${COUNT_ARGS}${excludeArg(vars.exclude)}) {
          status count
        }
      }`,
-    countVars(q, overrides),
+    vars,
     { auth: true },
   ).then((r) => r.orderStatusCounts);
 }

@@ -3971,6 +3971,7 @@ type Mutation {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+    exclude: [String!]
 
     """
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
@@ -6348,6 +6349,7 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+    exclude: [String!]
 
     """
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
@@ -6417,6 +6419,7 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+    exclude: [String!]
 
     """
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
@@ -6464,6 +6467,7 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+    exclude: [String!]
 
     """
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.

@@ -440,3 +440,20 @@ export function mergeOrderTypes(
   if (type) set.add(type);
   return set.size > 0 ? [...set].sort() : undefined;
 }
+
+/** Queue filters that can be turned into exclusions (`OrderListFilter.exclude`). */
+export const ORDER_EXCLUDE_KEYS = [
+  'search',
+  'status',
+  'type',
+  'country',
+  'city',
+  'merchant',
+  'agent',
+  'cancelReason',
+  'product',
+  'sku',
+  'callCount',
+  'payment',
+] as const;
+export type OrderExcludeKey = (typeof ORDER_EXCLUDE_KEYS)[number];

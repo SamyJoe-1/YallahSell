@@ -10,6 +10,7 @@ import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { cacheToken } from '../scope/merchant-scope';
 import { AppException } from '../common/errors/app.exception';
 import { OrdersService, type Viewer } from './orders.service';
+import type { OrderExcludeKey } from './order-status';
 import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
@@ -168,7 +169,12 @@ export class OrdersResolver {
    */
   private async applyAgencyFilter(
     viewer: Viewer,
-    args: { agencyId?: string; merchantId?: string; merchantIds?: string[] },
+    args: {
+      agencyId?: string;
+      merchantId?: string;
+      merchantIds?: string[];
+      exclude?: OrderExcludeKey[];
+    },
   ): Promise<void> {
     const want = args.agencyId;
     args.agencyId = undefined;
@@ -176,6 +182,12 @@ export class OrdersResolver {
     const { ids } = await this.scope.idsOfAgency(BigInt(want));
     const set = new Set(ids.map(String));
     const picked = [...(args.merchantIds ?? []), ...(args.merchantId ? [args.merchantId] : [])];
+    if (args.exclude?.includes('merchant')) {
+      // Excluding: leave out the agency's numbers AND the picked merchants.
+      args.merchantId = undefined;
+      args.merchantIds = [...new Set([...set, ...picked])];
+      return;
+    }
     const next = picked.length ? picked.filter((p) => set.has(p)) : [...set];
     // Nothing in common → match nothing (id 0 never exists), never "everything".
     args.merchantId = undefined;
@@ -185,7 +197,13 @@ export class OrdersResolver {
   /** queueViewer + the staff Agency filter folded into `args`. */
   private async queueViewerFor(
     me: AuthContextUser,
-    args: { cold?: boolean | null; agencyId?: string; merchantId?: string; merchantIds?: string[] },
+    args: {
+      cold?: boolean | null;
+      agencyId?: string;
+      merchantId?: string;
+      merchantIds?: string[];
+      exclude?: OrderExcludeKey[];
+    },
   ): Promise<Viewer> {
     const v = await this.queueViewer(me, args.cold);
     await this.applyAgencyFilter(v, args);
