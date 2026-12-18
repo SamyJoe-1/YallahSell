@@ -83,7 +83,8 @@ export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
   const order: OrderDetail = hideFees
     ? {
         ...orderIn,
-        fees: [],
+        // POS Fees are the merchant's own even when an agency pays the rest.
+        fees: orderIn.fees.filter((f) => f.feeKey === "order.pos"),
         money: {
           ...orderIn.money,
           operationFee: "0.00",
@@ -133,7 +134,11 @@ export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
 
   // ── Operation ─────────────────────────────────────────────────────────────
   const operationLines: Line[] = React.useMemo(() => {
-    if (hideFees) return [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }];
+    if (hideFees) {
+      return order.fees.length > 0
+        ? order.fees.map((f) => ({ label: f.label, value: neg(f.amount), tone: "danger" as const }))
+        : [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }];
+    }
     if (isVoid) {
       return [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }];
     }
@@ -156,6 +161,15 @@ export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
           value: neg(f.amount),
           tone: "danger" as const,
         })),
+        // POS Fees: a real accrued row, present only once the order is delivered
+        // AND paid — so nothing shows here before then.
+        ...order.fees
+          .filter((f) => f.feeKey === "order.pos")
+          .map((f) => ({
+            label: f.label,
+            value: neg(f.amount),
+            tone: "danger" as const,
+          })),
       ];
     }
     if (order.fees.length === 0) {

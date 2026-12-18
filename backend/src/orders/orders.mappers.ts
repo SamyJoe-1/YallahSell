@@ -14,6 +14,7 @@ import {
   sumLiftFeeLines,
 } from './lift-fees';
 import { Prisma } from '../prisma/catalog/generated';
+import { POS_FEE_KEY } from './pos-fee';
 import type {
   OrderActivityChangeModel,
   OrderCapabilitiesModel,
@@ -280,6 +281,12 @@ export class OrdersMapper {
             ? projectLiftFeeLines(o.liftFeeRates, liftQty)
             : [];
     const liftFee = sumLiftFeeLines(liftFeeLines);
+    const posFee = (o.fees ?? [])
+      .filter((f: any) => f.epoch === o.epoch && f.feeKey === POS_FEE_KEY)
+      .reduce(
+        (s: Prisma.Decimal, f: any) => s.plus(f.amount),
+        new Prisma.Decimal(0),
+      );
     return {
       id: o.id.toString(),
       type: d.type as OrderDetailModel['type'],
@@ -434,8 +441,11 @@ export class OrdersMapper {
         // Drop-shipping: what lands in the wallet = primary + lift profit minus
         // the per-unit up/cross-sell fee, the same figure the wallet shows.
         // 130: with a payer the per-unit up/cross-sell fee is the payer's, not his.
+        // POS Fees (`order.pos`, written only at Set as paid) come off the same
+        // way — so this line equals what the wallet shows. Zero before then.
         totalProfit: d.projected.payout
           .minus(o.feePayerId != null ? new Prisma.Decimal(0) : liftFee)
+          .minus(posFee) // the merchant pays POS even when an agency pays the rest
           .toFixed(2),
         platformShare: d.projected.companyLiftNet.toFixed(2),
         // Non-drop Merchant block: payout minus fees.
@@ -447,7 +457,7 @@ export class OrdersMapper {
           if (o.feePayerId != null) {
             return o.status === 'cancelled' || o.status === 'returned'
               ? '0.00'
-              : d.projected.payout.toFixed(2);
+              : d.projected.payout.minus(posFee).toFixed(2);
           }
           const accrued = (o.fees ?? [])
             .filter((f: any) => f.epoch === o.epoch)

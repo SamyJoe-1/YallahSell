@@ -65,6 +65,12 @@ services:
 
       REDIS_URL: redis://redis:6379
 
+      # POS Fees: percentage of an order's FINAL price charged when a Payment-ON
+      # order (drop-shipping / logistic / full-operation) is Set as paid. 0 or
+      # unset = no fee. Server-side only; read at settlement time, so changing it
+      # needs `docker compose up -d --force-recreate backend`.
+      POS_FEES_PERCENT: ${POS_FEES_PERCENT:-}
+
       # This API's own PUBLIC origin, including the /api prefix that the host
       # nginx strips before forwarding to :4000. Every ABSOLUTE self-link is
       # built from this — the integration webhook URL above all. Without it the

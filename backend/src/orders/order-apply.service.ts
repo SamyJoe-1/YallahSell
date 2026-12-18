@@ -55,6 +55,14 @@ import {
 import { machineType, phasesOf, profileLegs } from './drop-phases';
 import { applyFinalPrice, rollUp, settle, unitsBySku, type LineInput } from './order-money';
 import {
+  POS_FEE_KEY,
+  POS_FEE_LABEL,
+  posFeeAmount,
+  posFeeApplies,
+  posFeeAppliesWhenOpen,
+  posFeePercent,
+} from './pos-fee';
+import {
   StockBandService,
   type StockBand,
 } from '../notifications/stock-band.service';
@@ -858,6 +866,61 @@ export class OrderApplyService {
   }
 
   /**
+   * The amount Set as paid collects — the base POS Fees are a percentage of:
+   * `finalTotal` when one was agreed, else `grandTotal`. ONE definition for both
+   * the settlement and the Estimated-card projection so they can never differ.
+   */
+  private async posFeeBase(
+    tx: Tx,
+    orderId: bigint,
+  ): Promise<Prisma.Decimal | null> {
+    const row = await tx.order.findUnique({
+      where: { id: orderId },
+      select: { finalTotal: true, grandTotal: true },
+    });
+    return row ? (row.finalTotal ?? row.grandTotal) : null;
+  }
+
+  /**
+   * POS Fees: `POS_FEES_PERCENT` % of the order's final price (`finalTotal`, else
+   * `grandTotal` — the same figure Set as paid collects), written once per
+   * (order, epoch) under `uq_fees_event`. Called only from `settleFinance`, i.e.
+   * after the claim on the `finance` phase, so a retry can never double-charge.
+   * No profile, no fee-key registry: the rate is the environment's, not a price
+   * list's. 0 / unset percentage, or an order outside the rule, writes nothing.
+   */
+  async accruePosFee(tx: Tx, order: ApplyContext): Promise<void> {
+    if (!posFeeApplies(order)) return;
+    const percent = posFeePercent();
+    if (percent.isZero()) return;
+
+    const base = await this.posFeeBase(tx, order.id);
+    if (base === null) return;
+    const amount = posFeeAmount(base, percent);
+    if (amount.isZero()) return;
+
+    try {
+      await tx.orderFee.create({
+        data: {
+          orderId: order.id,
+          epoch: order.epoch,
+          feeKey: POS_FEE_KEY,
+          amount,
+          label: POS_FEE_LABEL,
+        },
+      });
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === DUPLICATE_KEY
+      ) {
+        return;
+      }
+      throw e;
+    }
+  }
+
+  /**
    * Accrue a per-event fee using an additive upsert.
    *
    * Unlike `accrueFee` (which fires once per order per epoch), this adds the
@@ -964,6 +1027,10 @@ export class OrderApplyService {
       await this.accrueUnitFee(tx, order, 'order.crosssell', units('cross_sell'));
     }
 
+    // POS Fees — a percentage of the final price, frozen as one fee row so it
+    // is summed into `feesTotal` below with everything else.
+    await this.accruePosFee(tx, order);
+
     const fees = await tx.orderFee.aggregate({
       where: { orderId: order.id, epoch: order.epoch },
       _sum: { amount: true },
@@ -1033,13 +1100,28 @@ export class OrderApplyService {
     // Fees are owed to us whether or not we handle the client's money — they
     // price the WORK, not the cash flow. `financeManaged` gates the profit
     // split only.
-    if (!feesTotal.isZero()) {
+    // POS Fees come off the merchant's COD whoever pays the OTHER fees: with a
+    // billing payer (an agency) the POS part gets its own merchant row, and the
+    // payer carries only the rest. Without a payer both go to the same user, so
+    // the rows stay exactly the single pair they always were.
+    const posRow = await tx.orderFee.aggregate({
+      where: { orderId: order.id, epoch: order.epoch, feeKey: POS_FEE_KEY },
+      _sum: { amount: true },
+    });
+    const posTotal = payerId === null ? ZERO : (posRow._sum.amount ?? ZERO);
+    const payerFees = feesTotal.sub(posTotal);
+    const feePairs: Array<[bigint, Prisma.Decimal]> = [
+      [feeUserId, payerFees],
+      [order.merchantId, posTotal],
+    ];
+    for (const [uid, amt] of feePairs) {
+      if (amt.isZero()) continue;
       rows.push({
         orderId: order.id,
         epoch: order.epoch,
-        userId: feeUserId,
+        userId: uid,
         account: 'fees',
-        amount: feesTotal.negated(),
+        amount: amt.negated(),
         reason: 'settle',
       });
       rows.push({
@@ -1047,7 +1129,7 @@ export class OrderApplyService {
         epoch: order.epoch,
         userId: null,
         account: 'fees',
-        amount: feesTotal,
+        amount: amt,
         reason: 'settle',
       });
     }
@@ -1757,7 +1839,18 @@ export class OrderApplyService {
             })
           )._sum.amount ?? new D(0));
 
-    const payoutSrc = s.payout.sub(feesAccrued);
+    // POS Fees are charged at Set as paid, never before — but the Estimated
+    // card must already carry them, or it overstates what will land. Same
+    // rule as `accruePosFee`, same base (the final price). The merchant pays it
+    // even when an agency pays every other fee.
+    const posBase =
+      posFeeAppliesWhenOpen(order)
+        ? await this.posFeeBase(tx, order.id)
+        : null;
+    const posProjected =
+      posBase === null ? new D(0) : posFeeAmount(posBase, posFeePercent());
+
+    const payoutSrc = s.payout.sub(feesAccrued).sub(posProjected);
     await tx.order.update({
       where: { id: order.id },
       data: { projectedPayoutBase: toBase(payoutSrc, order.exchangeRate) },

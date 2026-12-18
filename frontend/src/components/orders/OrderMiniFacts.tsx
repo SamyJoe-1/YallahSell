@@ -285,6 +285,14 @@ export function MiniFinance({
               value: neg(f.amount),
               tone: "danger" as const,
             })),
+            // POS Fees: only exists once the order is delivered AND paid.
+            ...order.fees
+              .filter((f) => f.feeKey === "order.pos")
+              .map((f) => ({
+                label: f.label,
+                value: neg(f.amount),
+                tone: "danger" as const,
+              })),
           ]
       : order.fees.length === 0
         ? [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }]
