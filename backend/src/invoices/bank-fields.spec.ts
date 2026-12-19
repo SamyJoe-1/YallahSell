@@ -1,6 +1,11 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { bankFields, bankLabel } from './bank-fields';
+import {
+  BANK_REQUIRED_KEYS,
+  bankFields,
+  bankLabel,
+  missingBankFields,
+} from './bank-fields';
 import { BankAccountInput } from './invoices.models';
 
 const errorsFor = async (fields: unknown): Promise<number> =>
@@ -23,6 +28,18 @@ describe('bank account fields (133)', () => {
     expect(bankFields([null, 'x', { key: 'a' }, { key: 'a', value: 'b' }])).toEqual(
       [{ key: 'a', value: 'b' }],
     );
+  });
+
+  it('names every required detail that is absent or blank', () => {
+    const all = BANK_REQUIRED_KEYS.map((key) => ({ key, value: 'v' }));
+    expect(missingBankFields(all)).toEqual([]);
+    expect(
+      missingBankFields(all.map((f) => ({ ...f, key: f.key.toUpperCase() }))),
+    ).toEqual([]);
+    expect(missingBankFields(all.filter((f) => f.key !== 'Phone'))).toEqual([
+      'Phone',
+    ]);
+    expect(missingBankFields([])).toEqual(BANK_REQUIRED_KEYS);
   });
 
   it('accepts many fields and rejects empty, blank or oversized ones', async () => {

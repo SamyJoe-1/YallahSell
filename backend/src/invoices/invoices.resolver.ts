@@ -26,6 +26,7 @@ import {
   RecordInvoicePaymentInput,
   RequestInvoicePaymentInput,
 } from './invoices.models';
+import { missingBankFields } from './bank-fields';
 
 /**
  * Finance → Invoices & Bank Accounts (046).
@@ -269,6 +270,13 @@ export class InvoicesResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
     const manageAll = await this.canManageBanks(me);
+    // Staff may save any set of details; everyone else must fill the standard ones.
+    if (!manageAll) {
+      const missing = missingBankFields(input.fields);
+      if (missing.length > 0) {
+        throw AppException.validation(`Please fill in: ${missing.join(', ')}.`);
+      }
+    }
     // 127 — an agency (wallet.bankAccounts.manageAgency) may ADD / EDIT an account
     // for one of its members. It can never make it primary (a payout-redirect
     // primitive, R1): the first account becomes primary automatically, after

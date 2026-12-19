@@ -16,6 +16,28 @@ import {
 } from "@/lib/api/invoices";
 import { useI18n } from "@/lib/i18n";
 
+/** The standard details, mirrored from the backend's BANK_REQUIRED_KEYS. */
+const DEFAULT_KEYS = [
+  "Account number",
+  "IBAN",
+  "Phone",
+  "First name",
+  "Second name",
+  "Third name",
+  "Fourth name",
+];
+
+/** Arabic names of the standard details; the saved key stays English. */
+const AR_KEYS: Record<string, string> = {
+  "Account number": "رقم الحساب",
+  IBAN: "الآيبان",
+  Phone: "الهاتف",
+  "First name": "الاسم الأول",
+  "Second name": "الاسم الثاني",
+  "Third name": "الاسم الثالث",
+  "Fourth name": "الاسم الرابع",
+};
+
 /**
  * Add / edit a bank account (046).
  *
@@ -38,6 +60,8 @@ export function BankAccountModal({
 }) {
   const { locale } = useI18n();
   const isEdit = row !== null;
+  // Staff edit and remove any detail; everyone else must fill the standard ones.
+  const locked = scope !== "admin";
   const [merchants, setMerchants] = React.useState<
     { id: string; label: string }[]
   >([]);
@@ -99,14 +123,21 @@ export function BankAccountModal({
     Promise.resolve().then(() => {
       setUserId(row?.userId ?? "");
       setBankName(row?.bankName ?? "");
-      // Add AND edit always offer both default rows; a missing one comes empty,
+      // Add AND edit always offer the default rows; a missing one comes empty,
       // after the saved ones so the headline detail doesn't change.
       const saved = row?.fields ?? [];
-      const missing = ["Account number", "IBAN"]
+      const missing = DEFAULT_KEYS
         .filter((k) => !saved.some((x) => x.key.toLowerCase() === k.toLowerCase()))
         .map((key) => ({ key, value: "" }));
       setFields(
-        [...saved, ...missing].map((x) => ({ ...x, id: nextId.current++ })),
+        [...saved, ...missing].map((x) => {
+          const key = x.key.trim().toLowerCase();
+          return {
+            ...x,
+            id: nextId.current++,
+            standard: DEFAULT_KEYS.some((k) => k.toLowerCase() === key),
+          };
+        }),
       );
       setHolderName(row?.holderName ?? "");
       setCountryCode(row?.countryCode ?? "");
@@ -136,7 +167,7 @@ export function BankAccountModal({
   }, [open, isEdit, owner, scope]);
   const forcePrimary = !isEdit && noneFor === owner;
 
-  // A row left without a value is not saved, so an unused default never blocks.
+  // A row left without a value is not saved, so an unused one never blocks staff.
   const filled = fields.filter((f) => f.value.trim());
 
   const error =
@@ -144,7 +175,9 @@ export function BankAccountModal({
       ? "Pick the merchant this account belongs to."
       : bankName.trim() === ""
         ? "Bank name is required."
-        : filled.length === 0
+        : locked && fields.some((f) => f.standard && !f.value.trim())
+          ? "Fill in every account detail."
+          : filled.length === 0
           ? "Add at least one account detail."
           : filled.some((f) => !f.key.trim())
             ? "Every detail needs a name."
@@ -227,9 +260,13 @@ export function BankAccountModal({
 
         <FieldsEditor
           fields={fields}
+          locked={locked}
           onChange={setFields}
           onAdd={() =>
-            setFields([...fields, { id: nextId.current++, key: "", value: "" }])
+            setFields([
+              ...fields,
+              { id: nextId.current++, key: "", value: "", standard: false },
+            ])
           }
         />
 
@@ -254,23 +291,35 @@ export function BankAccountModal({
   );
 }
 
-type DraftField = { id: number; key: string; value: string };
+type DraftField = {
+  id: number;
+  key: string;
+  value: string;
+  standard: boolean;
+};
 
 const INPUT =
   "h-9 min-w-0 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm outline-none focus:border-[var(--color-primary)]";
 const ROW_BTN =
   "h-9 w-8 shrink-0 rounded-[var(--radius-md)] border border-[var(--border)] text-sm disabled:opacity-30";
 
-/** 133 — user-named key/value details: add, edit, reorder, remove. */
+/**
+ * 133 — key/value details: add, edit, reorder, remove. When `locked`, the
+ * standard ones are required, keep their name and can't be removed.
+ */
 function FieldsEditor({
   fields,
+  locked,
   onChange,
   onAdd,
 }: {
   fields: DraftField[];
+  locked: boolean;
   onChange: (next: DraftField[]) => void;
   onAdd: () => void;
 }) {
+  const { locale } = useI18n();
+  const shown = (key: string) => (locale === "ar" ? (AR_KEYS[key] ?? key) : key);
   const patch = (i: number, p: Partial<DraftField>) =>
     onChange(fields.map((f, n) => (n === i ? { ...f, ...p } : f)));
   const move = (i: number, by: -1 | 1) => {
@@ -284,46 +333,65 @@ function FieldsEditor({
       <div className="text-xs font-medium text-[var(--text-heading)]">
         Account details *
       </div>
-      {fields.map((f, i) => (
-        <div key={f.id} className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-          <input
-            aria-label={`Detail ${i + 1} name`}
-            placeholder="Name (e.g. IBAN)"
-            maxLength={80}
-            dir="auto"
-            value={f.key}
-            onChange={(e) => patch(i, { key: e.target.value })}
-            className={`${INPUT} w-full sm:w-2/5`}
-          />
-          <input
-            aria-label={`Detail ${i + 1} value`}
-            placeholder="Value"
-            maxLength={500}
-            dir="auto"
-            value={f.value}
-            onChange={(e) => patch(i, { value: e.target.value })}
-            className={`${INPUT} flex-1`}
-          />
-          <div className="flex gap-1">
-            <button type="button" className={ROW_BTN} aria-label={`Move detail ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>
-              ↑
-            </button>
-            <button type="button" className={ROW_BTN} aria-label={`Move detail ${i + 1} down`} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>
-              ↓
-            </button>
-            <button
-              type="button"
-              className={`${ROW_BTN} text-[var(--color-danger)]`}
-              aria-label={`Remove detail ${i + 1}`}
-              disabled={fields.length === 1}
-              onClick={() => onChange(fields.filter((_, n) => n !== i))}
-            >
-              ✕
-            </button>
+      {fields.map((f, i) => {
+        const fixed = locked && f.standard;
+        return (
+          <div
+            key={f.id}
+            className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap"
+          >
+            {fixed ? (
+              <span className="w-full text-sm sm:w-2/5">
+                {shown(f.key)} *
+              </span>
+            ) : (
+              <input
+                aria-label={`Detail ${i + 1} name`}
+                placeholder="Name (e.g. IBAN)"
+                maxLength={80}
+                dir="auto"
+                value={shown(f.key)}
+                onChange={(e) => patch(i, { key: e.target.value })}
+                className={`${INPUT} w-full sm:w-2/5`}
+              />
+            )}
+            <input
+              aria-label={fixed ? shown(f.key) : `Detail ${i + 1} value`}
+              aria-required={fixed}
+              placeholder="Value"
+              maxLength={500}
+              dir="auto"
+              value={f.value}
+              onChange={(e) => patch(i, { value: e.target.value })}
+              className={`${INPUT} flex-1`}
+            />
+            <div className="flex gap-1">
+              <button type="button" className={ROW_BTN} aria-label={`Move detail ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>
+                ↑
+              </button>
+              <button type="button" className={ROW_BTN} aria-label={`Move detail ${i + 1} down`} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>
+                ↓
+              </button>
+              {!fixed && (
+                <button
+                  type="button"
+                  className={`${ROW_BTN} text-[var(--color-danger)]`}
+                  aria-label={`Remove detail ${i + 1}`}
+                  disabled={fields.length === 1}
+                  onClick={() => onChange(fields.filter((_, n) => n !== i))}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      ))}
-      <Button variant="ghost" onClick={onAdd} disabled={fields.length >= 100}>
+        );
+      })}
+      <Button
+        variant="ghost"
+        onClick={onAdd}
+        disabled={fields.length >= 100}
+      >
         + Add detail
       </Button>
     </div>
