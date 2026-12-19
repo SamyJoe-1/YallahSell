@@ -81,7 +81,7 @@ export enum IntegrationState {
   paused = 'paused',
   /**
    * HARD-BLOCKED on the server (112): its webhook token is dropped before any body is read. Set by an
-   * operator or automatically (15+ failures in 48h, or a request flood). Enabling it returns it to `pending`.
+   * operator or automatically (35+ failures in 48h, or a request flood). Enabling it returns it to `pending`.
    */
   disabled = 'disabled',
 }

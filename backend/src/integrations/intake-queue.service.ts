@@ -237,7 +237,7 @@ export class IntakeQueueService {
         dead ? 'DEAD' : `retry ${attempts}/${current.maxAttempts}`
       }: ${opts.error}`,
     );
-    // 15+ failed intakes in 48h ⇒ the integration is disabled (hard block). Fire-and-forget.
+    // 35+ failed intakes in 48h ⇒ the integration is disabled (hard block). Fire-and-forget.
     void this.block.checkFailures(job.integrationId);
     return { dead, attempts, maxAttempts: current.maxAttempts };
   }

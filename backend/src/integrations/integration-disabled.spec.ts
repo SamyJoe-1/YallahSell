@@ -199,12 +199,12 @@ describe('DISABLED — hard block at the door', () => {
 });
 
 describe('DISABLED — automatic triggers', () => {
-  it('14 failures in 48h does NOT disable; 15 does', async () => {
+  it('34 failures in 48h does NOT disable; 35 does', async () => {
     const { block, db } = build();
-    db.failed.n = 14;
+    db.failed.n = 34;
     await block.checkFailures('ABC1234');
     expect(db.row.blockedAt).toBeNull();
-    db.failed.n = 15;
+    db.failed.n = 35;
     await block.checkFailures('ABC1234');
     expect(db.row.blockedAt).not.toBeNull();
     expect(db.row.blockedReason).toBe('failures');

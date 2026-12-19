@@ -24,8 +24,8 @@ export type BlockReason = 'manual' | 'failures' | 'flood';
 @Injectable()
 export class IntegrationBlockService implements OnApplicationBootstrap {
   private static readonly logger = new Logger(IntegrationBlockService.name);
-  /** 15+ intake jobs `dead`/`retrying` inside 48h ⇒ auto-disable. */
-  static readonly FAIL_LIMIT = 15;
+  /** 35+ intake jobs `dead`/`retrying` inside 48h ⇒ auto-disable. */
+  static readonly FAIL_LIMIT = 35;
   static readonly FAIL_WINDOW_MS = 48 * 3_600_000;
   static readonly NS = 'integrations';
   private static readonly BLOCK_TTL_SEC = 90 * 86_400;
