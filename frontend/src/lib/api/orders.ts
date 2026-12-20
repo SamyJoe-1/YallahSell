@@ -556,12 +556,12 @@ const ORDER_ROW_FIELDS = `
 const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, $types: [OrderType!], " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], $agencyId: ID, " +
-  "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
+  "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], $traderId: Int, " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $failedShipping: Boolean";
 const ORDER_FILTER_ARGS =
   "status: $status, statuses: $statuses, type: $type, types: $types, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, " +
-  "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
+  "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, traderId: $traderId, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, failedShipping: $failedShipping";
 
 const LIST_VARS =
@@ -573,7 +573,7 @@ const LIST_ARGS =
 
 const EXCLUDE_KEYS = [
   "search", "status", "type", "country", "city", "merchant", "agent",
-  "cancelReason", "product", "sku", "callCount", "payment",
+  "cancelReason", "product", "sku", "trader", "callCount", "payment",
 ];
 
 /**
@@ -623,6 +623,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
       ? q.getAll("productIds").map(Number)
       : undefined,
     skuIds: q.getAll("skuIds").length ? q.getAll("skuIds") : undefined,
+    traderId: q.get("traderId") ? Number(q.get("traderId")) : undefined,
     callCount: q.get("callCount") || undefined,
     payment: q.get("payment") || undefined,
     // Cold Orders (`/orders/cold`): the page injects this; it is never typed in.
@@ -675,13 +676,13 @@ const COUNT_VARS =
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$type: OrderType, $types: [OrderType!], $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
   "$merchantId: ID, $merchantIds: [ID!], $agencyId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
+  "$traderId: Int, $callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const COUNT_ARGS =
   "status: $status, statuses: $statuses, " +
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "type: $type, types: $types, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
   "merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
+  "traderId: $traderId, callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
 
 /**
  * Per-status counts for the strip above the queue.
@@ -781,6 +782,7 @@ function countVars(
     cancelReasonId: v.cancelReasonId,
     productIds: v.productIds,
     skuIds: v.skuIds,
+    traderId: v.traderId,
     callCount: v.callCount,
     payment: v.payment,
     dateField: v.dateField,

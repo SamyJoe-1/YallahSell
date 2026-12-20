@@ -455,5 +455,6 @@ export const ORDER_EXCLUDE_KEYS = [
   'sku',
   'callCount',
   'payment',
+  'trader',
 ] as const;
 export type OrderExcludeKey = (typeof ORDER_EXCLUDE_KEYS)[number];

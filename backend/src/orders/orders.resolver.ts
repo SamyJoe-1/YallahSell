@@ -198,6 +198,7 @@ export class OrdersResolver {
   private async queueViewerFor(
     me: AuthContextUser,
     args: {
+      traderId?: number;
       cold?: boolean | null;
       agencyId?: string;
       merchantId?: string;
@@ -205,6 +206,10 @@ export class OrdersResolver {
       exclude?: OrderExcludeKey[];
     },
   ): Promise<Viewer> {
+    // Refused, not ignored: ignoring it would answer with every order.
+    if (args.traderId && !(await this.authz.hasAll(me.id, ['traders.view']))) {
+      throw AppException.forbidden('You cannot filter by trader.');
+    }
     const v = await this.queueViewer(me, args.cold);
     await this.applyAgencyFilter(v, args);
     return v;
@@ -312,6 +317,9 @@ export class OrdersResolver {
     let viewer: Viewer;
     if (args.failedShipping) {
       viewer = await this.viewer(me);
+      if (args.traderId && !(await this.authz.hasAll(me.id, ['traders.view']))) {
+        throw AppException.forbidden('You cannot filter by trader.');
+      }
       await this.applyAgencyFilter(viewer, args);
     } else {
       viewer = await this.queueViewerFor(me, args);
@@ -1190,7 +1198,10 @@ export class OrdersResolver {
     { key: 'type', label: 'Type', width: 16 },
     // Which kind of line this row is: primary / up_sell / cross_sell / free_gift.
     { key: 'lineKind', label: 'Line type', width: 12 },
-    { key: 'productThumb', label: 'Thumbnail', type: 'image' },
+    // Hidden at the owner's request; the line mapping in `exportPage` is kept too.
+    // { key: 'productThumb', label: 'Thumbnail', type: 'image' },
+    // Needs `traders.view`; dropped from the sheet without it.
+    { key: 'trader', label: 'Trader', width: 22 },
     { key: 'productId', label: 'Product ID', type: 'int', width: 11 },
     { key: 'primaryTotal', label: 'Primary total', type: 'plain', width: 14 },
     { key: 'liftTotal', label: 'Lift total', type: 'plain', width: 12 },
@@ -1222,7 +1233,11 @@ export class OrdersResolver {
     const picked = OrdersResolver.EXPORT_COLUMNS.filter((c) =>
       wanted.has(c.key),
     );
-    const sheetColumns = picked.length ? picked : OrdersResolver.EXPORT_COLUMNS;
+    // Who supplies a product is staff information.
+    const canSeeTraders = await this.authz.hasAll(me.id, ['traders.view']);
+    const sheetColumns = (
+      picked.length ? picked : OrdersResolver.EXPORT_COLUMNS
+    ).filter((c) => canSeeTraders || c.key !== 'trader');
     const viewer = await this.queueViewerFor(me, args);
     // The exported merchant column follows the same gate as the on-screen chip:
     // `#<id>` for everyone, `<username>` only for a `users.viewPii` holder. The

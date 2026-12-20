@@ -27,6 +27,7 @@ import {
   type TraderWalletProduct,
   type TraderWalletTotal,
 } from "@/lib/api/trader-wallet";
+import { TraderDeliveredTable } from "./TraderDeliveredTable";
 import { TraderDispatchedDialog } from "./TraderDispatchedDialog";
 import { TraderStatementDialog } from "./TraderStatementDialog";
 import { TraderTxnDrawer } from "./TraderTxnDrawer";
@@ -302,10 +303,15 @@ function TraderWallet({ traderId }: { traderId: number }) {
   const closeStatement = React.useCallback(() => setStatement(null), []);
 
   const cardsCall = React.useRef(0);
+  // The filters the delivered table follows (page and sort are the grid's own).
+  const [deliveredQuery, setDeliveredQuery] = React.useState<string | null>(null);
   const load = React.useCallback(
     (q: URLSearchParams) => {
       q.set("traderId", String(traderId));
       lastQuery.current = new URLSearchParams(q);
+      const filters = new URLSearchParams(q);
+      ["page", "perPage", "sort", "dir"].forEach((k) => filters.delete(k));
+      setDeliveredQuery(filters.toString());
       // Only the newest answer may reach the cards: filters can change faster.
       const call = ++cardsCall.current;
       const filtered =
@@ -369,9 +375,9 @@ function TraderWallet({ traderId }: { traderId: number }) {
             },
           },
           {
-            key: "dispatching",
-            label: "Dispatching",
-            badge: overview?.dispatching.pieces,
+            key: "transit",
+            label: "Transit",
+            badge: overview?.transitPieces,
             icon: <Icon name="delivery" size={15} />,
             onSelect: () => setDispatchOpen(true),
           },
@@ -394,6 +400,10 @@ function TraderWallet({ traderId }: { traderId: number }) {
           },
         ]}
       />
+
+      {deliveredQuery !== null && (
+        <TraderDeliveredTable query={deliveredQuery} refreshKey={refreshKey} />
+      )}
 
       <TraderDispatchedDialog
         open={dispatchOpen}

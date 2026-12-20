@@ -315,7 +315,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
         // Stay beside the desktop sidebar (--cs-shell-inset), never under it.
         style={{ insetInlineStart: "max(0.75rem, var(--cs-shell-inset, 0px))" }}
         className={cn(
-          "fixed inset-x-3 top-24 z-[91] mx-auto w-auto max-w-md overflow-hidden",
+          "fixed inset-x-3 top-6 z-[91] mx-auto flex max-h-[calc(100dvh-3rem)] w-auto max-w-md flex-col overflow-hidden",
           "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-2xl",
           "cs-tbl-panel",
         )}
@@ -324,7 +324,8 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
           <h2 className="text-sm font-semibold">{t("table.export")}</h2>
         </header>
 
-        <div className="space-y-4 p-5">
+        {/* Scrolls only on a screen too short for the whole dialog. */}
+        <div className="min-h-0 space-y-4 overflow-y-auto p-5">
           {!job && (
             <>
               {showDate && !hasSelection && (
@@ -410,7 +411,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
                           {t("export.clearAll")}
                         </button>
                       </div>
-                      <div className="grid max-h-64 grid-cols-3 gap-x-3 gap-y-1.5 overflow-y-auto">
+                      <div className="grid grid-cols-3 gap-x-3 gap-y-1.5">
                         {columnOptions.map((c) => (
                           <label key={c.key} className="flex cursor-pointer items-center gap-2 text-xs text-[var(--text-body)]">
                             <input

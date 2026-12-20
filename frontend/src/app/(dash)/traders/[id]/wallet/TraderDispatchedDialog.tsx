@@ -3,13 +3,12 @@
 import * as React from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Pill } from "@/components/table/cells";
-import { CountryFlag } from "@/lib/flag";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { formatMoney } from "@/lib/api/wallet";
 import { fetchTraderDispatched, type TraderDispatched } from "@/lib/api/trader-wallet";
 
-/** This trader's orders in WFD or DIP, with what each will pay. */
+/** This trader's unpaid orders in WFD, DIP or delivered (delivered first). Estimates only. */
 export function TraderDispatchedDialog({
   open,
   traderId,
@@ -54,8 +53,8 @@ export function TraderDispatchedDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Dispatching Orders"
-      description="Due amounts are estimates until the order is delivered and paid."
+      title="Transit Orders"
+      description="Unpaid orders only. Due amounts are estimates."
       size="lg"
       loading={!data && !error}
     >
@@ -67,15 +66,15 @@ export function TraderDispatchedDialog({
               <thead>
                 <tr>
                   <th className={th}>ID</th>
-                  <th className={th}>Country</th>
+                  <th className={th}>Product</th>
+                  <th className={`${th} text-end`}>Qty</th>
                   <th className={th}>Status</th>
-                  <th className={`${th} text-end`}>Pieces</th>
-                  <th className={`${th} text-end`}>Due</th>
+                  <th className={`${th} text-end`}>Due (estimated)</th>
                 </tr>
               </thead>
               <tbody>
-                {data.rows.map((r, i) => (
-                  <tr key={`${r.orderId}:${r.currencyCode}:${i}`}>
+                {data.rows.map((r) => (
+                  <tr key={r.orderId}>
                     <td className={td}>
                       <button
                         type="button"
@@ -87,18 +86,27 @@ export function TraderDispatchedDialog({
                       </button>
                     </td>
                     <td className={td}>
-                      <span className="inline-flex items-center gap-1.5">
-                        <CountryFlag code={r.countryCode} />
-                        {r.countryCode}
-                      </span>
+                      {r.items.map((i) => (
+                        <div key={i.sku} dir="ltr">
+                          {i.sku}
+                        </div>
+                      ))}
+                    </td>
+                    <td className={`${td} text-end`}>
+                      {r.items.map((i) => (
+                        <div key={i.sku}>{i.qty}</div>
+                      ))}
                     </td>
                     <td className={td}>
-                      <Pill tone="warning">{r.status.toUpperCase()}</Pill>
+                      <Pill tone={r.status === "delivered" ? "success" : "warning"}>
+                        {r.status.toUpperCase()}
+                      </Pill>
                     </td>
-                    <td className={`${td} text-end`}>{r.qty}</td>
                     <td className={`${td} text-end font-semibold`}>
-                      {r.amount ? (
-                        formatMoney(r.amount, r.currencyCode)
+                      {r.amounts.length ? (
+                        r.amounts.map((a) => (
+                          <div key={a.currencyCode}>{formatMoney(a.amount, a.currencyCode)}</div>
+                        ))
                       ) : (
                         <span className="font-normal text-[var(--text-faint)]">not set</span>
                       )}
@@ -111,7 +119,7 @@ export function TraderDispatchedDialog({
                       colSpan={5}
                       className="px-3 py-6 text-center text-[13px] text-[var(--text-faint)]"
                     >
-                      No dispatching orders.
+                      No unpaid orders in transit.
                     </td>
                   </tr>
                 )}
@@ -119,13 +127,14 @@ export function TraderDispatchedDialog({
               <tfoot>
                 {data.totals.map((t) => (
                   <tr key={t.currencyCode ?? "none"}>
-                    <td className={ft} colSpan={3}>
+                    <td className={ft} colSpan={2}>
                       Total{" "}
                       <span className="font-normal text-[var(--text-faint)]">
                         ({t.count} {t.count === 1 ? "order" : "orders"})
                       </span>
                     </td>
                     <td className={`${ft} text-end`}>{t.qty}</td>
+                    <td className={ft} />
                     <td className={`${ft} text-end`}>
                       {t.amount ? formatMoney(t.amount, t.currencyCode) : "not set"}
                     </td>
@@ -136,7 +145,7 @@ export function TraderDispatchedDialog({
           </div>
           {data.rows.length >= 500 && orders > data.rows.length && (
             <p className="mt-2 text-xs text-[var(--text-faint)]">
-              Showing the newest {data.rows.length}. The totals cover every order.
+              Showing {data.rows.length} of {orders} orders. The totals cover every order.
             </p>
           )}
         </>

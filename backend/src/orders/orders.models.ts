@@ -1166,6 +1166,16 @@ export class OrderListArgs extends AdminListArgs {
   @IsInt({ each: true })
   productIds?: number[];
 
+  /**
+   * STAFF filter: orders holding a line of this trader (the rule the trader
+   * wallet pays by). Needs `traders.view`.
+   */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  traderId?: number;
+
   /** Match orders whose lines include ANY of these SKUs. Rides `idx_items_sku`. */
   @Field(() => [ID], { nullable: true })
   @IsOptional()

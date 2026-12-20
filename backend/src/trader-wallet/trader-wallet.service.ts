@@ -9,6 +9,7 @@ import { DatePreset, SortDir } from '../admin/admin.args';
 import { toBalanceGroups } from './trader-wallet-write.service';
 import { money, walletMoney, type FrozenLine } from './trader-wallet.calc';
 import { liveRates } from '../common/db/live-rates';
+import { ORDER_LIST_NS } from '../orders/orders.cache';
 import { detailsOf, isManualKind, manualLabel } from '../wallet/manual-txn';
 import {
   traderWalletKey,
@@ -17,7 +18,11 @@ import {
   TRADER_WALLET_STAMP_NS,
 } from './trader-wallet.cache';
 import type {
+  TraderListStatModel,
+  TraderStatusModel,
   TraderWalletCountryModel,
+  TraderWalletDeliveredPageModel,
+  TraderWalletDeliveredRowModel,
   TraderWalletDispatchedModel,
   TraderWalletOverviewModel,
   TraderWalletProductModel,
@@ -44,6 +49,10 @@ const SORT_MAP: Record<
 };
 
 const DISPATCHED_ROWS = 500;
+/** Traders priced in one /traders call: the largest page of the grid. */
+const LIST_STATS_MAX = 200;
+/** Delivered orders in one export sheet. */
+const DELIVERED_EXPORT_MAX = 100_000;
 /** Options of the product filter. More than any trader supplies. */
 const PRODUCT_OPTIONS = 2000;
 
@@ -104,16 +113,17 @@ export class TraderWalletService {
   ) {}
 
   private cached<T>(
-    kind: 'ov' | 'list' | 'totals' | 'countries' | 'products',
+    kind: 'ov' | 'list' | 'totals' | 'countries' | 'products' | 'delivered',
     sig: string | number,
     load: () => Promise<T>,
     ttl = TRADER_LIST_TTL,
+    stamp: readonly string[] = TRADER_WALLET_STAMP_NS,
   ): Promise<T> {
     return getOrLoadStamped(
       this.cache,
       traderWalletKey(kind, sig),
       ttl,
-      nsStamp(this.cache, TRADER_WALLET_STAMP_NS),
+      nsStamp(this.cache, [...stamp]),
       load,
     );
   }
@@ -143,9 +153,11 @@ export class TraderWalletService {
     });
     if (!trader) throw AppException.notFound('That trader does not exist.');
 
-    const [groups, parts] = await Promise.all([
+    const [groups, parts, counts, transitPieces] = await Promise.all([
       this.moneyGroups(args),
       this.stageParts(args),
+      this.stageOrders(args),
+      this.transitPieces(args),
     ]);
     const seen = new Set(
       parts.flatMap((p) => (p.currencyCode ? [p.currencyCode] : [])),
@@ -158,6 +170,7 @@ export class TraderWalletService {
       const local = earning.every((p) => p.currencyCode === m.currencyCode);
       const base = sum(earning.map((p) => p.base));
       return {
+        orders: counts.get(key) ?? 0,
         pieces: mine.reduce((a, p) => a + p.pieces, 0),
         base: base.toFixed(2),
         src: (local ? sum(earning.map((p) => p.src)) : base).toFixed(2),
@@ -179,6 +192,7 @@ export class TraderWalletService {
       dispatching: stage('dispatching'),
       delivered: stage('delivered'),
       returned: stage('returned'),
+      transitPieces,
     };
   }
 
@@ -210,9 +224,8 @@ export class TraderWalletService {
    *   live    every other line of this trader: pieces as they are, money
    *           estimated at today's due amount, and only for orders that can
    *           still be set as paid. An order paid before a due amount existed
-   *           counts its pieces and no money. Delivered and returned lines
-   *           count only from the moment migration 140 ran on this database:
-   *           older ones are history from before traders had a wallet.
+   *           counts its pieces and no money. Orders delivered or returned
+   *           before traders had a wallet count too.
    * Filters: "Type" picks the stage (delivered orders / refunded orders, the
    * other types have no pieces). Live lines have no transaction yet, so a
    * filter on the transaction itself (status, note, amount) leaves them out.
@@ -263,11 +276,7 @@ export class TraderWalletService {
                        IF(o.payment = 'unpaid' AND o.finance_managed = 1, oi.qty * d.amount, 0) AS src,
                        (d.currency_code COLLATE utf8mb4_unicode_ci = o.currency_code AND o.exchange_rate > 0) AS own
                 ${linesOf(traderId)} ${stage} AND ${liveFilter(args)}
-                  AND (o.status IN ('wfd', 'dip')
-                    OR (o.status IN ('delivered', 'returned')
-                      AND IF(o.status = 'returned', o.returned_at, o.delivered_at) >=
-                          (SELECT m.applied_at FROM _catalog_migrations m
-                            WHERE m.name = '140_trader_wallet.sql')))
+                  AND o.status IN ('wfd', 'dip', 'delivered', 'returned')
                   AND NOT EXISTS (
                     SELECT 1 FROM trader_wallet_txn t
                      WHERE t.order_id = o.id AND t.epoch = o.epoch AND t.kind = 'order'
@@ -303,51 +312,309 @@ export class TraderWalletService {
   }
 
   /**
-   * The "Dispatching" pop-up: this trader's orders in WFD or DIP. Not cached:
-   * the membership moves with every status change and it opens on a click.
+   * Every line of this trader that sits in an order stage, with its money: one
+   * row per order line, for the order counts, the delivered table and the
+   * Transit pop-up. Same membership and filters as `stageParts`:
+   *   frozen  credited lines (a correction changes the amount, not the lines,
+   *           so the credit is shared over them by their line totals);
+   *   live    lines not credited yet, money estimated at today's due amount.
+   * Columns: order_id, status, stage_at, sku_id, product_id, qty, paid, cur, src,
+   * pending (not credited and its order still unpaid: the Transit pop-up).
+   */
+  private lineRows(args: TraderWalletTxnListArgs): Prisma.Sql {
+    const { traderId } = args;
+    const only = args.kind ? (STAGE_OF_TYPE[args.kind] ?? 'none') : null;
+    const stage =
+      only === null ? Prisma.sql`TRUE` : Prisma.sql`o.status = ${only}`;
+    const stageAt = Prisma.sql`COALESCE(CASE o.status WHEN 'returned' THEN o.returned_at WHEN 'delivered' THEN o.delivered_at WHEN 'dip' THEN o.dip_at ELSE o.wfd_at END, o.created_at)`;
+    const product = args.productIds?.length
+      ? inList(Prisma.sql`f.product_id`, args.productIds)
+      : Prisma.sql`TRUE`;
+    return Prisma.sql`
+      SELECT f.order_id, f.status, f.stage_at, f.sku_id, f.product_id, f.qty, f.paid, f.cur, f.src, f.pending
+        FROM (SELECT o.id AS order_id, o.status, ${stageAt} AS stage_at, j.sku_id, j.product_id, j.qty,
+                     t.status = 'approved' AS paid, t.currency_code AS cur,
+                     IF(t.status <> 'rejected' OR t.note = 'refunded',
+                        t.gross_src * j.total / SUM(j.total) OVER (PARTITION BY t.id), 0) AS src,
+                     0 AS pending
+                FROM trader_wallet_txn t
+                JOIN orders o ON o.id = t.order_id AND o.epoch = t.epoch AND o.deleted_at IS NULL
+                LEFT JOIN trader_wallet_txn r ON r.replaces_txn_id = t.id
+                JOIN JSON_TABLE(t.\`lines\`, '$[*]' COLUMNS (
+                       sku_id BIGINT PATH '$.skuId', product_id INT PATH '$.productId',
+                       qty INT PATH '$.qty', total DECIMAL(14,2) PATH '$.total')) j
+               WHERE ${txnFilter(args, Prisma.sql`IF(o.status = 'returned', COALESCE(o.returned_at, t.created_at), t.created_at)`)}
+                 AND t.kind = 'order' AND r.id IS NULL AND ${stage}) f
+       WHERE ${product}
+      UNION ALL
+      SELECT o.id, o.status, ${stageAt}, oi.sku_id, oi.product_id, oi.qty, 0,
+             IF(o.payment = 'unpaid' AND o.finance_managed = 1, d.currency_code, NULL),
+             IF(o.payment = 'unpaid' AND o.finance_managed = 1, oi.qty * d.amount, NULL),
+             o.payment = 'unpaid'
+        ${linesOf(traderId)} AND ${stage} AND ${only === 'none' ? Prisma.sql`FALSE` : liveFilter(args)}
+         AND o.status IN ('wfd', 'dip', 'delivered', 'returned')
+         AND NOT EXISTS (
+           SELECT 1 FROM trader_wallet_txn t
+            WHERE t.order_id = o.id AND t.epoch = o.epoch AND t.kind = 'order'
+              AND JSON_CONTAINS(t.\`lines\`, JSON_OBJECT('itemId', CAST(oi.id AS CHAR))))`;
+  }
+
+  private async stageOrders(
+    args: TraderWalletTxnListArgs,
+  ): Promise<Map<Stage, number>> {
+    const rows = await this.db.$queryRaw<{ status: string; n: bigint }[]>`
+      SELECT x.status, COUNT(DISTINCT x.order_id) AS n
+        FROM (${this.lineRows(args)}) x
+       GROUP BY x.status`;
+    const out = new Map<Stage, number>();
+    for (const r of rows) {
+      const key = stageOf(r.status);
+      out.set(key, (out.get(key) ?? 0) + Number(r.n));
+    }
+    return out;
+  }
+
+  /** What the Transit pop-up holds, for the number on its button. */
+  private async transitPieces(args: TraderWalletTxnListArgs): Promise<number> {
+    const [{ n }] = await this.db.$queryRaw<{ n: Dec | null }[]>`
+      SELECT SUM(x.qty) AS n FROM (${this.lineRows(args)}) x
+       WHERE x.pending = 1 AND x.status IN ('wfd', 'dip', 'delivered')`;
+    return Number(n ?? 0);
+  }
+
+  // ── /traders ───────────────────────────────────────────────────────────────
+
+  /** Each trader's cached, unfiltered cards, so the two screens cannot differ. */
+  async listStats(ids: readonly number[]): Promise<TraderListStatModel[]> {
+    const wanted = [...new Set(ids)].slice(0, LIST_STATS_MAX);
+    const known = await this.db.trader.findMany({
+      where: { id: { in: wanted } },
+      select: { id: true },
+    });
+    const out: TraderListStatModel[] = [];
+    // A few at a time: a full page must not take the whole connection pool.
+    for (let i = 0; i < known.length; i += 5) {
+      const chunk = await Promise.all(
+        known
+          .slice(i, i + 5)
+          .map(({ id }) =>
+            this.overview({ traderId: id } as TraderWalletTxnListArgs),
+          ),
+      );
+      out.push(...chunk);
+    }
+    return out;
+  }
+
+  /** Status only, no money: it is shown to whoever may see the traders. */
+  async statuses(ids: readonly number[]): Promise<TraderStatusModel[]> {
+    const out: TraderStatusModel[] = [];
+    for (const s of await this.listStats(ids)) {
+      const linked = await this.products(s.traderId);
+      const orders =
+        s.delivered.orders + s.dispatching.orders + s.returned.orders;
+      out.push({
+        traderId: s.traderId,
+        status: !linked.length ? 'inactive' : orders ? 'active' : 'idle',
+      });
+    }
+    return out;
+  }
+
+  // ── Delivered orders ───────────────────────────────────────────────────────
+
+  async delivered(
+    args: TraderWalletTxnListArgs,
+  ): Promise<TraderWalletDeliveredPageModel> {
+    const page = await this.cached(
+      'delivered',
+      `${signature(args)}|${args.page}|${args.perPage}`,
+      async () => {
+        const [{ n }] = await this.db.$queryRaw<{ n: bigint }[]>`
+          SELECT COUNT(DISTINCT x.order_id) AS n
+            FROM (${this.lineRows(args)}) x WHERE x.status = 'delivered'`;
+        const { skip, take, info } = paginate(args, Number(n));
+        return {
+          rows: await this.deliveredRows(args, skip, take),
+          pageInfo: info,
+        };
+      },
+      TRADER_LIST_TTL,
+      [...TRADER_WALLET_STAMP_NS, ORDER_LIST_NS],
+    );
+    return {
+      pageInfo: page.pageInfo,
+      rows: page.rows.map((r) => ({
+        ...r,
+        createdAt: new Date(r.createdAt),
+        updatedAt: new Date(r.updatedAt),
+      })),
+    };
+  }
+
+  /** The export's second sheet: every delivered order, uncached. */
+  deliveredForExport(
+    args: TraderWalletTxnListArgs,
+  ): Promise<TraderWalletDeliveredRowModel[]> {
+    return this.deliveredRows(args, 0, DELIVERED_EXPORT_MAX);
+  }
+
+  private async deliveredRows(
+    args: TraderWalletTxnListArgs,
+    skip: number,
+    take: number,
+  ): Promise<TraderWalletDeliveredRowModel[]> {
+    const ids = (
+      await this.db.$queryRaw<{ order_id: bigint }[]>`
+        SELECT x.order_id FROM (${this.lineRows(args)}) x
+         WHERE x.status = 'delivered'
+         GROUP BY x.order_id
+         ORDER BY x.order_id DESC
+         LIMIT ${take} OFFSET ${skip}`
+    ).map((r) => BigInt(r.order_id));
+    if (ids.length === 0) return [];
+    const [lines, orders] = await Promise.all([
+      this.db.$queryRaw<
+        {
+          order_id: bigint;
+          sku_id: bigint;
+          cur: string | null;
+          paid: number;
+          qty: Dec;
+          src: Dec | null;
+        }[]
+      >`SELECT x.order_id, x.sku_id, x.cur, MAX(x.paid) AS paid, SUM(x.qty) AS qty, SUM(x.src) AS src
+          FROM (${this.lineRows(args)}) x
+         WHERE x.status = 'delivered' AND x.order_id IN (${Prisma.join(ids)})
+         GROUP BY x.order_id, x.sku_id, x.cur
+         ORDER BY x.order_id, x.sku_id`,
+      this.db.order.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, createdAt: true, updatedAt: true },
+      }),
+    ]);
+    const skus = await this.db.productSku.findMany({
+      where: { id: { in: [...new Set(lines.map((l) => BigInt(l.sku_id)))] } },
+      select: { id: true, skuList: { select: { code: true } } },
+    });
+    const code = new Map(skus.map((s) => [s.id.toString(), s.skuList.code]));
+    const byId = new Map(orders.map((o) => [o.id.toString(), o]));
+    const mine = new Map<string, typeof lines>();
+    for (const l of lines) {
+      const k = l.order_id.toString();
+      mine.set(k, [...(mine.get(k) ?? []), l]);
+    }
+    return ids.flatMap((id) => {
+      const order = byId.get(id.toString());
+      if (!order) return [];
+      const items = new Map<string, number>();
+      const amounts = new Map<string, Dec>();
+      let paid = false;
+      for (const l of mine.get(id.toString()) ?? []) {
+        const sku = code.get(l.sku_id.toString()) ?? `#${l.sku_id}`;
+        items.set(sku, (items.get(sku) ?? 0) + Number(l.qty));
+        if (Number(l.paid)) paid = true;
+        if (l.cur !== null && l.src !== null) {
+          amounts.set(l.cur, (amounts.get(l.cur) ?? new D(0)).add(l.src));
+        }
+      }
+      return [
+        {
+          orderId: id.toString(),
+          items: [...items].map(([sku, qty]) => ({ sku, qty })),
+          amounts: [...amounts].map(([currencyCode, v]) => ({
+            amount: money(new D(v)).toFixed(2),
+            currencyCode,
+          })),
+          paid,
+          createdAt: order.createdAt,
+          updatedAt: order.updatedAt,
+        },
+      ];
+    });
+  }
+
+  /**
+   * The "Transit" pop-up: this trader's orders in WFD, DIP or delivered. Not
+   * cached: the membership moves with every status change and it opens on a
+   * click.
    */
   async dispatched(traderId: number): Promise<TraderWalletDispatchedModel> {
+    // A line with no amount joins its order's currency row instead of its own.
+    const lines = Prisma.sql`
+      SELECT x.order_id, x.status, x.stage_at, x.sku_id, x.qty, x.src,
+             COALESCE(x.cur, MAX(x.cur) OVER (PARTITION BY x.order_id)) AS cur
+        FROM (${this.lineRows({ traderId } as TraderWalletTxnListArgs)}) x
+       WHERE x.pending = 1 AND x.status IN ('wfd', 'dip', 'delivered')`;
     const [rows, totals] = await Promise.all([
       this.db.$queryRaw<
         {
           id: bigint;
           status: string;
-          country_id: number;
+          sku_id: bigint;
           qty: Dec;
           amount: Dec | null;
           cur: string | null;
         }[]
-      >`SELECT o.id, o.status, o.country_id, SUM(oi.qty) AS qty,
-               SUM(oi.qty * d.amount) AS amount, d.currency_code AS cur
-          ${linesOf(traderId)} AND o.status IN ('wfd', 'dip')
-         GROUP BY o.id, o.status, o.country_id, d.currency_code
-         ORDER BY o.id DESC
-         LIMIT ${DISPATCHED_ROWS}`,
+      >`SELECT g.id, g.status, g.sku_id, g.qty, g.amount, g.cur
+          FROM (SELECT y.*, DENSE_RANK() OVER (
+                         PARTITION BY y.status = 'delivered' ORDER BY y.at DESC, y.id DESC) AS rn
+                  FROM (SELECT l.order_id AS id, l.status, l.sku_id, l.cur,
+                               MAX(MAX(l.stage_at)) OVER (PARTITION BY l.order_id) AS at,
+                               SUM(l.qty) AS qty, SUM(l.src) AS amount
+                          FROM (${lines}) l
+                         GROUP BY l.order_id, l.status, l.sku_id, l.cur) y) g
+         WHERE g.rn <= ${DISPATCHED_ROWS}
+         ORDER BY g.status = 'delivered' DESC, g.at DESC, g.id DESC, g.sku_id`,
       this.db.$queryRaw<
         { cur: string | null; count: bigint; qty: Dec; amount: Dec | null }[]
-      >`SELECT d.currency_code AS cur, COUNT(DISTINCT o.id) AS count, SUM(oi.qty) AS qty,
-               SUM(oi.qty * d.amount) AS amount
-          ${linesOf(traderId)} AND o.status IN ('wfd', 'dip')
-         GROUP BY d.currency_code
-         ORDER BY d.currency_code`,
+      >`SELECT l.cur, COUNT(DISTINCT l.order_id) AS count, SUM(l.qty) AS qty, SUM(l.src) AS amount
+          FROM (${lines}) l
+         GROUP BY l.cur
+         ORDER BY l.cur`,
     ]);
-    const countries = await this.db.country.findMany({
-      where: {
-        id: { in: [...new Set(rows.map((r) => Number(r.country_id)))] },
-      },
-      select: { id: true, code: true },
+    const skus = await this.db.productSku.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => BigInt(r.sku_id)))] } },
+      select: { id: true, skuList: { select: { code: true } } },
     });
-    const code = new Map(countries.map((c) => [c.id, c.code]));
+    const code = new Map(skus.map((s) => [s.id.toString(), s.skuList.code]));
     const fixed = (v: Dec | null): string | null =>
       v === null ? null : new D(v).toFixed(2);
-    return {
-      rows: rows.map((r) => ({
-        orderId: r.id.toString(),
+    // One row per order: its SKUs, and its due per currency.
+    const orders = new Map<
+      string,
+      {
+        status: string;
+        items: Map<string, number>;
+        amounts: Map<string, Prisma.Decimal>;
+      }
+    >();
+    for (const r of rows) {
+      const id = r.id.toString();
+      const order = orders.get(id) ?? {
         status: r.status,
-        countryCode: code.get(Number(r.country_id)) ?? '',
-        qty: Number(r.qty),
-        amount: fixed(r.amount),
-        currencyCode: r.cur,
+        items: new Map<string, number>(),
+        amounts: new Map<string, Prisma.Decimal>(),
+      };
+      orders.set(id, order);
+      const sku = code.get(r.sku_id.toString()) ?? `#${r.sku_id}`;
+      order.items.set(sku, (order.items.get(sku) ?? 0) + Number(r.qty));
+      if (r.cur !== null && r.amount !== null) {
+        order.amounts.set(
+          r.cur,
+          (order.amounts.get(r.cur) ?? new D(0)).add(r.amount),
+        );
+      }
+    }
+    return {
+      rows: [...orders].map(([orderId, o]) => ({
+        orderId,
+        status: o.status,
+        items: [...o.items].map(([sku, qty]) => ({ sku, qty })),
+        amounts: [...o.amounts].map(([currencyCode, v]) => ({
+          amount: v.toFixed(2),
+          currencyCode,
+        })),
       })),
       totals: totals.map((t) => ({
         currencyCode: t.cur,

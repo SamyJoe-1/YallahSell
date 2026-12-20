@@ -21,6 +21,7 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { fetchAgencyOptions } from "@/lib/api/agency";
+import { fetchTraders } from "@/lib/api/admin";
 import {
   fetchOrders,
   reverseExclude,
@@ -135,7 +136,7 @@ const ORDER_EXPORT_COLUMNS: ExportColumnOption[] = [
   ["status", "status"],
   ["createdAt", "created_at"],
   ["updatedAt", "updated_at"],
-  ["type", "Type"], ["lineKind", "Line type"], ["productThumb", "Thumbnail"], ["productId", "Product ID"], ["primaryTotal", "Primary total"], ["liftTotal", "Lift total"],
+  ["type", "Type"], ["lineKind", "Line type"], ["trader", "Trader"], ["productId", "Product ID"], ["primaryTotal", "Primary total"], ["liftTotal", "Lift total"],
   ["deliveryFee", "Delivery fee"], ["rtoFee", "RTO fee"],
   ["currencyCode", "Currency"], ["merchant", "Merchant"], ["agent", "Operator"],
   ["assignedAt", "Assigned"], ["callAttempts", "Calls"],
@@ -407,6 +408,15 @@ export default function OrdersPage() {
       .then((r) => setAgencyOptions(r.map((a) => ({ value: a.id, label: a.label }))))
       .catch(() => setAgencyOptions([]));
   }, [canAssign]);
+  // Staff only, like the Trader export column; the server checks the same key.
+  const canSeeTraders = (user?.permissions ?? []).includes("traders.view");
+  const [traderOptions, setTraderOptions] = React.useState<Array<{ value: string; label: string }>>([]);
+  React.useEffect(() => {
+    if (!canSeeTraders) return;
+    fetchTraders(new URLSearchParams({ perPage: "200", sort: "name", dir: "asc" }))
+      .then((p) => setTraderOptions(p.rows.map((r) => ({ value: String(r.id), label: r.name }))))
+      .catch(() => setTraderOptions([]));
+  }, [canSeeTraders]);
   const view = (params.get("view") as ViewKey) || "all";
   const failedView = view === "failed";
   const showStats = view === "all" || view === "mine";
@@ -568,6 +578,7 @@ export default function OrdersPage() {
         cancelReasonId: num(v.cancelReasonId),
         productIds: arr(v.productIds).length ? arr(v.productIds).map(Number) : undefined,
         skuIds: arr(v.skuIds).length ? arr(v.skuIds) : undefined,
+        traderId: num(v.traderId),
         callCount: (v.callCount as string) || undefined,
         payment: (v.payment as string) || undefined,
         dateField:
@@ -1249,6 +1260,17 @@ export default function OrdersPage() {
         resolveLabel: resolve("s"),
         placeholder: t("orders.filter.sku"),
       },
+      ...(canSeeTraders
+        ? [
+            {
+              key: "traderId",
+              label: t("orders.filter.trader"),
+              kind: "select" as const,
+              searchable: true,
+              options: traderOptions,
+            },
+          ]
+        : []),
       {
         key: "cancelReasonId",
         label: t("orders.filter.cancelReason"),
@@ -1325,6 +1347,8 @@ export default function OrdersPage() {
     }
     return fs;
   }, [
+    canSeeTraders,
+    traderOptions,
     t,
     locale,
     showStats,
@@ -1620,7 +1644,11 @@ export default function OrdersPage() {
         // counter is about the section, not the open slice.
         signalSection="order"
         exportArgs={exportArgs}
-        exportColumns={ORDER_EXPORT_COLUMNS}
+        exportColumns={
+          canSeeTraders
+            ? ORDER_EXPORT_COLUMNS
+            : ORDER_EXPORT_COLUMNS.filter((c) => c.key !== "trader")
+        }
         rowActions={rowActions}
         // "status" is the retry: move the ticked orders to DIP again.
         bulkActions={failedView ? bulkActions.filter((a) => a.key === "status") : bulkActions}

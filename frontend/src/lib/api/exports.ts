@@ -126,6 +126,8 @@ function coerceExtra(kind: string, state: TableState): Record<string, unknown> {
           ? "categoryIds"
           : (alias?.[stateKey] ?? stateKey);
     if (!(EXTRA_EXPORT_FIELDS as readonly string[]).includes(key)) continue;
+    // Likewise the Orders "Trader" filter: `traderIds` belongs to Products and the trader wallet.
+    if (key === "traderIds" && kind !== "products" && kind !== "trader-wallet-txn") continue;
     // Orders and Clients have a filter of the same name that their export does not take.
     if (key === "productIds" && kind !== "trader-wallet-txn") continue;
     if (BOOL_FIELDS.has(key)) out[key] = v === "true";
@@ -208,14 +210,14 @@ const ORDER_EXPORT_VARS =
   "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, $types: [OrderType!], " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], $agencyId: ID, " +
-  "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
+  "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], $traderId: Int, " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $ids: [ID!], $columns: [String!]";
 const ORDER_EXPORT_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "status: $status, statuses: $statuses, type: $type, types: $types, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, " +
-  "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
+  "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, traderId: $traderId, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, ids: $ids, columns: $columns";
 
 export async function startOrdersExport(

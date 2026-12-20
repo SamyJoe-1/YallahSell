@@ -3989,6 +3989,7 @@ type Mutation {
     sort: String
     status: OrderStatus
     statuses: [OrderStatus!]
+    traderId: Int
     type: OrderType
     types: [OrderType!]
 
@@ -6367,6 +6368,7 @@ type Query {
     sort: String
     status: OrderStatus
     statuses: [OrderStatus!]
+    traderId: Int
     type: OrderType
     types: [OrderType!]
 
@@ -6437,6 +6439,7 @@ type Query {
     sort: String
     status: OrderStatus
     statuses: [OrderStatus!]
+    traderId: Int
     type: OrderType
     types: [OrderType!]
 
@@ -6485,6 +6488,7 @@ type Query {
     sort: String
     status: OrderStatus
     statuses: [OrderStatus!]
+    traderId: Int
     type: OrderType
     types: [OrderType!]
 
@@ -6582,7 +6586,10 @@ type Query {
   storeSitemap: [StoreSitemapEntry!]!
   storefrontAccess(landing: String, store: String): StorefrontAccess!
   stores(active: Boolean, page: Int! = 1, perPage: Int! = 25, search: String): StoreList!
+  traderListStats(ids: [Int!]!): [TraderListStat!]!
+  traderStatuses(ids: [Int!]!): [TraderStatus!]!
   traderWalletCountries(traderId: Int!): [TraderWalletCountry!]!
+  traderWalletDelivered(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [Int!], search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): TraderWalletDeliveredPage!
   traderWalletDispatched(traderId: Int!): TraderWalletDispatched!
   traderWalletOverview(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: TraderWalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [Int!], search: String, sort: String, status: TraderWalletTxnStatus, traderId: Int!): TraderWalletOverview!
   traderWalletProducts(traderId: Int!): [TraderWalletProduct!]!
@@ -7951,11 +7958,50 @@ input TraderInput {
   name: String!
 }
 
+type TraderListStat {
+  availableBase: String!
+  availableSrc: String!
+  currencyCode: String!
+  delivered: TraderWalletStage!
+  dispatching: TraderWalletStage!
+  returned: TraderWalletStage!
+  traderId: Int!
+}
+
+type TraderStatus {
+  status: String!
+  traderId: Int!
+}
+
 type TraderWalletCountry {
   code: String!
   id: Int!
   nameAr: String!
   nameEn: String!
+}
+
+type TraderWalletDeliveredAmount {
+  amount: String!
+  currencyCode: String!
+}
+
+type TraderWalletDeliveredItem {
+  qty: Int!
+  sku: String!
+}
+
+type TraderWalletDeliveredPage {
+  pageInfo: AdminPageInfo!
+  rows: [TraderWalletDeliveredRow!]!
+}
+
+type TraderWalletDeliveredRow {
+  amounts: [TraderWalletDeliveredAmount!]!
+  createdAt: DateTime!
+  items: [TraderWalletDeliveredItem!]!
+  orderId: ID!
+  paid: Boolean!
+  updatedAt: DateTime!
 }
 
 type TraderWalletDispatched {
@@ -7964,11 +8010,9 @@ type TraderWalletDispatched {
 }
 
 type TraderWalletDispatchedRow {
-  amount: String
-  countryCode: String!
-  currencyCode: String
+  amounts: [TraderWalletDeliveredAmount!]!
+  items: [TraderWalletDeliveredItem!]!
   orderId: ID!
-  qty: Int!
   status: String!
 }
 
@@ -8002,6 +8046,7 @@ type TraderWalletOverview {
   traderCode: String!
   traderId: Int!
   traderName: String!
+  transitPieces: Int!
   withdrawnBase: String!
   withdrawnSrc: String!
 }
@@ -8015,6 +8060,7 @@ type TraderWalletProduct {
 type TraderWalletStage {
   base: String!
   currencyCode: String!
+  orders: Int!
   pieces: Int!
   src: String!
 }

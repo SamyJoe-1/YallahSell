@@ -56,6 +56,8 @@ registerEnumType(TraderWalletTxnStatusGql, {
 /** Pieces and money of one order stage, shown as a pill under the main number. */
 @ObjectType('TraderWalletStage')
 export class TraderWalletStageModel {
+  /** Orders that hold at least one of this trader's lines. */
+  @Field(() => Int) orders!: number;
   @Field(() => Int) pieces!: number;
   @Field() base!: string;
   @Field() src!: string;
@@ -78,6 +80,8 @@ export class TraderWalletOverviewModel {
   /** Due minus withdrawn, plus compensations, minus deductions. Negative = the trader owes it back. */
   @Field() availableSrc!: string;
   @Field() availableBase!: string;
+  /** Pieces in the Transit pop-up: WFD, DIP and delivered, orders still unpaid. */
+  @Field(() => Int) transitPieces!: number;
   /** Orders in WFD or DIP. Money is an estimate at today's due amounts. */
   @Field(() => TraderWalletStageModel) dispatching!: TraderWalletStageModel;
   /** Delivered orders, paid (frozen money) or still unpaid (estimate). */
@@ -161,16 +165,16 @@ export class TraderWalletTxnDetailModel {
   @Field() canCorrect!: boolean;
 }
 
-/** One order on its way to the customer, with what the trader will earn on it. */
+/** One unpaid order in WFD, DIP or delivered, with what it would earn. */
 @ObjectType('TraderWalletDispatchedRow')
 export class TraderWalletDispatchedRowModel {
   @Field(() => ID) orderId!: string;
   @Field() status!: string;
-  @Field() countryCode!: string;
-  @Field(() => Int) qty!: number;
-  /** Null when no due amount is set for the product in that country. */
-  @Field(() => String, { nullable: true }) amount!: string | null;
-  @Field(() => String, { nullable: true }) currencyCode!: string | null;
+  @Field(() => [TraderWalletDeliveredItemModel])
+  items!: TraderWalletDeliveredItemModel[];
+  /** Empty when no due amount is set for its products in that country. */
+  @Field(() => [TraderWalletDeliveredAmountModel])
+  amounts!: TraderWalletDeliveredAmountModel[];
 }
 
 @ObjectType('TraderWalletDispatchedTotal')
@@ -183,11 +187,65 @@ export class TraderWalletDispatchedTotalModel {
 
 @ObjectType('TraderWalletDispatched')
 export class TraderWalletDispatchedModel {
-  /** Newest first, at most 500. `totals` always covers all of them. */
+  /** Delivered first, newest first; at most 500 delivered and 500 others. `totals` covers all. */
   @Field(() => [TraderWalletDispatchedRowModel])
   rows!: TraderWalletDispatchedRowModel[];
   @Field(() => [TraderWalletDispatchedTotalModel])
   totals!: TraderWalletDispatchedTotalModel[];
+}
+
+/** One trader's line on /traders: what the wallet cards say, unfiltered. */
+@ObjectType('TraderListStat')
+export class TraderListStatModel {
+  @Field(() => Int) traderId!: number;
+  @Field() currencyCode!: string;
+  @Field() availableSrc!: string;
+  @Field() availableBase!: string;
+  @Field(() => TraderWalletStageModel) dispatching!: TraderWalletStageModel;
+  @Field(() => TraderWalletStageModel) delivered!: TraderWalletStageModel;
+  @Field(() => TraderWalletStageModel) returned!: TraderWalletStageModel;
+}
+
+/** inactive: no product linked; idle: products but no orders; else active. */
+@ObjectType('TraderStatus')
+export class TraderStatusModel {
+  @Field(() => Int) traderId!: number;
+  @Field() status!: 'active' | 'idle' | 'inactive';
+}
+
+@ObjectType('TraderWalletDeliveredItem')
+export class TraderWalletDeliveredItemModel {
+  @Field() sku!: string;
+  @Field(() => Int) qty!: number;
+}
+
+@ObjectType('TraderWalletDeliveredAmount')
+export class TraderWalletDeliveredAmountModel {
+  @Field() amount!: string;
+  @Field() currencyCode!: string;
+}
+
+/** A delivered order, with only this trader's lines in it. */
+@ObjectType('TraderWalletDeliveredRow')
+export class TraderWalletDeliveredRowModel {
+  @Field(() => ID) orderId!: string;
+  /** One per SKU code, pieces of all its lines added up. */
+  @Field(() => [TraderWalletDeliveredItemModel])
+  items!: TraderWalletDeliveredItemModel[];
+  /** Credited when paid, otherwise the estimate. Empty = no due amount set. */
+  @Field(() => [TraderWalletDeliveredAmountModel])
+  amounts!: TraderWalletDeliveredAmountModel[];
+  /** True = the trader's wallet was credited for it. */
+  @Field() paid!: boolean;
+  @Field() createdAt!: Date;
+  @Field() updatedAt!: Date;
+}
+
+@ObjectType('TraderWalletDeliveredPage')
+export class TraderWalletDeliveredPageModel {
+  @Field(() => [TraderWalletDeliveredRowModel])
+  rows!: TraderWalletDeliveredRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 
 @ObjectType('TraderWalletCountry')

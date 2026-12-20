@@ -1763,6 +1763,20 @@ export class AdminResolver {
     ],
   };
 
+  /** The trader wallet export's second tab. */
+  private static readonly TRADER_DELIVERED_SHEET: ExportSheet = {
+    name: 'Delivered orders',
+    columns: [
+      { key: 'reference', label: 'Reference', width: 14 },
+      { key: 'products', label: 'Products', width: 44 },
+      { key: 'pieces', label: 'Pieces', type: 'int', width: 10 },
+      { key: 'amount', label: 'Amount', width: 18 },
+      { key: 'status', label: 'Status', width: 12 },
+      { key: 'createdAt', label: 'Created', type: 'date', width: 20 },
+      { key: 'updatedAt', label: 'Updated', type: 'date', width: 20 },
+    ],
+  };
+
   /** The "SKUs" worksheet of the Products export: one row per live SKU. */
   private static readonly PRODUCT_SKU_SHEET: ExportSheet = {
     name: 'SKUs',
@@ -1848,7 +1862,11 @@ export class AdminResolver {
         kind,
         columns,
         extraSheet:
-          kind === 'products' ? AdminResolver.PRODUCT_SKU_SHEET : undefined,
+          kind === 'products'
+            ? AdminResolver.PRODUCT_SKU_SHEET
+            : kind === 'trader-wallet-txn'
+              ? AdminResolver.TRADER_DELIVERED_SHEET
+              : undefined,
         args,
         ownerId: me.id,
       },
@@ -2169,20 +2187,37 @@ export class AdminResolver {
           if (eb.traderIds?.length !== 1) {
             throw AppException.validation('Open one trader wallet to export it.');
           }
+          const wArgs = {
+            ...eb,
+            traderId: eb.traderIds[0],
+            status: eb.txnStatus,
+            kind: eb.txnKind,
+          } as unknown as TraderWalletTxnListArgs;
           const r = await this.traderWallet.list(
-            withPage(
-              {
-                ...eb,
-                traderId: eb.traderIds[0],
-                status: eb.txnStatus,
-                kind: eb.txnKind,
-              } as unknown as TraderWalletTxnListArgs,
-              page,
-              perPage,
-            ),
+            withPage(wArgs, page, perPage),
           );
+          // The second sheet is read whole with the first chunk: the job stops
+          // paging when the transactions run out. Ticked rows are transaction
+          // ids, so they do not narrow the orders.
+          const delivered =
+            page === 1
+              ? await this.traderWallet.deliveredForExport(
+                  Object.assign({}, wArgs, { ids: undefined }),
+                )
+              : [];
           return {
             total: r.pageInfo.total,
+            extraRows: delivered.map((d) => ({
+              reference: `#${d.orderId}`,
+              products: d.items.map((i) => `${i.sku} x${i.qty}`).join(', '),
+              pieces: d.items.reduce((n, i) => n + i.qty, 0),
+              amount: d.amounts
+                .map((a) => `${a.amount} ${a.currencyCode}`)
+                .join(' + '),
+              status: d.paid ? 'Paid' : 'Unpaid',
+              createdAt: d.createdAt.toISOString(),
+              updatedAt: d.updatedAt.toISOString(),
+            })),
             rows: r.rows.map((row) => ({
               ...row,
               detailsText: detailsText(row.details),

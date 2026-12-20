@@ -16,7 +16,10 @@ import {
   ProductTraderDuesModel,
   SaveProductTraderDuesInput,
   SetTraderWalletTxnStatusInput,
+  TraderListStatModel,
+  TraderStatusModel,
   TraderWalletCountryModel,
+  TraderWalletDeliveredPageModel,
   TraderWalletDispatchedModel,
   TraderWalletOverviewModel,
   TraderWalletProductModel,
@@ -65,6 +68,32 @@ export class TraderWalletResolver {
     @Args() args: TraderWalletTxnListArgs,
   ): Promise<TraderWalletTotalModel[]> {
     return this.wallet.totals(args);
+  }
+
+  /** Delivered orders under the same filters as the cards. */
+  @Query(() => TraderWalletDeliveredPageModel)
+  @Permissions('traders.wallet.view')
+  traderWalletDelivered(
+    @Args() args: TraderWalletTxnListArgs,
+  ): Promise<TraderWalletDeliveredPageModel> {
+    return this.wallet.delivered(args);
+  }
+
+  @Query(() => [TraderStatusModel])
+  @Permissions('traders.view')
+  traderStatuses(
+    @Args('ids', { type: () => [Int] }) ids: number[],
+  ): Promise<TraderStatusModel[]> {
+    return this.wallet.statuses(ids);
+  }
+
+  /** Balance and order counts for one page of /traders. */
+  @Query(() => [TraderListStatModel])
+  @Permissions('traders.wallet.view')
+  traderListStats(
+    @Args('ids', { type: () => [Int] }) ids: number[],
+  ): Promise<TraderListStatModel[]> {
+    return this.wallet.listStats(ids);
   }
 
   @Query(() => [TraderWalletCountryModel])

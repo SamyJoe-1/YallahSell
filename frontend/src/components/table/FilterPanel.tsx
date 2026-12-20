@@ -196,7 +196,7 @@ export function FilterPanel({
         className={cn(
           "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]",
           !inline &&
-            "fixed inset-x-3 top-16 z-[91] mx-auto flex max-h-[80vh] w-auto max-w-2xl flex-col overflow-hidden shadow-2xl cs-tbl-panel",
+            "fixed inset-x-3 top-4 z-[91] mx-auto flex max-h-[calc(100dvh-2rem)] w-auto max-w-2xl flex-col overflow-hidden shadow-2xl cs-tbl-panel",
         )}
       >
         {!inline && (
@@ -213,7 +213,7 @@ export function FilterPanel({
         </header>
         )}
 
-        <div className={cn("grid gap-4 p-5 sm:grid-cols-2", !inline && "overflow-y-auto")}>
+        <div className={cn("grid gap-4 p-5 sm:grid-cols-2", !inline && "gap-y-2.5 overflow-y-auto py-4")}>
           {showDate && (
             <div className="sm:col-span-2">
               <div className={dateFieldFilter ? "grid gap-3 sm:grid-cols-2" : undefined}>

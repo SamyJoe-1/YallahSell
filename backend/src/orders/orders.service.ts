@@ -42,6 +42,8 @@ import { AppException } from '../common/errors/app.exception';
 import { merchantRef } from '../common/merchant-ref';
 import { intId, searchWhere } from '../common/search-query';
 import { absoluteMediaUrl } from '../common/public-urls';
+import { traderItemsWhere, traderNames } from '../trader-wallet/trader-orders';
+import { TRADER_WALLET_NS } from '../trader-wallet/trader-wallet.cache';
 import { numericIds, paginate, resolveDateWindow } from '../admin/admin.util';
 import { displayOrderId, splitDecoratedId } from './order-prefix';
 import { DatePreset, SortDir } from '../admin/admin.args';
@@ -263,6 +265,7 @@ const EXCLUDABLE = {
   cancelReason: ['cancelReasonId'],
   product: ['productIds'],
   sku: ['skuIds'],
+  trader: ['traderId'],
   callCount: ['callCount'],
   payment: ['payment'],
 } as const satisfies Record<OrderExcludeKey, ReadonlyArray<keyof OrderListFilter>>;
@@ -307,6 +310,8 @@ export interface OrderListFilter {
   productIds?: number[] | null;
   /** Orders whose lines include ANY of these SKUs. Bounded upstream. */
   skuIds?: string[] | null;
+  /** Orders holding a line of this trader. Permission-checked upstream. */
+  traderId?: number | null;
   /** `"0"`..`"8"` exact call_attempts, `"9plus"` = ≥ 9. */
   callCount?: string | null;
   /**
@@ -480,6 +485,9 @@ export class OrdersService {
     const typeSet = mergeOrderTypes(f.type, f.types);
     const cold = OrdersService.coldClause(viewer);
     const items = OrdersService.itemsClause(f.productIds, f.skuIds);
+    const traderLines = f.traderId
+      ? await traderItemsWhere(this.db, f.traderId)
+      : null;
     // The search clause is an `OR` — the SAME key `scopeFor` uses for a
     // non-staff caller. Spread side by side the search replaced the scope, so a
     // merchant's search matched other merchants' orders. It rides the AND list.
@@ -504,6 +512,10 @@ export class OrdersService {
     const and: Prisma.OrderWhereInput[] = [
       ...(cold ? [cold] : []),
       ...((items.AND as Prisma.OrderWhereInput[] | undefined) ?? []),
+      // A trader with no products matches nothing (id 0 never exists).
+      ...(f.traderId
+        ? [traderLines ? { items: { some: traderLines } } : { id: 0n }]
+        : []),
       ...(Object.keys(search).length ? [search] : []),
       ...(f.cancelReasonLike
         ? [{ cancelReason: { is: { content: { contains: f.cancelReasonLike } } } }]
@@ -606,6 +618,14 @@ export class OrdersService {
     if (v === '9plus') return { callAttempts: { gte: 9 } };
     const n = Number(v);
     return Number.isInteger(n) && n >= 0 && n <= 8 ? { callAttempts: n } : {};
+  }
+
+  /**
+   * Who a trader's lines are moves with due amounts (`trader-wallet`) and with
+   * product-trader links (`admincount`), so a trader-filtered read watches both.
+   */
+  private static traderDeps(f: OrderListFilter): string[] {
+    return f.traderId ? [TRADER_WALLET_NS, 'admincount'] : [];
   }
 
   /**
@@ -1043,6 +1063,8 @@ export class OrdersService {
         ? [...f.productIds].sort((a, b) => a - b).join(',')
         : '-',
       f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
+      // Only when set, like `exclude` below.
+      ...(f.traderId ? [`tr.${f.traderId}`] : []),
       f.callCount ?? '-',
       f.payment ?? '-',
       f.failedShipping ? 'shipfail' : '-',
@@ -1093,7 +1115,11 @@ export class OrdersService {
       this.cache,
       key,
       ORDER_LIST_TTL,
-      nsStamp(this.cache, [ORDER_LIST_NS, ...ORDER_DOC_DEP_NS]),
+      nsStamp(this.cache, [
+        ORDER_LIST_NS,
+        ...ORDER_DOC_DEP_NS,
+        ...OrdersService.traderDeps(f),
+      ]),
       async () => {
       const where = await this.whereFor(viewer, f);
 
@@ -1525,6 +1551,8 @@ export class OrdersService {
             unitPrice: true,
             sku: {
               select: {
+                countryId: true,
+                traderId: true,
                 skuList: { select: { code: true } },
                 products: {
                   select: {
@@ -1552,8 +1580,23 @@ export class OrdersService {
       unitPrice: string;
       product: string;
       productId: string;
-      thumbnail: string | undefined;
+      trader: string;
+      // thumbnail: string | undefined; // Thumbnail column hidden for now.
     }
+    const traderOf = await traderNames(
+      this.db,
+      allItems.flatMap((i) =>
+        i.sku
+          ? [
+              {
+                productId: i.sku.products.id,
+                countryId: i.sku.countryId,
+                skuTraderId: i.sku.traderId,
+              },
+            ]
+          : [],
+      ),
+    );
     const linesByOrder = new Map<string, ExportLine[]>();
     for (const i of allItems) {
       const k = i.orderId.toString();
@@ -1568,7 +1611,14 @@ export class OrdersService {
         unitPrice: i.unitPrice ? i.unitPrice.toFixed(2) : '',
         product: i.sku?.products.titleEn ?? i.sku?.products.titleAr ?? '',
         productId: i.sku?.products.id?.toString() ?? '',
-        thumbnail: absoluteMediaUrl(i.sku?.products.thumbnail),
+        trader: i.sku
+          ? traderOf({
+              productId: i.sku.products.id,
+              countryId: i.sku.countryId,
+              skuTraderId: i.sku.traderId,
+            })
+          : '',
+        // thumbnail: absoluteMediaUrl(i.sku?.products.thumbnail),
       });
       linesByOrder.set(k, list);
     }
@@ -1584,7 +1634,8 @@ export class OrdersService {
       unitPrice: '',
       product: '',
       productId: '',
-      thumbnail: undefined,
+      trader: '',
+      // thumbnail: undefined,
     };
 
     return {
@@ -1646,7 +1697,8 @@ export class OrdersService {
           unitPrice: l.unitPrice,
           product: l.product,
           productId: l.productId,
-          productThumb: l.thumbnail,
+          trader: l.trader,
+          // productThumb: l.thumbnail,
         }));
       }),
       total: info.total,
@@ -1688,7 +1740,7 @@ export class OrdersService {
       this.cache,
       orderCountsStableKey(sig),
       ORDER_COUNTS_TTL,
-      nsStamp(this.cache, [ORDER_COUNTS_NS]),
+      nsStamp(this.cache, [ORDER_COUNTS_NS, ...OrdersService.traderDeps(f)]),
       async () => {
         const grouped = await this.db.order.groupBy({
           by: ['status'],
@@ -1719,6 +1771,7 @@ export class OrdersService {
       f.search?.trim() ||
       f.productIds?.length ||
       f.skuIds?.length ||
+      f.traderId ||
       f.cityId ||
       f.callCount ||
       f.payment ||
@@ -1844,7 +1897,11 @@ export class OrdersService {
       this.cache,
       orderMoneyFallbackKey(sig),
       ORDER_COUNTS_TTL,
-      nsStamp(this.cache, [ORDER_COUNTS_NS, ...ORDER_DOC_DEP_NS]),
+      nsStamp(this.cache, [
+        ORDER_COUNTS_NS,
+        ...ORDER_DOC_DEP_NS,
+        ...OrdersService.traderDeps(f),
+      ]),
       async () => {
         const grouped = await this.db.order.groupBy({
           by: ['status', 'currencyCode', 'exchangeRate', 'financeManaged', 'payment'],

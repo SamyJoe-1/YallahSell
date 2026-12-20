@@ -13,6 +13,7 @@ export type TraderTxnKind = "order" | "refund" | "withdrawal" | "compensate" | "
 export type TraderTxnStatus = "approved" | "pending" | "rejected";
 
 export interface TraderWalletStage {
+  orders: number;
   pieces: number;
   base: string;
   src: string;
@@ -33,6 +34,8 @@ export interface TraderWalletOverview {
   dispatching: TraderWalletStage;
   delivered: TraderWalletStage;
   returned: TraderWalletStage;
+  /** Pieces in the Transit pop-up (orders still unpaid). */
+  transitPieces: number;
 }
 
 export interface TraderTxnRow {
@@ -109,10 +112,8 @@ export interface TraderDispatched {
   rows: Array<{
     orderId: string;
     status: string;
-    countryCode: string;
-    qty: number;
-    amount: string | null;
-    currencyCode: string | null;
+    items: Array<{ sku: string; qty: number }>;
+    amounts: Array<{ amount: string; currencyCode: string }>;
   }>;
   totals: Array<{
     currencyCode: string | null;
@@ -123,7 +124,7 @@ export interface TraderDispatched {
 }
 
 const AUTH = { auth: true } as const;
-const STAGE = `{ pieces base src currencyCode }`;
+const STAGE = `{ orders pieces base src currencyCode }`;
 const ROW_FIELDS = `
   id kind label status traderId orderId orderStatus countryCode countryName qty
   grossBase grossSrc currencyCode exchangeRate note proofUrl details { key value } createdAt decidedAt
@@ -139,7 +140,7 @@ export function fetchTraderWallet(
        traderWalletOverview(${LIST_ARGS}) {
          traderId traderName traderCode currencyCode
          dueSrc dueBase withdrawnSrc withdrawnBase availableSrc availableBase
-         dispatching ${STAGE} delivered ${STAGE} returned ${STAGE}
+         dispatching ${STAGE} delivered ${STAGE} returned ${STAGE} transitPieces
        }
      }`,
     { ...listVars(q), traderId },
@@ -228,13 +229,65 @@ export function fetchTraderDispatched(traderId: number): Promise<TraderDispatche
   return gql<{ traderWalletDispatched: TraderDispatched }>(
     `query TraderWalletDispatched($traderId: Int!) {
        traderWalletDispatched(traderId: $traderId) {
-         rows { orderId status countryCode qty amount currencyCode }
+         rows { orderId status items { sku qty } amounts { amount currencyCode } }
          totals { currencyCode count qty amount }
        }
      }`,
     { traderId },
     AUTH,
   ).then((r) => r.traderWalletDispatched);
+}
+
+export interface TraderDeliveredPage {
+  rows: Array<{
+    orderId: string;
+    items: Array<{ sku: string; qty: number }>;
+    amounts: Array<{ amount: string; currencyCode: string }>;
+    paid: boolean;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  pageInfo: PageInfo;
+}
+
+/** Delivered orders under the same filters as the cards. */
+export function fetchTraderDelivered(q: URLSearchParams): Promise<TraderDeliveredPage> {
+  return gql<{ traderWalletDelivered: TraderDeliveredPage }>(
+    `query TraderWalletDelivered(${LIST_VARS}) {
+       traderWalletDelivered(${LIST_ARGS}) {
+         rows {
+           orderId items { sku qty } amounts { amount currencyCode } paid createdAt updatedAt
+         }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    listVars(q),
+    AUTH,
+  ).then((r) => r.traderWalletDelivered);
+}
+
+/** One line of /traders: the unfiltered wallet of that trader. */
+export interface TraderListStat {
+  traderId: number;
+  currencyCode: string;
+  availableSrc: string;
+  availableBase: string;
+  dispatching: { orders: number; pieces: number };
+  delivered: { orders: number; pieces: number };
+  returned: { orders: number; pieces: number };
+}
+
+export function fetchTraderListStats(ids: number[]): Promise<TraderListStat[]> {
+  return gql<{ traderListStats: TraderListStat[] }>(
+    `query TraderListStats($ids: [Int!]!) {
+       traderListStats(ids: $ids) {
+         traderId currencyCode availableSrc availableBase
+         dispatching { orders pieces } delivered { orders pieces } returned { orders pieces }
+       }
+     }`,
+    { ids },
+    AUTH,
+  ).then((r) => r.traderListStats);
 }
 
 export function fetchTraderTxn(id: string): Promise<TraderTxnDetail> {
@@ -369,4 +422,18 @@ export async function saveProductTraderDues(
     { input: { productId, traderId, rows } },
     AUTH,
   );
+}
+
+export interface TraderStatus {
+  traderId: number;
+  status: "active" | "idle" | "inactive";
+}
+
+export async function fetchTraderStatuses(ids: number[]): Promise<TraderStatus[]> {
+  const res = await gql<{ traderStatuses: TraderStatus[] }>(
+    `query TraderStatuses($ids: [Int!]!) { traderStatuses(ids: $ids) { traderId status } }`,
+    { ids },
+    { auth: true },
+  );
+  return res.traderStatuses;
 }
