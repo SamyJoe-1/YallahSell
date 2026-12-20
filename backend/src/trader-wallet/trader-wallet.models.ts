@@ -243,6 +243,10 @@ export class TraderWalletDeliveredRowModel {
 
 @ObjectType('TraderWalletDeliveredPage')
 export class TraderWalletDeliveredPageModel {
+  /** Over every page, not only this one. */
+  @Field(() => Int) totalPieces!: number;
+  @Field(() => [TraderWalletDeliveredAmountModel])
+  totalAmounts!: TraderWalletDeliveredAmountModel[];
   @Field(() => [TraderWalletDeliveredRowModel])
   rows!: TraderWalletDeliveredRowModel[];
   @Field(() => PageInfoModel) pageInfo!: PageInfoModel;

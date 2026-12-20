@@ -7993,6 +7993,8 @@ type TraderWalletDeliveredItem {
 type TraderWalletDeliveredPage {
   pageInfo: AdminPageInfo!
   rows: [TraderWalletDeliveredRow!]!
+  totalAmounts: [TraderWalletDeliveredAmount!]!
+  totalPieces: Int!
 }
 
 type TraderWalletDeliveredRow {

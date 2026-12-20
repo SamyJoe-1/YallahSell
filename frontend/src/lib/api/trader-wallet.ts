@@ -248,6 +248,9 @@ export interface TraderDeliveredPage {
     updatedAt: string;
   }>;
   pageInfo: PageInfo;
+  /** Over every page. */
+  totalPieces: number;
+  totalAmounts: Array<{ amount: string; currencyCode: string }>;
 }
 
 /** Delivered orders under the same filters as the cards. */
@@ -259,6 +262,7 @@ export function fetchTraderDelivered(q: URLSearchParams): Promise<TraderDelivere
            orderId items { sku qty } amounts { amount currencyCode } paid createdAt updatedAt
          }
          pageInfo { page perPage total totalPages from to clamped }
+         totalPieces totalAmounts { amount currencyCode }
        }
      }`,
     listVars(q),

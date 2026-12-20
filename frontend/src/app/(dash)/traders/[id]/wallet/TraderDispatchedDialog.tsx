@@ -44,10 +44,10 @@ export function TraderDispatchedDialog({
     );
   const orders = data?.totals.reduce((n, t) => n + t.count, 0) ?? 0;
   const th =
-    "sticky top-0 z-10 bg-[var(--surface-muted)] px-3 py-2 text-start text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]";
+    "sticky top-0 z-10 bg-[var(--surface-muted)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]";
   const td = "px-3 py-2 text-[13px] tabular-nums";
   const ft =
-    "bg-[var(--surface-muted)] border-t border-[var(--border)] px-3 py-2 text-[13px] font-bold tabular-nums";
+    "sticky bottom-0 z-10 bg-[var(--surface-muted)] border-t border-[var(--border)] px-3 py-2 text-[13px] font-bold tabular-nums";
 
   return (
     <Modal
@@ -65,10 +65,10 @@ export function TraderDispatchedDialog({
             <table className="w-full border-separate border-spacing-0">
               <thead>
                 <tr>
-                  <th className={th}>ID</th>
-                  <th className={th}>Product</th>
+                  <th className={`${th} text-start`}>ID</th>
+                  <th className={`${th} text-start`}>Product</th>
                   <th className={`${th} text-end`}>Qty</th>
-                  <th className={th}>Status</th>
+                  <th className={`${th} text-start`}>Status</th>
                   <th className={`${th} text-end`}>Due (estimated)</th>
                 </tr>
               </thead>
@@ -124,23 +124,32 @@ export function TraderDispatchedDialog({
                   </tr>
                 )}
               </tbody>
-              <tfoot>
-                {data.totals.map((t) => (
-                  <tr key={t.currencyCode ?? "none"}>
+              {data.totals.length > 0 && (
+                <tfoot>
+                  <tr>
                     <td className={ft} colSpan={2}>
                       Total{" "}
                       <span className="font-normal text-[var(--text-faint)]">
-                        ({t.count} {t.count === 1 ? "order" : "orders"})
+                        ({orders} {orders === 1 ? "order" : "orders"})
                       </span>
                     </td>
-                    <td className={`${ft} text-end`}>{t.qty}</td>
+                    <td className={`${ft} text-end`}>
+                      {data.totals.reduce((n, t) => n + t.qty, 0)}
+                    </td>
                     <td className={ft} />
                     <td className={`${ft} text-end`}>
-                      {t.amount ? formatMoney(t.amount, t.currencyCode) : "not set"}
+                      {data.totals.some((t) => t.amount)
+                        ? data.totals.map(
+                            (t) =>
+                              t.amount && (
+                                <div key={t.currencyCode}>{formatMoney(t.amount, t.currencyCode)}</div>
+                              ),
+                          )
+                        : "not set"}
                     </td>
                   </tr>
-                ))}
-              </tfoot>
+                </tfoot>
+              )}
             </table>
           </div>
           {data.rows.length >= 500 && orders > data.rows.length && (

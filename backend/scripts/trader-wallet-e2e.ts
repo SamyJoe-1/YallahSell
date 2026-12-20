@@ -463,6 +463,7 @@ async function main(): Promise<void> {
   );
 
   const dl = await wallet.delivered(list(G));
+  check('delivered table: totals cover every page', [dl.totalPieces, dl.totalAmounts.length > 0], [dl.rows.reduce((n, r) => n + r.items.reduce((m, i) => m + i.qty, 0), 0), true]);
   const view = (r: (typeof dl.rows)[number]) => [r.orderId, r.items.map((i) => `${i.sku} x${i.qty}`).join(','), r.amounts.map((a) => `${a.amount} ${a.currencyCode}`).join(','), r.paid];
   check('delivered table: same SKU merged, other traders left out', dl.rows.map(view), [
     [gOpen.toString(), `${c1} x5,${c2} x1`, '55.00 SAR', false],

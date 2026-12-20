@@ -434,7 +434,23 @@ export class TraderWalletService {
           SELECT COUNT(DISTINCT x.order_id) AS n
             FROM (${this.lineRows(args)}) x WHERE x.status = 'delivered'`;
         const { skip, take, info } = paginate(args, Number(n));
+        const sums = await this.db.$queryRaw<
+          { cur: string | null; qty: Dec; src: Dec | null }[]
+        >`SELECT x.cur, SUM(x.qty) AS qty, SUM(x.src) AS src
+            FROM (${this.lineRows(args)}) x WHERE x.status = 'delivered'
+           GROUP BY x.cur ORDER BY x.cur`;
         return {
+          totalPieces: sums.reduce((a, s) => a + Number(s.qty), 0),
+          totalAmounts: sums.flatMap((s) =>
+            s.cur === null || s.src === null
+              ? []
+              : [
+                  {
+                    amount: money(new D(s.src)).toFixed(2),
+                    currencyCode: s.cur,
+                  },
+                ],
+          ),
           rows: await this.deliveredRows(args, skip, take),
           pageInfo: info,
         };
@@ -443,7 +459,7 @@ export class TraderWalletService {
       [...TRADER_WALLET_STAMP_NS, ORDER_LIST_NS],
     );
     return {
-      pageInfo: page.pageInfo,
+      ...page,
       rows: page.rows.map((r) => ({
         ...r,
         createdAt: new Date(r.createdAt),

@@ -48,8 +48,10 @@ export function TraderDeliveredTable({
   }, [query, page, perPage, refreshKey]);
 
   const th =
-    "sticky top-0 z-10 bg-[var(--surface-muted)] px-3 py-2 text-start text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]";
+    "sticky top-0 z-10 bg-[var(--surface-muted)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]";
   const td = "border-t border-[var(--border)] px-3 py-2 align-middle text-[13px] tabular-nums";
+  const ft =
+    "sticky bottom-0 z-10 border-t border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-[13px] font-bold tabular-nums";
 
   return (
     <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
@@ -64,11 +66,11 @@ export function TraderDeliveredTable({
         <table className="w-full border-separate border-spacing-0">
           <thead>
             <tr>
-              <th className={th}>Reference</th>
-              <th className={th}>Products</th>
+              <th className={`${th} text-start`}>Reference</th>
+              <th className={`${th} text-start`}>Products</th>
               <th className={`${th} text-end`}>Amount</th>
-              <th className={th}>Status</th>
-              <th className={th}>Date</th>
+              <th className={`${th} text-start`}>Status</th>
+              <th className={`${th} text-start`}>Date</th>
             </tr>
           </thead>
           <tbody>
@@ -134,6 +136,28 @@ export function TraderDeliveredTable({
               </tr>
             )}
           </tbody>
+          {data && data.rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={ft}>Total</td>
+                <td className={ft}>
+                  {data.totalPieces} {t("trader.pcs")}
+                </td>
+                <td className={`${ft} text-end`}>
+                  {data.totalAmounts.length ? (
+                    data.totalAmounts.map((a) => (
+                      <span key={a.currencyCode} className="block whitespace-nowrap">
+                        {formatMoney(a.amount, a.currencyCode)}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="font-normal text-[var(--text-faint)]">not set</span>
+                  )}
+                </td>
+                <td className={ft} colSpan={2} />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
       {data && data.pageInfo.total > 0 && (

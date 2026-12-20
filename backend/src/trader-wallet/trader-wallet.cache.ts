@@ -31,4 +31,4 @@ export const TRADER_LIST_TTL = 6 * 60 * 60;
 export const traderWalletKey = (
   kind: 'ov' | 'list' | 'totals' | 'countries' | 'products' | 'delivered',
   signature: string | number,
-): string => `traderw:${kind}:3:${signature}`;
+): string => `traderw:${kind}:4:${signature}`;
