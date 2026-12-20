@@ -68,7 +68,8 @@ import {
 } from './orders.cache';
 import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 import { rollUp, type LineInput } from './order-money';
-import { giftRatioError } from './free-gift-ratio';
+// Gift limit switched off (owner's call): any user, any quantity.
+// import { giftRatioError } from './free-gift-ratio';
 import { SellPriceService } from '../pricing/sell-price.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
 import type { OrderStatus } from './order-status';
@@ -451,40 +452,47 @@ export class OrderItemsService {
       }
 
       if (input.kind === 'free_gift') {
-        // Source (044): the SKU is flagged `is_free_gift`, OR its product is in
-        // the legacy product-level pool. Either qualifies.
+        // Only a Free ON variant can be gifted.
         if (!sku.isFreeGift) {
-          const gift = await tx.productLink.findFirst({
-            where: {
-              type: 'free_gift',
-              active: true,
-              deletedAt: null,
-              sourceProductId: null, // the global pool
-              targetProductId: sku.productId,
-            },
-            select: { id: true },
-          });
-          if (!gift) {
-            throw AppException.validation(
-              'That product is not available as a free gift',
-            );
-          }
+          throw AppException.validation(
+            'That product is not available as a free gift',
+          );
         }
 
-        // Ratio (044): 2 up-sell UNITS earn 1 free-gift unit — enforced here,
-        // not just hidden on the button. See free-gift-ratio.ts.
-        const grouped = await tx.orderItem.groupBy({
-          by: ['kind'],
-          where: { orderId: order.id, kind: { in: ['up_sell', 'free_gift'] } },
-          _sum: { qty: true },
-        });
-        const sumOf = (k: Kind): number =>
-          grouped.find((g) => g.kind === k)?._sum.qty ?? 0;
-        const ratioErr = giftRatioError(
-          sumOf('up_sell'),
-          sumOf('free_gift') + input.qty,
-        );
-        if (ratioErr) throw AppException.validation(ratioErr);
+        // The old product-level gift pool no longer counts.
+        // if (!sku.isFreeGift) {
+          // const gift = await tx.productLink.findFirst({
+            // where: {
+              // type: 'free_gift',
+              // active: true,
+              // deletedAt: null,
+              // sourceProductId: null, // the global pool
+              // targetProductId: sku.productId,
+            // },
+            // select: { id: true },
+          // });
+          // if (!gift) {
+            // throw AppException.validation(
+              // 'That product is not available as a free gift',
+            // );
+          // }
+        // }
+
+        // Gift limit switched off (owner's call): any user, any quantity.
+        // // Ratio (044): 2 up-sell UNITS earn 1 free-gift unit — enforced here,
+        // // not just hidden on the button. See free-gift-ratio.ts.
+        // const grouped = await tx.orderItem.groupBy({
+          // by: ['kind'],
+          // where: { orderId: order.id, kind: { in: ['up_sell', 'free_gift'] } },
+          // _sum: { qty: true },
+        // });
+        // const sumOf = (k: Kind): number =>
+          // grouped.find((g) => g.kind === k)?._sum.qty ?? 0;
+        // const ratioErr = giftRatioError(
+          // sumOf('up_sell'),
+          // sumOf('free_gift') + input.qty,
+        // );
+        // if (ratioErr) throw AppException.validation(ratioErr);
       }
 
       // ── Price ────────────────────────────────────────────────────────────
@@ -668,25 +676,26 @@ export class OrderItemsService {
       const qty = patch.qty ?? item.qty;
       if (qty <= 0) throw AppException.validation('Quantity must be at least 1');
 
-      // Ratio (044): raising a free-gift line still has to stay within
-      // floor(upSellUnits / 2) across the whole order. Same rule as addItem.
-      if (item.kind === 'free_gift' && qty > item.qty) {
-        const grouped = await tx.orderItem.groupBy({
-          by: ['kind'],
-          where: {
-            orderId: item.orderId,
-            kind: { in: ['up_sell', 'free_gift'] },
-          },
-          _sum: { qty: true },
-        });
-        const sumOf = (k: Kind): number =>
-          grouped.find((g) => g.kind === k)?._sum.qty ?? 0;
-        const ratioErr = giftRatioError(
-          sumOf('up_sell'),
-          sumOf('free_gift') - item.qty + qty,
-        );
-        if (ratioErr) throw AppException.validation(ratioErr);
-      }
+      // Gift limit switched off (owner's call): any user, any quantity.
+      // // Ratio (044): raising a free-gift line still has to stay within
+      // // floor(upSellUnits / 2) across the whole order. Same rule as addItem.
+      // if (item.kind === 'free_gift' && qty > item.qty) {
+        // const grouped = await tx.orderItem.groupBy({
+          // by: ['kind'],
+          // where: {
+            // orderId: item.orderId,
+            // kind: { in: ['up_sell', 'free_gift'] },
+          // },
+          // _sum: { qty: true },
+        // });
+        // const sumOf = (k: Kind): number =>
+          // grouped.find((g) => g.kind === k)?._sum.qty ?? 0;
+        // const ratioErr = giftRatioError(
+          // sumOf('up_sell'),
+          // sumOf('free_gift') - item.qty + qty,
+        // );
+        // if (ratioErr) throw AppException.validation(ratioErr);
+      // }
 
       let unitPrice = item.unitPrice;
       if (patch.unitPrice != null && patch.unitPrice !== '') {

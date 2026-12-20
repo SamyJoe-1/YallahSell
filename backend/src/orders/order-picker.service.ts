@@ -215,25 +215,6 @@ export class OrderPickerService {
     return null;
   }
 
-  /**
-   * Products in the legacy product-level free-gift pool (044). `merchant_key 0`
-   * only — the pool was always drop-shipping — so it contributes nothing to a
-   * Services order's picker.
-   */
-  private async giftPoolProductIds(): Promise<number[]> {
-    const rows = await this.db.productLink.findMany({
-      where: {
-        type: 'free_gift',
-        active: true,
-        deletedAt: null,
-        merchantKey: 0n,
-        sourceProductId: null,
-      },
-      select: { targetProductId: true },
-      distinct: ['targetProductId'],
-    });
-    return rows.map((r) => r.targetProductId);
-  }
 
   async search(q: PickerQuery): Promise<PickerResult> {
     const order = await this.db.order.findFirst({
@@ -342,16 +323,9 @@ export class OrderPickerService {
     // clauses above already scope it to this order's stock pool, so a Services
     // order sees its merchant's flagged SKUs and nothing of ours. `AND` (not a
     // second `where.OR`) so it composes with the search `OR` below.
+    // Only Free ON variants; the old product-level pool no longer counts.
     if (kind === 'free_gift') {
-      const poolIds = await this.giftPoolProductIds();
-      where.AND = [
-        {
-          OR: [
-            { isFreeGift: true },
-            ...(poolIds.length ? [{ productId: { in: poolIds } }] : []),
-          ],
-        },
-      ];
+      where.AND = [{ isFreeGift: true }];
     }
 
     if (search) {

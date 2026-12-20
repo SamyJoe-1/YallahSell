@@ -13,6 +13,7 @@ import { Card, CardButton, Empty } from "./ui";
 import { ProductPickerDialog } from "./ProductPickerDialog";
 import {
   addOrderItem,
+  fetchOrderPicker,
   formatMoney,
   removeOrderItem,
   setOrderPrimaryTotal,
@@ -113,16 +114,30 @@ export function ProductsCard({
   const [removing, setRemoving] = React.useState<OrderItemRow | null>(null);
 
   const primaryCount = order.items.filter((i) => i.kind === "primary").length;
-  // 044 — a gift is funded out of the lift's profit, at a fixed ratio: 2 up-sell
-  // UNITS earn 1 free-gift unit. The button shows only while the order is still
-  // under that cap; `OrderItemsService` re-checks it on the server, this is the
-  // courtesy that keeps the agent from opening a picker that will only refuse.
-  const unitsOf = (kind: string): number =>
-    order.items
-      .filter((i) => i.kind === kind)
-      .reduce((sum, i) => sum + i.qty, 0);
-  const giftAllowance = Math.floor(unitsOf("up_sell") / 2);
-  const canAddGift = giftAllowance > unitsOf("free_gift");
+  // Gift limit switched off (owner's call). The button shows only when this
+  // order has at least one Free ON product to pick.
+  const [canAddGift, setCanAddGift] = React.useState(false);
+  React.useEffect(() => {
+    if (!editable) return;
+    let cancelled = false;
+    fetchOrderPicker({ orderId: order.id, kind: "free_gift" })
+      .then((r) => {
+        if (!cancelled) setCanAddGift(r.items.length > 0);
+      })
+      .catch(() => {
+        if (!cancelled) setCanAddGift(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [order.id, editable]);
+
+  // const unitsOf = (kind: string): number =>
+    // order.items
+      // .filter((i) => i.kind === kind)
+      // .reduce((sum, i) => sum + i.qty, 0);
+  // const giftAllowance = Math.floor(unitsOf("up_sell") / 2);
+  // const canAddGift = giftAllowance > unitsOf("free_gift");
 
   return (
     <>
