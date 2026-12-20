@@ -7,7 +7,15 @@ import {
   Resolver,
 } from '@nestjs/graphql';
 import { Injectable, Logger, UseGuards } from '@nestjs/common';
-import { IsIn, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsIn,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
@@ -23,6 +31,7 @@ import { AuthzService } from '../authz/authz.service';
 import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { zipStore } from './zip';
 
 /**
  * Media upload, over GraphQL, base64 — matching the existing KYC document path
@@ -60,6 +69,9 @@ const MIME_EXT: Record<string, string> = {
   'video/webm': 'webm',
   // 046 — proof-of-payment receipts are commonly a bank PDF.
   'application/pdf': 'pdf',
+  // Written by the server only (several proofs bundled). No upload input
+  // accepts it: it has no MAGIC entry and is in no allow-list below.
+  'application/zip': 'zip',
 };
 
 /** First bytes each accepted format must actually start with. */
@@ -163,7 +175,7 @@ export class UploadMediaInput {
 
   @Field()
   @IsString()
-  @IsIn(Object.keys(MIME_EXT))
+  @IsIn(Object.keys(MAGIC))
   contentType!: string;
 
   /** Base64, no data-URI prefix. */
@@ -243,6 +255,19 @@ export class UploadInvoiceProofInput {
   contentType!: string;
 
   @Field() @IsString() data!: string;
+}
+
+const MAX_PROOF_FILES = 10;
+
+/** Two or more proofs for ONE record; a single file uses `uploadInvoiceProof`. */
+@InputType()
+export class UploadInvoiceProofBundleInput {
+  @Field(() => [UploadInvoiceProofInput])
+  @ArrayMinSize(2)
+  @ArrayMaxSize(MAX_PROOF_FILES)
+  @ValidateNested({ each: true })
+  @Type(() => UploadInvoiceProofInput)
+  files!: UploadInvoiceProofInput[];
 }
 
 @ObjectType()
@@ -559,9 +584,53 @@ export class MediaResolver {
   }
 
   /**
-   * Validate and write one file. Every security check lives HERE, once, so a
-   * second entry point cannot be added with one of them missing — which is the
-   * only reason `uploadAvatar` above is safe to expose without a permission.
+   * Several proofs, stored as ONE zip so the record still holds one path. Each
+   * file passes the same checks as a single proof, and the 8MB cap is on the
+   * total (the JSON body limit allows no more).
+   */
+  @Mutation(() => UploadedMediaModel)
+  async uploadInvoiceProofBundle(
+    @Args('input') input: UploadInvoiceProofBundleInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    const ok = await this.authz.hasAny(me.id, [
+      'wallet.invoices.settle',
+      'wallet.view',
+    ]);
+    if (!ok) throw AppException.forbidden();
+
+    let total = 0;
+    const entries = input.files.map((file, i) => {
+      const data = this.decode(file, INVOICE_PROOF_MAX_BYTES);
+      total += data.length;
+      // The client's name only labels the entry: ASCII, no path characters,
+      // no extension. The number keeps two equal names apart.
+      const base = path
+        .parse(file.filename)
+        .name.replace(/[^A-Za-z0-9_-]+/g, '_')
+        .slice(0, 80);
+      return { name: `${i + 1}-${base}.${MIME_EXT[file.contentType]}`, data };
+    });
+    if (total > INVOICE_PROOF_MAX_BYTES) {
+      throw AppException.validation(
+        `Files are too large together (${INVOICE_PROOF_MAX_BYTES / 1048576}MB maximum).`,
+      );
+    }
+
+    return this.write(
+      zipStore(entries),
+      'application/zip',
+      `${entries.length} proof files.zip`,
+      INVOICE_PROOF_FOLDER,
+      me,
+    );
+  }
+
+  /**
+   * Validate and write one file. Every security check lives HERE (`decode`),
+   * once, so a second entry point cannot be added with one of them missing —
+   * which is the only reason `uploadAvatar` above is safe to expose without a
+   * permission.
    */
   private async store(
     input: { filename: string; contentType: string; data: string },
@@ -569,6 +638,15 @@ export class MediaResolver {
     maxBytes: number,
     me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
+    const buf = this.decode(input, maxBytes);
+    return this.write(buf, input.contentType, input.filename, folder, me);
+  }
+
+  /** Size, magic bytes and SVG content checks; returns the decoded bytes. */
+  private decode(
+    input: { contentType: string; data: string },
+    maxBytes: number,
+  ): Buffer {
     const limitMb = Math.round(maxBytes / 1024 / 1024);
 
     // Reject on the ENCODED length first, before allocating the decoded buffer.
@@ -614,7 +692,17 @@ export class MediaResolver {
       }
     }
 
-    const ext = MIME_EXT[input.contentType];
+    return buf;
+  }
+
+  private async write(
+    buf: Buffer,
+    contentType: string,
+    filename: string,
+    folder: string,
+    me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    const ext = MIME_EXT[contentType];
     // UUID name: nothing the client sent reaches the filesystem.
     const name = `${randomUUID()}.${ext}`;
     const dir = path.join(process.cwd(), 'storage', 'uploads', folder);
@@ -632,7 +720,7 @@ export class MediaResolver {
     return this.recordUpload(
       url,
       name,
-      input.filename,
+      filename,
       buf.length,
       createHash('sha256').update(buf).digest('hex'),
       me,

@@ -146,10 +146,6 @@ export function ProductsCard({
         actions={
           editable ? (
             <>
-              {/* Neutral, matching the Primary tile on Totals. */}
-              <CardButton onClick={() => setPicker({ kind: "primary" })} icon={<PlusIcon />}>
-                {t("orders.addPrimary")}
-              </CardButton>
               {canAddGift && (
                 // Matches the Free Gifts tile on Totals.
                 <CardButton
@@ -160,6 +156,10 @@ export function ProductsCard({
                   {t("orders.addGift")}
                 </CardButton>
               )}
+              {/* Neutral, matching the Primary tile on Totals. */}
+              <CardButton onClick={() => setPicker({ kind: "primary" })} icon={<PlusIcon />}>
+                {t("orders.addPrimary")}
+              </CardButton>
             </>
           ) : (
             <Pill

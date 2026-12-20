@@ -287,6 +287,38 @@ export async function uploadInvoiceProof(file: File): Promise<string> {
   return res.uploadInvoiceProof.url;
 }
 
+/**
+ * One proof is stored as it is; two or more are bundled by the server into a
+ * single .zip. Either way the caller gets back one path.
+ */
+export async function uploadInvoiceProofs(files: File[]): Promise<string> {
+  if (files.length === 1) return uploadInvoiceProof(files[0]);
+  if (files.length > 10) throw new Error("Attach at most 10 files.");
+  if (files.some((f) => !INVOICE_PROOF_TYPES.includes(f.type))) {
+    throw new Error("Use JPG, PNG, WebP or PDF files.");
+  }
+  if (files.reduce((sum, f) => sum + f.size, 0) > INVOICE_PROOF_MAX_BYTES) {
+    throw new Error("The files are over 8MB together.");
+  }
+  const input = {
+    files: await Promise.all(
+      files.map(async (f) => ({
+        filename: f.name,
+        contentType: f.type,
+        data: await toBase64(f),
+      })),
+    ),
+  };
+  const res = await gql<{ uploadInvoiceProofBundle: { url: string } }>(
+    `mutation UploadInvoiceProofBundle($input: UploadInvoiceProofBundleInput!) {
+       uploadInvoiceProofBundle(input: $input) { url }
+     }`,
+    { input },
+    { auth: true },
+  );
+  return res.uploadInvoiceProofBundle.url;
+}
+
 /** Relative path from the API → absolute URL for the browser (same rule as `uploadMedia`). */
 export function toAbsolute(url: string): string {
   const base = process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://localhost:4000";

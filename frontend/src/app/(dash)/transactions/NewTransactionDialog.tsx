@@ -10,7 +10,7 @@ import type { FilterDef } from "@/components/table/types";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
-import { uploadInvoiceProof } from "@/lib/api/media";
+import { uploadInvoiceProofs } from "@/lib/api/media";
 import { fetchOrderMarketers } from "@/lib/api/orders";
 import { fetchTraders } from "@/lib/api/admin";
 import { createManualTraderTxn, fetchTraderWallet } from "@/lib/api/trader-wallet";
@@ -96,11 +96,11 @@ export function NewTransactionDialog({
   const [currency, setCurrency] = React.useState("USD");
   const [type, setType] = React.useState<Type | null>(null);
   const [details, setDetails] = React.useState<Array<{ key: string; value: string }>>([]);
-  const [file, setFile] = React.useState<File | null>(null);
+  const [files, setFiles] = React.useState<File[]>([]);
   const [busy, setBusy] = React.useState(false);
   // One key per form: pressing the button again after a lost reply never counts twice.
   const [idemKey] = React.useState(() => crypto.randomUUID());
-  const uploaded = React.useRef<{ file: File; path: string } | null>(null);
+  const uploaded = React.useRef<{ files: File[]; path: string } | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -143,15 +143,15 @@ export function NewTransactionDialog({
     if (!ownerId || !type) return;
     setBusy(true);
     try {
-      if (file && uploaded.current?.file !== file) {
-        uploaded.current = { file, path: await uploadInvoiceProof(file) };
+      if (files.length && uploaded.current?.files !== files) {
+        uploaded.current = { files, path: await uploadInvoiceProofs(files) };
       }
       const input = {
         type,
         amount: amount.replace(/\.$/, ""),
         currencyCode: currency,
         details: filled,
-        proofPath: file ? (uploaded.current?.path ?? null) : null,
+        proofPath: files.length ? (uploaded.current?.path ?? null) : null,
         idemKey,
       };
       await (target === "merchant"
@@ -334,13 +334,19 @@ export function NewTransactionDialog({
         </div>
 
         <label className="block">
-          <Label>Attachment (image or PDF, optional)</Label>
+          <Label>Attachments (images or PDFs, optional, 8MB total)</Label>
           <input
             type="file"
+            multiple
             accept="image/jpeg,image/png,image/webp,application/pdf"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
             className="w-full text-xs file:me-3 file:h-8 file:rounded-[var(--radius-md)] file:border file:border-[var(--border)] file:bg-[var(--surface-muted)] file:px-3 file:text-xs"
           />
+          {files.length > 1 && (
+            <span className="mt-1 block text-xs text-[var(--text-faint)]">
+              {files.length} files will be saved as one .zip.
+            </span>
+          )}
         </label>
       </div>
     </Modal>
