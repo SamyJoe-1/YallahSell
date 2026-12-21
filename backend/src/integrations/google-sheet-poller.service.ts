@@ -48,13 +48,12 @@
  *
  *   revoke — bad/again-unreadable spreadsheet id, 404 link, 403 lost access,
  *            tab vanished, mapped column missing, cannot write the checkpoint
- *            columns, Google 429 / 5xx (the owner's list).
- *   NOT    — an empty tab, a single row failing order validation.
+ *            columns.
+ *   NOT    — an empty tab, a single row failing order validation, or a Google
+ *            429 / 5xx.
  *
- * A 429 / 5xx additionally sets `next_poll_at = now + 10min` and schedules a
- * one-shot retry at that time (not the next hourly tick) — "don't pretend the
- * job is done". If that retry succeeds AND the badge was revoked only for the
- * rate limit, it is restored with no human needed.
+ * A 429 / 5xx only sets `next_poll_at = now + 10min` and schedules a one-shot
+ * retry at that time; the connection stays on and verified.
  *
  * An interval, not a cron (doctrine §2.4) — same as every other timer here.
  */
@@ -132,9 +131,8 @@ type SheetCfg = {
 @Injectable()
 export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
   private static readonly logger = new Logger(GoogleSheetPollerService.name);
-  /** Every 3 hours at :55 minutes (2:55, 5:55, 8:55, 11:55, 14:55, 17:55, 20:55, 23:55). */
-  private static readonly SCHEDULED_MINUTES = [2, 5, 8, 11, 14, 17, 20, 23];
-  private static readonly TARGET_SECOND = 55;
+  /** Every 30 minutes (owner's ruling). */
+  private static readonly TICK_MS = 30 * 60_000;
   /** A Google 429 / 5xx: retry THIS sheet in 10 minutes, not next tick. */
   private static readonly RATE_LIMIT_BACKOFF_MS = 10 * 60_000;
   /** Rows read per sheet per tick from the new-row tail. Bounded on purpose. */
@@ -178,46 +176,12 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       );
       return;
     }
-    this.scheduleNextPoll();
-    void this.poll('startup');
-  }
-
-  private scheduleNextPoll(): void {
-    const now = new Date();
-    const nextTime = this.calculateNextPollTime(now);
-    const delayMs = nextTime.getTime() - now.getTime();
-
-    GoogleSheetPollerService.logger.log(
-      `Google Sheets poller scheduled for ${nextTime.toISOString()} (in ${Math.round(delayMs / 1000)}s)`,
+    this.timer = setInterval(
+      () => void this.poll('interval'),
+      GoogleSheetPollerService.TICK_MS,
     );
-
-    this.timer = setTimeout(() => {
-      void this.poll('scheduled');
-      this.scheduleNextPoll();
-    }, delayMs);
     this.timer.unref();
-  }
-
-  private calculateNextPollTime(from: Date): Date {
-    const current = new Date(from);
-    const hour = current.getHours();
-    const minute = current.getMinutes();
-    const second = current.getSeconds();
-
-    // Find the next scheduled minute in the SCHEDULED_MINUTES list
-    let nextHour = hour;
-    let nextMinute = GoogleSheetPollerService.SCHEDULED_MINUTES.find(m => m > hour);
-
-    if (nextMinute === undefined) {
-      // No more scheduled times today, start from tomorrow at the first time
-      nextMinute = GoogleSheetPollerService.SCHEDULED_MINUTES[0];
-      current.setDate(current.getDate() + 1);
-      current.setHours(nextMinute, 55, 0, 0);
-    } else {
-      current.setHours(nextMinute, 55, 0, 0);
-    }
-
-    return current;
+    void this.poll('startup');
   }
 
   onModuleDestroy(): void {
@@ -457,7 +421,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         e instanceof SheetsHttpError &&
         (e.status === 429 || e.status >= 500)
       ) {
-        return this.rateLimited(integrationId, cfg, state, cursorBefore);
+        return this.rateLimited(cfg, cursorBefore);
       }
       return this.critical(
         integrationId,
@@ -1267,20 +1231,26 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     return summary;
   }
 
+  /**
+   * A 429 / 5xx is Google's problem, not the connection's: it stays on and
+   * verified, and `persist` sets `next_poll_at` for the one-shot retry. It must
+   * NOT unverify — the sweep only selects verified sheets, so it would never
+   * run again.
+   */
   private async rateLimited(
-    integrationId: string,
     cfg: SheetCfg,
-    state: SyncState,
     cursor: number,
   ): Promise<SheetFetchSummary> {
-    return this.critical(
-      integrationId,
-      cfg,
-      state,
-      'rate-limited',
-      'Google rate-limited the request. The sync will retry automatically in 10 minutes.',
-      cursor,
-    );
+    const summary: SheetFetchSummary = {
+      ...blankSummary(
+        'rate-limited',
+        'Google is busy or rate-limiting. The sync will retry automatically in 10 minutes.',
+        cursor,
+      ),
+      ok: false,
+    };
+    await this.persist(cfg.id, summary, cursor, null);
+    return summary;
   }
 
   private async fromHttp(
@@ -1292,7 +1262,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
   ): Promise<SheetFetchSummary> {
     if (e instanceof SheetsHttpError) {
       if (e.status === 429 || e.status >= 500) {
-        return this.rateLimited(integrationId, cfg, state, cursor);
+        return this.rateLimited(cfg, cursor);
       }
       if (e.status === 403) {
         return this.critical(

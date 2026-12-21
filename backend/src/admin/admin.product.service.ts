@@ -142,6 +142,27 @@ export function sanitizeDescription(raw: string): string {
  * already performs alongside its `catalog` bump).
  * The save invalidates `catalog`, `admincount` and `export`, in the same flow.
  */
+/**
+ * A blank money field means "no price", never an amount. The nested offer / SKU
+ * inputs carry no `@ValidateNested`, so their per-field rules never run and a
+ * form that sends `""` reached Prisma as an empty string, which a DECIMAL
+ * column cannot parse — the save died with INTERNAL and the product was lost.
+ */
+const decimalOrNull = (
+  v: string | null | undefined,
+  label: string,
+): string | null => {
+  const s = v?.trim();
+  if (!s) return null;
+  // Same rule the input class declares but, being nested, never enforced. A
+  // malformed amount used to die in Prisma as INTERNAL ("Something went
+  // wrong"); the user now gets the field name and the format instead.
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) {
+    throw AppException.validation(`${label} must be an amount like 12.50.`);
+  }
+  return s;
+};
+
 @Injectable()
 export class AdminProductService {
   private readonly logger = new Logger(AdminProductService.name);
@@ -2556,11 +2577,11 @@ export class AdminProductService {
   ): Promise<void> {
     const offerData = {
       shipsFromCountryId: offer.shipsFromCountryId,
-      defaultTraderPrice: offer.defaultTraderPrice ?? null,
-      compareAtPrice: offer.compareAtPrice ?? null,
-      deliveryFeeOverride: offer.deliveryFeeOverride ?? null,
-      rtoFeeOverride: offer.rtoFeeOverride ?? null,
-      callcenterFeeOverride: offer.callcenterFeeOverride ?? null,
+      defaultTraderPrice: decimalOrNull(offer.defaultTraderPrice, 'Default price'),
+      compareAtPrice: decimalOrNull(offer.compareAtPrice, 'Compare-at price'),
+      deliveryFeeOverride: decimalOrNull(offer.deliveryFeeOverride, 'Delivery fee'),
+      rtoFeeOverride: decimalOrNull(offer.rtoFeeOverride, 'Return fee'),
+      callcenterFeeOverride: decimalOrNull(offer.callcenterFeeOverride, 'Call-center fee'),
       markupMinBp: offer.markupMinBp ?? null,
       markupMaxBp: offer.markupMaxBp ?? null,
       active: offer.active,
@@ -2675,9 +2696,19 @@ export class AdminProductService {
       const lane = laneOf(sku.saleType, merchantKey, sku.varietyKey);
       wanted.add(lane);
       const id = byKey.get(lane);
+      // Drop-shipping: the price is a MUST. Services (wholesale): optional.
+      if (
+        sku.saleType !== 'wholesale' &&
+        sku.traderPrice != null &&
+        sku.traderPrice.trim() === ''
+      ) {
+        throw AppException.validation(
+          'Enter a price for every Drop-shipping SKU — one of them is blank.',
+        );
+      }
       const skuData = {
         varietyJson: sku.varietyJson,
-        traderPrice: sku.traderPrice ?? null,
+        traderPrice: decimalOrNull(sku.traderPrice, 'SKU price'),
         // OMITTED, not defaulted, when the caller sent no traderId at all —
         // same shape as `stock` below. A save that doesn't mention this row's
         // trader must leave it alone; writing `null` here on every plain save

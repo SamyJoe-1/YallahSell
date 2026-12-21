@@ -17,7 +17,7 @@ import {
  * A sheet has many ways to be "not working" — expired credentials, the account
  * lost access, the tab was renamed, a mapped column vanished, one row has a bad
  * amount. A single red toast could never say WHICH. This dialog shows every
- * link in the chain the hourly cron depends on, each with its own verdict and,
+ * link in the chain the 30-minute sync depends on, each with its own verdict and,
  * on failure, the exact thing to fix. A connection is only polled while every
  * CRITICAL row is green — that is the "verified" badge.
  */
@@ -107,7 +107,7 @@ export function SheetChecklistDialog({
           >
             {verified ? (
               <>
-                <b>Verified.</b> The hourly sync is active
+                <b>Verified.</b> The 30-minute sync is active
                 {result.writerMode
                   ? `, writing back with the ${
                       result.writerMode === "service"
@@ -119,7 +119,7 @@ export function SheetChecklistDialog({
               </>
             ) : (
               <>
-                <b>Not verified — the hourly sync is paused.</b> Fix the red rows
+                <b>Not verified — the 30-minute sync is paused.</b> Fix the red rows
                 below and re-test.
               </>
             )}

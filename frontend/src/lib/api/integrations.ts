@@ -406,7 +406,7 @@ export interface TestResult {
   /** Google Sheet (054): the full checklist, one row per link in the chain. */
   checks?: SheetCheck[] | null;
   /** Google Sheet (054): true ⇒ every critical check passed; the connection
-   *  now carries the verified badge the hourly cron requires. */
+   *  now carries the verified badge the 30-minute sync requires. */
   verified?: boolean | null;
   /** Google Sheet (054): 'account' (merchant grant) | 'service' (platform). */
   writerMode?: string | null;

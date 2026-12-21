@@ -447,7 +447,7 @@ export class IntegrationVerifyService {
   /**
    * Google Sheets Test (054) — a full checklist, not one string.
    *
-   * Every link in the chain that the hourly cron depends on is checked in
+   * Every link in the chain that the 30-minute sync depends on is checked in
    * order, and each one names its OWN culprit on failure: linked account,
    * credentials, the link resolves to a real spreadsheet id, the account can
    * open it, the tab name matches, read access, WRITE access (the merchant's
@@ -496,7 +496,7 @@ export class IntegrationVerifyService {
       return {
         ok: verified,
         message: verified
-          ? 'Every check passed — this sheet is verified and the hourly sync is active.'
+          ? 'Every check passed — this sheet is verified and the 30-minute sync is active.'
           : (firstBad?.detail ?? 'Some checks did not pass — see the list.'),
         activated: false,
         headers: undefined,
