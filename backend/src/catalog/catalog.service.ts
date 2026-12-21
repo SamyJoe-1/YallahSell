@@ -156,6 +156,8 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
    *    rather than a permanent wrong price.
    */
   private static readonly HOME_TTL = 604_800; // 7d — 3 keys, republished on bump
+  /** How many Top Selling products lead the Featured listing (no badge filter). */
+  private static readonly TOP_PIN = 5;
   private static readonly LIST_TTL = 21_600; // 6h — unbounded keyspace, LRU-ish
   private static readonly COUNT_TTL = 21_600; // 6h — same keyspace as the lists
   private static readonly FACETS_TTL = 604_800; // 7d — 3 keys, changes monthly
@@ -482,32 +484,62 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     const where = this.buildWhere(args, searchIds);
     const orderBy = this.buildOrderBy(args.sort);
 
-    // Fetch one extra row to determine hasNextPage without a second query.
-    const take = args.limit + 1;
-
     // `page` wins over `after` when both are sent — see the field doc on
     // `ProductsArgs.page` for why a numbered jump needs OFFSET at all.
     const skip = args.page ? (args.page - 1) * args.limit : undefined;
+    const firstPage = !skip && !args.after;
+
+    // FEATURED RULE: with the default sort and NO badge filter, the first
+    // TOP_PIN results are Top Selling (chosen among whatever the other filters
+    // let through). With a badge filter the caller asked for one specific badge,
+    // so the pin is off and the order is just the shuffled `sort_order`.
+    // The virtual list is [pinned…] + [everything else, minus pinned]; pinned
+    // ids are re-derived (cached) on every page so page 2+ can exclude them.
+    const pinned =
+      args.sort === ProductSort.DEFAULT &&
+      !args.badges?.length &&
+      args.limit >= CatalogService.TOP_PIN
+        ? await this.pinnedIds(where)
+        : [];
+
+    const restBase: Prisma.ProductWhereInput = pinned.length
+      ? { AND: [where, { id: { notIn: pinned } }] }
+      : where;
     const cursorWhere =
       !skip && args.after ? this.buildCursorWhere(args.sort, args.after) : undefined;
+    const restWhere: Prisma.ProductWhereInput = cursorWhere
+      ? { AND: [restBase, cursorWhere] }
+      : restBase;
 
-    const finalWhere: Prisma.ProductWhereInput = cursorWhere
-      ? { AND: [where, cursorWhere] }
-      : where;
+    // Page 1 spends `pinned.length` of its slots on the pinned rows; later
+    // numbered pages are shifted by the same amount.
+    const restSize = firstPage ? args.limit - pinned.length : args.limit;
+    const restSkip = skip ? Math.max(0, skip - pinned.length) : undefined;
 
-    const [rows, totalCount] = await Promise.all([
+    const [pinnedRows, restRows, totalCount] = await Promise.all([
+      firstPage && pinned.length
+        ? this.db.product.findMany({
+            where: { id: { in: pinned } },
+            orderBy,
+            select: CARD_SELECT,
+          })
+        : Promise.resolve([]),
       this.db.product.findMany({
-        where: finalWhere,
+        where: restWhere,
         orderBy,
-        take,
-        ...(skip ? { skip } : {}),
+        // One extra row tells us hasNextPage without a second query.
+        take: restSize + 1,
+        ...(restSkip ? { skip: restSkip } : {}),
         select: CARD_SELECT,
       }),
       this.countFor(where),
     ]);
 
-    const hasNextPage = rows.length > args.limit;
-    const rowsPage = hasNextPage ? rows.slice(0, args.limit) : rows;
+    const hasNextPage = restRows.length > restSize;
+    const rowsPage = [
+      ...pinnedRows,
+      ...(hasNextPage ? restRows.slice(0, restSize) : restRows),
+    ];
     const last = rowsPage[rowsPage.length - 1];
 
     return {
@@ -526,6 +558,28 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
       // cached anyway.
       totalCountRounded: roundCount(totalCount),
     };
+  }
+
+  /**
+   * The Top Selling products that lead the Featured listing for this filter
+   * set: first TOP_PIN by the (shuffled) `sort_order`. Cache policy: key
+   * `catalog:v{ver}:pin:…`, TTL 6h (same combinatorial keyspace as the lists),
+   * invalidated by `bumpVersion('catalog')` — which a shuffle does.
+   */
+  private async pinnedIds(where: Prisma.ProductWhereInput): Promise<number[]> {
+    const badge =
+      (await this.sections.list()).find((s) => s.key === 'top_selling')
+        ?.badge ?? 'top_selling';
+    const key = await this.key(`pin:${badge}:${this.whereFingerprint(where)}`);
+    return this.cache.getOrLoad(key, CatalogService.LIST_TTL, async () => {
+      const rows = await this.db.product.findMany({
+        where: { AND: [where, { badge }] },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        take: CatalogService.TOP_PIN,
+        select: { id: true },
+      });
+      return rows.map((r) => r.id);
+    });
   }
 
   /**

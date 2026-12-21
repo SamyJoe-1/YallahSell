@@ -51,3 +51,33 @@ export async function setInHouseMerchants(ids: string): Promise<string[]> {
   );
   return setInHouseMerchants.ids;
 }
+
+export interface CatalogShuffleStatus {
+  lastShuffledAt: string | null;
+  trigger: "manual" | "monthly" | null;
+  nextAutoAt: string | null;
+  topCount: number;
+  intervalDays: number;
+}
+
+const SHUFFLE_FIELDS = `lastShuffledAt trigger nextAutoAt topCount intervalDays`;
+
+/** When the storefront product order was last re-dealt, and when it next will be. */
+export async function fetchCatalogShuffleStatus(): Promise<CatalogShuffleStatus> {
+  const { catalogShuffleStatus } = await gql<{ catalogShuffleStatus: CatalogShuffleStatus }>(
+    `query CatalogShuffleStatus { catalogShuffleStatus { ${SHUFFLE_FIELDS} } }`,
+    {},
+    { auth: true },
+  );
+  return catalogShuffleStatus;
+}
+
+/** Re-deal the storefront product order right now (home rails + All Products). */
+export async function shuffleCatalogOrder(): Promise<CatalogShuffleStatus> {
+  const { shuffleCatalogOrder } = await gql<{ shuffleCatalogOrder: CatalogShuffleStatus }>(
+    `mutation ShuffleCatalogOrder { shuffleCatalogOrder { ${SHUFFLE_FIELDS} } }`,
+    {},
+    { auth: true },
+  );
+  return shuffleCatalogOrder;
+}

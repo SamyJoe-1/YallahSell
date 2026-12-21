@@ -1728,6 +1728,14 @@ type CatalogFacets {
   minPrice: Int!
 }
 
+type CatalogShuffleStatusModel {
+  intervalDays: Int!
+  lastShuffledAt: DateTime
+  nextAutoAt: DateTime
+  topCount: Int!
+  trigger: String
+}
+
 input CategoryInput {
   active: Boolean! = true
   descriptionAr: String
@@ -4161,6 +4169,11 @@ type Mutation {
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
   """
   setWalletTxnStatus(input: SetWalletTxnStatusInput!): Boolean!
+
+  """
+  Re-deal the storefront product order: random for everything, with the first slots always Top Selling.
+  """
+  shuffleCatalogOrder: CatalogShuffleStatusModel!
   skuListAllocate(input: SkuListAllocateInput!): [SkuListEntry!]!
   skuListSetTotal(input: SkuListSetTotalInput!): SkuListEntry!
 
@@ -6079,6 +6092,7 @@ type Query {
   catalogProduct(locale: Locale! = en, slug: String!): ProductDetail
   catalogProducts(after: String, availableOnly: Boolean @deprecated(reason: "No longer has any effect."), badges: [String!], categories: [String!], collections: [String!], countries: [String!], fulfillmentTypes: [FulfillmentType!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, page: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
+  catalogShuffleStatus: CatalogShuffleStatusModel!
   catalogSitemapSlugs(afterId: Int! = 0, take: Int! = 1000): [SitemapEntry!]!
 
   """

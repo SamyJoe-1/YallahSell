@@ -8,6 +8,10 @@ import { CatalogCountsService } from './catalog.counts.service';
 import { ProductStatusService } from './product-status.service';
 import { CatalogResolver } from './catalog.resolver';
 import { StorefrontModule } from '../cache-admin/storefront.module';
+import { AuthModule } from '../auth/auth.module';
+import { AuthzModule } from '../authz/authz.module';
+import { CatalogShuffleService } from './catalog.shuffle.service';
+import { CatalogShuffleResolver } from './catalog.shuffle.resolver';
 
 /**
  * Public product catalog.
@@ -18,7 +22,7 @@ import { StorefrontModule } from '../cache-admin/storefront.module';
  * connection pool (see CatalogPrismaService).
  */
 @Module({
-  imports: [StorefrontModule],
+  imports: [StorefrontModule, AuthModule, AuthzModule],
   providers: [
     CatalogService,
     CatalogSearchService,
@@ -27,6 +31,8 @@ import { StorefrontModule } from '../cache-admin/storefront.module';
     CatalogSectionsService,
     CatalogCountsService,
     CatalogResolver,
+    CatalogShuffleService,
+    CatalogShuffleResolver,
     ProductStatusService,
   ],
   exports: [ProductStatusService, CatalogService, CatalogSearchService],

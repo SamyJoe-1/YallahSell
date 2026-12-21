@@ -2,6 +2,7 @@
 
 import { PlatformSettingsCard } from "@/components/dashboard/PlatformSettingsCard";
 import { InHouseMerchantsCard } from "@/components/dashboard/InHouseMerchantsCard";
+import { CatalogOrderCard } from "@/components/dashboard/CatalogOrderCard";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card";
 
@@ -34,6 +35,7 @@ export default function SettingsPage() {
         <>
           <PlatformSettingsCard />
           <InHouseMerchantsCard />
+          <CatalogOrderCard />
         </>
       ) : (
         <Card>
