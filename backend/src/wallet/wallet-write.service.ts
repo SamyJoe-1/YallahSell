@@ -918,10 +918,50 @@ export class WalletWriteService {
       throw AppException.validation('A wallet reset cannot be deleted.');
     }
 
-    await this.db.walletTxn.delete({ where: { id: txnId } });
+    // A live withdrawal / invoice payment IS money: Total Withdrawn is summed
+    // from these rows and the Available card was moved by them. Pruning one
+    // without backing its move out left the stored balance short by the amount
+    // while the export (summed from rows) was right — two different numbers.
+    // So its balance move is reversed in the SAME transaction, under the rollup
+    // lock, and the payment record behind it is rejected (never left "approved"
+    // with a missing transaction).
+    if (row.kind === 'payout' && row.status === 'approved') {
+      await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT user_id FROM wallet_rollup WHERE user_id = ${row.userId} FOR UPDATE`;
+        const live = await tx.walletTxn.findUnique({ where: { id: txnId } });
+        if (!live || live.status !== 'approved') return; // lost a race — nothing to back out
+        await this.applyRollupDelta(
+          tx,
+          live.userId,
+          { withdrawn: live.grossBase.negated() },
+          {
+            event: 'txn_corrected',
+            walletTxnId: null,
+            deltaSrc: live.grossSrc?.negated() ?? null,
+            currencyCode: live.currencyCode,
+            note: `Payout #${txnId} deleted — balance restored`,
+            actorId,
+          },
+        );
+        await tx.walletInvoicePayment.updateMany({
+          where: { walletTxnId: txnId },
+          data: {
+            status: 'rejected',
+            note: 'Deleted',
+            decidedBy: actorId,
+            decidedAt: new Date(),
+          },
+        });
+        await tx.walletTxn.delete({ where: { id: txnId } });
+      });
+      await this.cache.del(walletOverviewKey(row.userId));
+      await this.cache.bumpVersion(INVOICES_LIST_NS);
+    } else {
+      await this.db.walletTxn.delete({ where: { id: txnId } });
+    }
     // The row itself is gone from every page it could appear on — the admin
-    // feed AND the caller's own grid. Balances are untouched (see the class
-    // doc above), so no `walletOverviewKey` invalidation is needed here.
+    // feed AND the caller's own grid. An order row's balance stays (see the
+    // class doc above); a payout's was restored just above.
     await this.wallet.invalidateLists();
 
     this.activity.record({

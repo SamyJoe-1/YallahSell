@@ -41,6 +41,8 @@
     "orders:repoint-profile": "ts-node -r tsconfig-paths/register src/cli/repoint-fee-profile.ts",
     "orders:repoint-profile:prod": "node dist/src/cli/repoint-fee-profile.js",
     "wallet:recalc": "node dist/src/cli/wallet-recalc.js",
+    "wallet:restore-withdrawal:dev": "ts-node -r tsconfig-paths/register src/cli/wallet-restore-deleted-withdrawal.ts",
+    "wallet:restore-withdrawal": "node dist/src/cli/wallet-restore-deleted-withdrawal.js",
     "wallet:recalc:dev": "ts-node -r tsconfig-paths/register src/cli/wallet-recalc.ts",
     "orders:recalc-finance:prod": "node dist/src/cli/recalc-finance.js",
     "orders:resettle-lift:prod": "node dist/src/cli/resettle-lift.js",
