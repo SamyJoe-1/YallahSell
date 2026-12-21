@@ -85,6 +85,7 @@ const CONTEXT_SELECT = {
   clientAddress: true,
   clientCity: true,
   clientCityId: true,
+  clientAreaId: true,
   /// Needed by the notification addressed arm: the assigned agent is one of the
   /// two people an order event is delivered to by name.
   agentId: true,
@@ -205,6 +206,34 @@ export class OrderMutationsService {
     // Leaving `wfd` is the first logistics move unless a dispatch-stage advance
     // already was — only-if-NULL, so it cannot be one combined update.
     if (from === 'wfd') await this.stampShipHandled(tx, order.id, now);
+  }
+
+  /**
+   * City + area must be set before an order is confirmed or sent to WFD.
+   * The area is only demanded when the city HAS active areas (idx_areas_city),
+   * otherwise a city without an area list would block its orders forever.
+   */
+  private async assertPlace(
+    tx: Tx,
+    order: { clientCityId: bigint | null; clientAreaId: bigint | null },
+    verb: string,
+  ): Promise<void> {
+    const missing: string[] = [];
+    if (!order.clientCityId) {
+      missing.push('city');
+    } else if (!order.clientAreaId) {
+      const hasAreas = await tx.area.findFirst({
+        where: { cityId: order.clientCityId, active: true, deletedAt: null },
+        select: { id: true },
+      });
+      if (hasAreas) missing.push('area');
+    }
+    if (missing.length > 0) {
+      throw AppException.validation(
+        `Cannot ${verb} — set the ${missing.join(' and ')} first`,
+        { field: missing[0], missing, rule: 'place_required' },
+      );
+    }
   }
 
   /** 095 — first logistics move after `wfd`. Idempotent (only fills NULL). */
@@ -389,8 +418,6 @@ export class OrderMutationsService {
             const missing: string[] = [];
             if (blank(order.clientPhone)) missing.push('phone');
             if (!order.countryId) missing.push('country');
-            if (!order.clientCityId && blank(order.clientCity))
-              missing.push('city');
             if (blank(order.clientAddress)) missing.push('address');
             if (missing.length > 0) {
               throw AppException.validation(
@@ -409,6 +436,17 @@ export class OrderMutationsService {
                 { field: 'price', rule: 'zero_price' },
               );
             }
+          }
+          // ▲ PLACE CHECKPOINT (confirmed AND wfd). A real city from the list and,
+          // when that city has areas, one of them. Free-text cities (unmatched
+          // imports) do not count: nobody can route them. WFD re-checks because
+          // orders confirmed before this rule existed can still reach it.
+          if (to === 'confirmed' || to === 'wfd') {
+            await this.assertPlace(
+              tx,
+              order,
+              to === 'confirmed' ? 'confirm' : 'move to WFD',
+            );
           }
           if (to === 'cancelled' && !cancelReasonId) {
               throw AppException.validation(
