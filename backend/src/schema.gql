@@ -4209,12 +4209,6 @@ type Mutation {
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
   uploadBanner(input: UploadBannerInput!): UploadedMediaModel!
   uploadInvoiceProof(input: UploadInvoiceProofInput!): UploadedMediaModel!
-
-  """
-  Several proofs, stored as ONE zip so the record still holds one path. Each
-  file passes the same checks as a single proof, and the 8MB cap is on the
-  total (the JSON body limit allows no more).
-  """
   uploadInvoiceProofBundle(input: UploadInvoiceProofBundleInput!): UploadedMediaModel!
   uploadMedia(input: UploadMediaInput!): UploadedMediaModel!
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
@@ -8255,9 +8249,6 @@ input UploadBannerInput {
   filename: String!
 }
 
-"""
-Two or more proofs for ONE record; a single file uses `uploadInvoiceProof`.
-"""
 input UploadInvoiceProofBundleInput {
   files: [UploadInvoiceProofInput!]!
 }

@@ -7,6 +7,7 @@ import { TUTORIAL_VIDEOS } from "@/lib/tutorial-videos";
 export const metadata: Metadata = {
   title: "Create account",
   description: "Create your YallahSell account in a few steps.",
+  robots: { index: false, follow: false },
 };
 
 /**

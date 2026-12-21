@@ -1,0 +1,257 @@
+/**
+ * Available Balance on a wallet that was reset: the local-money figure must be
+ * converted at the rate of the rows SINCE the reset. Rows a reset cancelled
+ * (including old ones saved 1 SAR = 1 USD) must not move it.
+ */
+import { Prisma } from '../prisma/catalog/generated';
+import { WalletService } from './wallet.service';
+
+jest.mock('../cache/stamped', () => ({
+  getOrLoadStamped: (
+    _c: unknown,
+    _k: unknown,
+    _t: unknown,
+    _s: unknown,
+    load: () => unknown,
+  ) => load(),
+  nsStamp: () => undefined,
+}));
+
+const D = Prisma.Decimal;
+const USER = 34n;
+
+interface Row {
+  id: bigint;
+  userId: bigint;
+  kind: string;
+  status: string;
+  grossSrc: Prisma.Decimal;
+  grossBase: Prisma.Decimal;
+  currencyCode: string | null;
+  note: string | null;
+  decidedBy: bigint | null;
+  decidedAt: Date | null;
+  createdAt: Date;
+}
+
+type Cond = { gt?: bigint | Date; not?: unknown };
+
+function matches(row: Row, where: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([key, want]) => {
+    const got = row[key as keyof Row];
+    if (want !== null && typeof want === 'object') {
+      const c = want as Cond;
+      if ('gt' in c) return got !== null && (got as bigint) > (c.gt as bigint);
+      if ('not' in c) return got !== c.not;
+      throw new Error(`fake db: unsupported filter on ${key}`);
+    }
+    return got === want;
+  });
+}
+
+let nextId = 1n;
+function row(
+  kind: string,
+  src: number | string,
+  base: number | string,
+  extra: Partial<Row> = {},
+): Row {
+  const id = nextId++;
+  return {
+    id,
+    userId: USER,
+    kind,
+    status: 'approved',
+    grossSrc: new D(src),
+    grossBase: new D(base),
+    currencyCode: 'SAR',
+    note: null,
+    decidedBy: 1n,
+    decidedAt: new Date(Number(id) * 1000),
+    createdAt: new Date(Number(id) * 1000),
+    ...extra,
+  };
+}
+const reset = (amount: number | string): Row =>
+  row('adjustment', amount, amount, { currencyCode: 'USD' });
+
+/** `balance` is the stored USD balance (`wallet_rollup.withdrawn_base`). */
+async function card(
+  rows: Row[],
+  balance: number | string,
+  wasReset = true,
+): Promise<string> {
+  const walletTxn = {
+    findFirst: ({
+      where,
+      orderBy,
+    }: {
+      where: Record<string, unknown>;
+      orderBy: Record<string, 'desc'>;
+    }) => {
+      const key = Object.keys(orderBy)[0] as 'id' | 'decidedAt';
+      const hit = rows
+        .filter((r) => matches(r, where))
+        .sort((a, b) => Number(b[key]) - Number(a[key]));
+      return Promise.resolve(hit[0] ?? null);
+    },
+    groupBy: ({ where }: { where: Record<string, unknown> }) => {
+      const groups = new Map<string, Row[]>();
+      for (const r of rows.filter((x) => matches(x, where))) {
+        const code = r.currencyCode as string;
+        groups.set(code, [...(groups.get(code) ?? []), r]);
+      }
+      return Promise.resolve(
+        [...groups].map(([currencyCode, list]) => ({
+          currencyCode,
+          _sum: {
+            grossSrc: list.reduce((s, r) => s.add(r.grossSrc), new D(0)),
+            grossBase: list.reduce((s, r) => s.add(r.grossBase), new D(0)),
+          },
+        })),
+      );
+    },
+  };
+  const db = {
+    walletTxn,
+    walletRollup: {
+      findUnique: () =>
+        Promise.resolve({
+          withdrawnBase: new D(balance),
+          pendingBase: new D(0),
+          ver: 1n,
+        }),
+    },
+    order: { groupBy: () => Promise.resolve([]) },
+  };
+  const none = { base: new D(0), local: { amount: '0.00', currency: 'USD' } };
+  const service = new WalletService(db as never, {} as never, {} as never);
+  Object.assign(service, {
+    lifetime: () =>
+      Promise.resolve({
+        withdrawals: none,
+        fees: none,
+        commission: none,
+        manual: none,
+        wasReset,
+      }),
+  });
+  const o = await service.overview({ id: USER, canViewAll: false });
+  return `${o.withdrawnLocal} ${o.withdrawnCurrency}`;
+}
+
+/** Wallet #34 as it stood on 2026-12-20, before the last reset. */
+const history = (): Row[] => [
+  row('payout', '4469.75', '4469.75'),
+  row('order', '154.50', '41.20', { status: 'rejected' }),
+  row('adjustment', '-226.75', '-226.75', { currencyCode: 'USD' }),
+  row('compensate', 120, 32),
+  reset(-32),
+  row('compensate', 10, '2.67'),
+  row('compensate', 12, '3.20'),
+];
+
+describe('Available Balance after a wallet reset', () => {
+  beforeEach(() => {
+    nextId = 1n;
+  });
+
+  it('shows the 22 SAR that was added, not a rate blended with old rows', async () => {
+    expect(await card(history(), '5.87')).toBe('22.00 SAR');
+  });
+
+  it('counts only from the LAST reset (the reproduction steps)', async () => {
+    const rows = [...history(), reset('-5.87'), row('compensate', 22, '5.87')];
+    expect(await card(rows, '5.87')).toBe('22.00 SAR');
+  });
+
+  it('applies deductions made after the reset', async () => {
+    const rows = [
+      row('payout', 1000, 1000),
+      reset(-1000),
+      row('compensate', 75, 20),
+      row('deduct', -30, -8),
+    ];
+    expect(await card(rows, 12)).toBe('45.00 SAR');
+  });
+
+  it('falls back to USD when nothing local happened since the reset', async () => {
+    expect(await card([row('payout', 1000, 1000), reset(-1000)], 5)).toBe(
+      '5.00 USD',
+    );
+  });
+
+  it('falls back to USD when the currencies since the reset are mixed', async () => {
+    const rows = [
+      reset(-1),
+      row('compensate', 75, 20),
+      row('compensate', 100, '27.25', { currencyCode: 'AED' }),
+    ];
+    expect(await card(rows, '47.25')).toBe('47.25 USD');
+  });
+
+  it('never invents a 1:1 rate when one side nets to zero', async () => {
+    const rows = [
+      reset(-1),
+      row('compensate', 75, 20),
+      row('deduct', -75, '-19.50'),
+    ];
+    expect(await card(rows, '0.50')).toBe('0.50 USD');
+  });
+
+  it('also cuts at a reset that only rejected held orders', async () => {
+    const rows = [
+      row('payout', 4469, 4469),
+      row('order', 100, '26.67', {
+        status: 'rejected',
+        note: 'reset',
+        decidedAt: new Date(2500),
+      }),
+      row('compensate', 75, 20),
+    ];
+    expect(await card(rows, 20)).toBe('75.00 SAR');
+  });
+
+  it("ignores another merchant's reset", async () => {
+    const rows = [
+      reset(-1),
+      row('compensate', 75, 20),
+      row('adjustment', -5, -5, { userId: 99n, currencyCode: 'USD' }),
+    ];
+    expect(await card(rows, 20)).toBe('75.00 SAR');
+  });
+
+  it('leaves a wallet that was never reset on its old path', async () => {
+    // wasReset=false: the figure comes from the lifetime totals, not from rows.
+    expect(await card([row('compensate', 75, 20)], 20, false)).toBe(
+      '0.00 USD',
+    );
+  });
+
+  it('matches balance × rate over 500 random histories', async () => {
+    let seed = 7;
+    const rand = (n: number): number => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    for (let i = 0; i < 500; i++) {
+      nextId = 1n;
+      const rows: Row[] = [];
+      // Junk before the reset at any rate, several resets allowed.
+      for (let j = rand(8); j > 0; j--) {
+        rows.push(row('compensate', 1 + rand(5000), 1 + rand(5000)));
+        if (rand(3) === 0) rows.push(reset(-1));
+      }
+      rows.push(reset(-1));
+      let usd = 0;
+      for (let j = 1 + rand(6); j > 0; j--) {
+        const v = 1 + rand(900);
+        usd += v;
+        rows.push(row('compensate', new D(v).mul('3.75').toFixed(2), v));
+      }
+      expect(await card(rows, usd)).toBe(
+        `${new D(usd).mul('3.75').toFixed(2)} SAR`,
+      );
+    }
+  });
+});

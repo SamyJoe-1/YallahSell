@@ -1054,6 +1054,9 @@ export class WalletService {
   ): Promise<{ amount: string; currency: string }> {
     const usd = { amount: base.toFixed(2), currency: 'USD' };
     if (base.isZero()) return usd;
+    // The approved balance starts again at a reset, so only rows after the last
+    // one may set the rate: cancelled history (any rate) must not move it.
+    const since = status === 'approved' ? await this.sinceReset(userId) : {};
     const groups = await this.db.walletTxn.groupBy({
       by: ['currencyCode'],
       where: {
@@ -1061,6 +1064,7 @@ export class WalletService {
         status,
         kind: { not: 'adjustment' },
         currencyCode: { not: null },
+        ...since,
       },
       _sum: { grossBase: true, grossSrc: true },
     });
@@ -1068,8 +1072,42 @@ export class WalletService {
     if (groups.length !== 1 || !only?.currencyCode) return usd;
     const b = only._sum.grossBase ?? ZERO;
     const s = only._sum.grossSrc ?? ZERO;
-    const rate = b.isZero() || s.isZero() ? new D(1) : s.div(b).abs();
+    // One side netting to zero gives no rate; 1:1 would be an invented one.
+    if (b.isZero() || s.isZero()) return usd;
+    const rate = s.div(b).abs();
     return { amount: base.mul(rate).toFixed(2), currency: only.currencyCode };
+  }
+
+  /**
+   * Filter for "written after this wallet's last reset". A reset leaves its own
+   * `adjustment` row; one that only had held money to clear leaves just the
+   * order rows it rejected. Empty for a wallet that was never reset.
+   */
+  private async sinceReset(
+    userId: bigint,
+  ): Promise<Prisma.WalletTxnWhereInput> {
+    const [zeroed, held] = await Promise.all([
+      this.db.walletTxn.findFirst({
+        where: { userId, kind: 'adjustment' },
+        orderBy: { id: 'desc' },
+        select: { id: true },
+      }),
+      this.db.walletTxn.findFirst({
+        where: {
+          userId,
+          kind: 'order',
+          status: 'rejected',
+          note: 'reset',
+          decidedBy: { not: null },
+        },
+        orderBy: { decidedAt: 'desc' },
+        select: { decidedAt: true },
+      }),
+    ]);
+    return {
+      ...(zeroed ? { id: { gt: zeroed.id } } : {}),
+      ...(held?.decidedAt ? { createdAt: { gt: held.decidedAt } } : {}),
+    };
   }
 
   /**

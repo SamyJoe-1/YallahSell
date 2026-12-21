@@ -25,18 +25,14 @@ const AI_CRAWLERS = [
 ];
 
 /**
- * Authenticated and operator-only surfaces. Not access control — robots.txt is
- * publicly readable and advisory — just crawl-budget hygiene, backed by real
- * auth on the routes themselves.
+ * /dashboard and the auth pages are NOT blocked here on purpose. Blocking them
+ * makes Search Console report "Blocked by robots.txt" (a failed validation) and
+ * stops Google from ever seeing their `noindex`. They stay out of the index via
+ * `robots: noindex` on the pages themselves, backed by real auth.
+ *
+ * Only the temporary content editor stays disallowed (also noindex'd).
  */
-const DISALLOW = [
-  "/dashboard",
-  "/login",
-  "/register",
-  "/forgot-password",
-  // Temporary content editor. Also noindex'd on the page itself.
-  "/home/mdf",
-];
+const DISALLOW = ["/home/mdf"];
 
 export default function robots(): MetadataRoute.Robots {
   return {

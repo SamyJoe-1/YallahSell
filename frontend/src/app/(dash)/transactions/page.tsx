@@ -75,6 +75,21 @@ const ELIGIBLE: Record<TxnAction, (r: WalletTxnRow) => boolean> = {
   delete: (r) => r.kind !== "compensate" && r.kind !== "deduct" && r.kind !== "adjustment",
 };
 
+/** Why this row does not qualify for the action, in words the user can act on. */
+function skipReason(r: WalletTxnRow, action: TxnAction): string {
+  if (r.kind === "compensate" || r.kind === "deduct") {
+    return "Compensations and deductions can't be changed or deleted. To undo one, create the opposite one with New transaction.";
+  }
+  if (action === "delete") return "A wallet reset can't be deleted.";
+  if (r.kind !== "order") return "Only order transactions can be approved, rejected or set to pending.";
+  if (action === "pending") return "Only orders approved in the last 7 days can go back to pending.";
+  return "Only pending transactions can be approved or rejected.";
+}
+
+/** Each distinct reason once, for the rows the action leaves out. */
+const skipReasons = (rows: WalletTxnRow[], action: TxnAction): string =>
+  [...new Set(rows.filter((r) => !ELIGIBLE[action](r)).map((r) => skipReason(r, action)))].join(" ");
+
 const NEXT_STATUS = {
   approve: "approved",
   reject: "rejected",
@@ -156,7 +171,7 @@ export default function TransactionsPage() {
     const skipped = rows.length - targets.length;
 
     if (targets.length === 0) {
-      notify.info(`Nothing to ${META[action].verb.toLowerCase()} — ${skipped} skipped.`);
+      notify.info(`Nothing to ${META[action].verb.toLowerCase()}. ${skipReasons(rows, action)}`);
       return;
     }
 
@@ -172,8 +187,9 @@ export default function TransactionsPage() {
 
     const parts = [`${META[action].past} ${ok}`];
     if (skipped) parts.push(`skipped ${skipped}`);
+    const why = skipped ? ` ${skipReasons(rows, action)}` : "";
     if (failed) parts.push(`${failed} failed`);
-    (failed ? notify.warning : notify.success)(parts.join(" · ") + ".");
+    (failed ? notify.warning : notify.success)(parts.join(" · ") + "." + why);
     refresh();
   }, [confirm, refresh]);
 
@@ -601,6 +617,9 @@ export default function TransactionsPage() {
                   </>
                 )}
                 .
+                {skippedCount > 0 && (
+                  <span className="mt-2 block">{skipReasons(confirm.rows, confirm.action)}</span>
+                )}
                 {confirm.action === "delete" && (
                   <div className="mt-1">
                     Deleted rows are gone permanently; balances are{" "}

@@ -4,6 +4,7 @@ import { QueryParkScript } from "@/components/shell/QueryParkScript";
 
 export const metadata: Metadata = {
   title: "Dashboard",
+  robots: { index: false, follow: false },
 };
 
 /** Every /dashboard/* page renders inside the shell (sidebar + navbar). */
