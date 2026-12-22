@@ -108,7 +108,7 @@ export async function PostView({ locale, slug }: { locale: Locale; slug: string 
                 "slot" in p ? (
                   <AdSlot key={`s${i}`} slot={p.slot} config={ads} locale={locale} className="my-10" />
                 ) : (
-                  <div key={`h${i}`} dangerouslySetInnerHTML={{ __html: p.html }} />
+                  <div key={`h${i}`} className="prose-part" dangerouslySetInnerHTML={{ __html: p.html }} />
                 ),
               )}
             </div>

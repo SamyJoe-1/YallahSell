@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SERVICE_SLUGS, isServiceSlug } from "@/lib/marketing/content";
 import { ServiceDetail } from "@/components/marketing/ServiceDetail";
+import { ServiceGuide } from "@/components/marketing/ServiceGuide";
 import { servicePageMetadata } from "@/lib/marketing/page-meta";
 import { serviceJsonLd } from "@/lib/marketing/page-schema";
 
@@ -46,7 +47,9 @@ export default async function ArabicServicePage({ params }: { params: Promise<Pa
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serviceJsonLd(slug, "ar") }}
       />
-      <ServiceDetail slug={slug} />
+      <ServiceDetail slug={slug}>
+        <ServiceGuide slug={slug} locale="ar" />
+      </ServiceDetail>
     </>
   );
 }

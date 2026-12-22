@@ -56,6 +56,8 @@
     "blog:generate": "prisma generate --config prisma.blog.config.ts",
     "blog:migrate": "node scripts/blog-migrate.mjs",
     "blog:migrate:status": "node scripts/blog-migrate.mjs --status",
+    "blog:articles": "node dist/src/cli/blog-articles.js",
+    "blog:articles:dev": "ts-node -r tsconfig-paths/register src/cli/blog-articles.ts",
     "catalog:migrate": "node scripts/catalog-migrate.mjs",
     "catalog:migrate:status": "node scripts/catalog-migrate.mjs --status",
     "demo:build": "node scripts/demo-data/build.mjs",

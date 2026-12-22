@@ -8,7 +8,14 @@ import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/marketing/Reveal";
 
 /** Detail page body for a single service (localized client-side like home). */
-export function ServiceDetail({ slug }: { slug: ServiceSlug }) {
+export function ServiceDetail({
+  slug,
+  children,
+}: {
+  slug: ServiceSlug;
+  /** Server-rendered long-form copy, shown between the features and the CTA. */
+  children?: React.ReactNode;
+}) {
   const c = useMarketing();
   const page = c.servicePages[slug];
   const Icon = SERVICE_ICONS[slug];
@@ -64,6 +71,8 @@ export function ServiceDetail({ slug }: { slug: ServiceSlug }) {
           </ul>
         </div>
       </section>
+
+      {children}
 
       {/* CTA + cross-links */}
       <section aria-label={c.servicePage.ctaTitle} className="mk-section pt-0">

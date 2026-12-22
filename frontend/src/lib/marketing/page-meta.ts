@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import type { Locale } from "@/lib/i18n";
-import { SITE, type SeoKey } from "@/lib/marketing/content";
+import { SITE, type SeoKey, type ServiceSlug } from "@/lib/marketing/content";
 import { MARKETING } from "@/lib/marketing/content-data";
+import { SERVICE_GUIDES } from "@/lib/marketing/service-guides";
 import { absoluteUrl, alternatesFor } from "@/lib/marketing/routes";
 import { OG_IMAGE, TWITTER_IMAGE } from "@/lib/marketing/og-meta";
 
@@ -58,14 +59,14 @@ export function pageMetadata(opts: {
  * itself rather than from the `seo` block — see the note on `SeoKey`.
  */
 export function servicePageMetadata(opts: {
-  slug: string;
+  slug: ServiceSlug;
   locale: Locale;
 }): Metadata {
   const { slug, locale } = opts;
   const c = MARKETING[locale];
-  const page = c.servicePages[slug as keyof typeof c.servicePages];
+  const page = c.servicePages[slug];
   const path = `/services/${slug}`;
-  const title = `${page.name} — ${page.headline}`;
+  const title = SERVICE_GUIDES[slug]?.[locale].metaTitle ?? `${page.name} — ${page.headline}`;
 
   return {
     title: { absolute: title },
