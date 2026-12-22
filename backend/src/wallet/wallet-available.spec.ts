@@ -84,6 +84,7 @@ async function overview(
   rows: Row[],
   balance: number | string,
   paidCod = 0,
+  hold: string | null = null,
 ): Promise<Awaited<ReturnType<WalletService['overview']>>> {
   const walletTxn = {
     findFirst: ({
@@ -125,6 +126,16 @@ async function overview(
           pendingBase: new D(0),
           ver: 1n,
         }),
+    },
+    walletHold: {
+      findUnique: () =>
+        Promise.resolve(
+          hold && {
+            amountSrc: new D(hold),
+            currencyCode: 'SAR',
+            amountBase: new D(hold).div('3.75').toDecimalPlaces(2),
+          },
+        ),
     },
     order: {
       groupBy: () =>
@@ -307,5 +318,36 @@ describe('Available Balance on a wallet that was never reset', () => {
     const o = await overview([row('order', '-77.43', '-20.65')], '-20.65');
     expect(o.isInvoice).toBe(true);
     expect(`${o.invoiceAmount} ${o.invoiceCurrency}`).toBe('77.43 SAR');
+  });
+});
+
+describe('Available Balance with a hold (143)', () => {
+  beforeEach(() => {
+    nextId = 1n;
+  });
+
+  it('is the balance minus the hold, and says what is held', async () => {
+    const o = await overview([row('order', 7500, 2000)], 2000, 0, '1875');
+    expect(`${o.withdrawnLocal} ${o.withdrawnCurrency}`).toBe('5625.00 SAR');
+    expect(o.withdrawnBase).toBe('1500.00');
+    expect(o.holdLocal).toBe('1875.00');
+    expect(o.balanceLocal).toBe('7500.00');
+  });
+
+  it('works on a wallet that was reset', async () => {
+    const rows = [
+      row('payout', 1000, 1000),
+      reset(-1000),
+      row('compensate', 75, 20),
+    ];
+    const o = await overview(rows, 20, 0, '30');
+    expect(`${o.withdrawnLocal} ${o.withdrawnCurrency}`).toBe('45.00 SAR');
+    expect(o.withdrawnBase).toBe('12.00');
+  });
+
+  it('leaves an invoice alone', async () => {
+    const o = await overview([row('order', -100, '-26.67')], '-26.67', 0, '30');
+    expect(o.isInvoice).toBe(true);
+    expect(`${o.invoiceAmount} ${o.invoiceCurrency}`).toBe('100.00 SAR');
   });
 });

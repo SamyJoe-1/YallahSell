@@ -125,7 +125,7 @@ registerEnumType(WalletTxnStatusGql, {
 export class WalletOverviewModel {
   /** Card 1 — Σ settled money an accountant has parked. USD, decimal string. */
   @Field() pendingBase!: string;
-  /** Card 2 — Σ settled money an accountant has approved. USD. */
+  /** Card 2 — Σ settled money an accountant has approved, minus the hold (143). USD. */
   @Field() withdrawnBase!: string;
   /** Card 3 — Σ projected payout of the owner's OPEN finance orders. USD. */
   @Field() estimatedBase!: string;
@@ -159,6 +159,10 @@ export class WalletOverviewModel {
   @Field(() => String, { nullable: true }) pendingCurrency?: string | null;
   @Field(() => String, { nullable: true }) withdrawnLocal?: string | null;
   @Field(() => String, { nullable: true }) withdrawnCurrency?: string | null;
+  /** 143 — the hold on this wallet, in `withdrawnCurrency`. Null = no hold. */
+  @Field(() => String, { nullable: true }) holdLocal?: string | null;
+  /** 143 — the balance BEFORE the hold, in `withdrawnCurrency`. */
+  @Field(() => String, { nullable: true }) balanceLocal?: string | null;
   @Field(() => String, { nullable: true }) estimatedLocal?: string | null;
   @Field(() => String, { nullable: true }) estimatedCurrency?: string | null;
 

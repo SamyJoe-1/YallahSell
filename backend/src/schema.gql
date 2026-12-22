@@ -4166,6 +4166,11 @@ type Mutation {
   setTraderWalletTxnStatus(input: SetTraderWalletTxnStatusInput!): Boolean!
 
   """
+  Hold part of a merchant balance so it cannot be withdrawn (143). The amount replaces the old hold; "0" removes it. Moves no money.
+  """
+  setWalletHold(input: SetWalletHoldInput!): Boolean!
+
+  """
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
   """
   setWalletTxnStatus(input: SetWalletTxnStatusInput!): Boolean!
@@ -7165,6 +7170,12 @@ input SetUserRolesInput {
   userId: ID!
 }
 
+input SetWalletHoldInput {
+  amount: String!
+  currencyCode: String!
+  userId: ID!
+}
+
 input SetWalletTxnStatusInput {
   note: String
   status: WalletTxnStatus!
@@ -8436,6 +8447,7 @@ enum WalletDocType {
 }
 
 type WalletOverview {
+  balanceLocal: String
   baseCurrency: String!
   displayCurrencyCode: String
   estimatedBase: String!
@@ -8444,6 +8456,7 @@ type WalletOverview {
   feesBase: String!
   feesCurrency: String
   feesLocal: String
+  holdLocal: String
   invoiceAmount: String!
   invoiceCurrency: String!
   isInvoice: Boolean!

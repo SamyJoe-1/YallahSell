@@ -16,6 +16,8 @@ import { WalletStatementService } from './wallet-statement.service';
 import { WalletCorrectionService } from './wallet-correction.service';
 import { ExportJobModel } from '../admin/admin.models';
 import { CreateManualWalletTxnInput, WalletCurrencyModel } from './manual-txn';
+import { SetWalletHoldInput } from './wallet-hold';
+import { WalletHoldService } from './wallet-hold.service';
 import {
   SetWalletTxnStatusInput,
   WalletCountryModel,
@@ -57,6 +59,7 @@ export class WalletResolver {
     private readonly authz: AuthzService,
     private readonly statements: WalletStatementService,
     private readonly corrections: WalletCorrectionService,
+    private readonly holds: WalletHoldService,
     private readonly scope: MerchantScopeService,
     private readonly modules: ModuleRef,
   ) {}
@@ -247,6 +250,19 @@ export class WalletResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
     return (await this.write.createManual(input, me.id)).toString();
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'Hold part of a merchant balance so it cannot be withdrawn (143). The amount replaces the old hold; "0" removes it. Moves no money.',
+  })
+  @Permissions('wallet.review')
+  async setWalletHold(
+    @Args('input') input: SetWalletHoldInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.holds.set(input, me.id);
+    return true;
   }
 
   @Mutation(() => Boolean, {

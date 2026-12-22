@@ -37,6 +37,7 @@ import { bankLabel } from '../invoices/bank-fields';
 import { paymentEditDeadline } from '../invoices/payment-edit';
 import { liveRates } from '../common/db/live-rates';
 import { detailsOf, isManualKind, manualLabel } from './manual-txn';
+import { afterHold, type BalanceView, type PayoutRate } from './wallet-hold';
 
 /** The slice of a withdrawal / invoice payment the GRID needs per row. */
 interface RowPayment {
@@ -190,20 +191,18 @@ export class WalletService {
         // is checked against. Never derive it from the other cards: a paid
         // invoice, a rejected or edited payout and a wallet reset all move the
         // balance without moving Total Orders or Total Fees.
-        const withdrawnBase = rollup?.withdrawnBase ?? ZERO;
-        const isInvoice = withdrawnBase.isNegative();
-        const withdrawnView = await this.localViewOfTxns(
+        const { balance, available } = await this.availableView(
           userId,
-          'approved',
-          withdrawnBase,
+          rollup?.withdrawnBase ?? ZERO,
         );
+        const isInvoice = balance.base.isNegative();
         // Currency of the debt — resolved ONLY when there is one, so the
         // common positive-balance load pays nothing. Duplicates
         // InvoicesService.resolveCurrencies deliberately: importing that here
         // would make WalletModule depend on InvoicesModule, which depends back
         // on WalletModule for the payout hook.
         const inv = isInvoice
-          ? await this.resolveInvoiceView(userId, withdrawnBase)
+          ? await this.resolveInvoiceView(userId, balance.base)
           : { amount: '0.00', currency: 'USD' };
 
         const estimatedView = totalOrders;
@@ -213,8 +212,10 @@ export class WalletService {
         return {
           pendingLocal: pendingView.amount,
           pendingCurrency: pendingView.currency,
-          withdrawnLocal: withdrawnView.amount,
-          withdrawnCurrency: withdrawnView.currency,
+          withdrawnLocal: available.src.toFixed(2),
+          withdrawnCurrency: balance.currency,
+          holdLocal: available.holdSrc?.toFixed(2) ?? null,
+          balanceLocal: balance.src.toFixed(2),
           estimatedLocal: estimatedView.amount,
           estimatedCurrency: estimatedView.currency,
           unpaidBase: unpaidBase.toFixed(2),
@@ -227,7 +228,7 @@ export class WalletService {
           feesLocal: fees.local.amount,
           feesCurrency: fees.local.currency,
           pendingBase: pendingBase.toFixed(2),
-          withdrawnBase: withdrawnBase.toFixed(2),
+          withdrawnBase: available.base.toFixed(2),
           // Total Orders card (paid delivered COD) — field kept as estimated*.
           estimatedBase: totalOrders.base.toFixed(2),
           baseCurrency: 'USD',
@@ -987,7 +988,15 @@ export class WalletService {
     userId: bigint,
     withdrawnBase: Prisma.Decimal,
   ): Promise<{ amount: string; currency: string }> {
-    const outstandingBase = withdrawnBase.negated();
+    const { currency, blendedRate } = await this.payoutRate(userId);
+    return {
+      amount: withdrawnBase.negated().mul(blendedRate).toFixed(2),
+      currency,
+    };
+  }
+
+  /** The one-wallet twin of `InvoicesService.resolveCurrencies`. */
+  private async payoutRate(userId: bigint): Promise<PayoutRate> {
     const groups = await this.db.walletTxn.groupBy({
       by: ['currencyCode'],
       where: { userId, status: 'approved', currencyCode: { not: null } },
@@ -996,14 +1005,123 @@ export class WalletService {
     const only = groups[0];
     const currency = only?.currencyCode;
     if (groups.length !== 1 || !currency) {
-      return { amount: outstandingBase.toFixed(2), currency: 'USD' };
+      return { currency: 'USD', blendedRate: new D(1) };
     }
     const base = only._sum.grossBase ?? ZERO;
     const src = only._sum.grossSrc ?? ZERO;
-    const rate = base.isZero() || src.isZero() ? new D(1) : src.div(base).abs();
     return {
-      amount: outstandingBase.mul(rate).toFixed(2),
       currency,
+      blendedRate:
+        base.isZero() || src.isZero() ? new D(1) : src.div(base).abs(),
+    };
+  }
+
+  /** The stored balance as the card shows it, BEFORE any hold. */
+  async balanceView(userId: bigint, base?: Prisma.Decimal): Promise<BalanceView> {
+    const stored =
+      base ??
+      (await this.db.walletRollup.findUnique({ where: { userId } }))
+        ?.withdrawnBase ??
+      ZERO;
+    const local = await this.localViewOfTxns(userId, 'approved', stored);
+    return {
+      base: stored,
+      src: new D(local.amount),
+      currency: local.currency,
+    };
+  }
+
+  /** The balance and what is left of it after the hold (143). */
+  private async availableView(
+    userId: bigint,
+    base?: Prisma.Decimal,
+  ): Promise<{
+    balance: BalanceView;
+    available: ReturnType<typeof afterHold>;
+  }> {
+    const [balance, hold] = await Promise.all([
+      this.balanceView(userId, base),
+      this.db.walletHold.findUnique({ where: { userId } }),
+    ]);
+    const payout = hold
+      ? await this.payoutRate(userId)
+      : { currency: 'USD', blendedRate: new D(1) };
+    return { balance, available: afterHold(balance, hold, payout) };
+  }
+
+  /**
+   * What makes a full wallet export end on the Available card, to the cent:
+   *
+   *   hold    the closing "Hold" line (143), null without one;
+   *   reset   the last wallet reset's figures restated so it cancels what came
+   *           before it. Its stored row is always in USD, which a "Due COD"
+   *           column in local money cannot add up.
+   *
+   * Null when the filters show only part of the wallet: that total is not a
+   * balance. No cache: one export at a time, a few indexed reads.
+   */
+  async exportClosing(
+    viewer: WalletViewer,
+    args: WalletTxnListArgs,
+  ): Promise<{
+    hold: {
+      grossSrc: string;
+      grossBase: string;
+      currencyCode: string;
+      setAt: Date;
+    } | null;
+    reset: { id: string; grossSrc: string | null; grossBase: string } | null;
+  } | null> {
+    const userId = this.resolveTarget(viewer, args.userId);
+    const { status, ...rest } = args;
+    if (status && status !== WalletTxnStatusGql.approved) return null;
+    const filters = this.buildWhere(userId, rest as WalletTxnListArgs);
+    if (Object.keys(filters).some((k) => k !== 'userId')) return null;
+
+    const [{ balance, available }, hold, lastReset] = await Promise.all([
+      this.availableView(userId),
+      this.db.walletHold.findUnique({ where: { userId } }),
+      this.db.walletTxn.findFirst({
+        where: { userId, kind: 'adjustment', status: 'approved' },
+        orderBy: { id: 'desc' },
+        select: { id: true },
+      }),
+    ]);
+
+    let reset: { id: string; grossSrc: string | null; grossBase: string } | null =
+      null;
+    if (lastReset) {
+      const others = await this.db.walletTxn.groupBy({
+        by: ['currencyCode'],
+        where: { userId, status: 'approved', id: { not: lastReset.id } },
+        _sum: { grossBase: true, grossSrc: true },
+      });
+      const sum = (key: 'grossBase' | 'grossSrc'): Prisma.Decimal =>
+        others.reduce((s, g) => s.add(g._sum[key] ?? ZERO), ZERO);
+      // Several currencies in one column never add up to a balance; leave it.
+      const mixed =
+        balance.currency === 'USD' &&
+        !balance.base.isZero() &&
+        others.length > 1;
+      reset = {
+        id: lastReset.id.toString(),
+        grossSrc: mixed ? null : balance.src.sub(sum('grossSrc')).toFixed(2),
+        grossBase: balance.base.sub(sum('grossBase')).toFixed(2),
+      };
+    }
+
+    const held = balance.base.sub(available.base);
+    return {
+      hold:
+        hold && held.gt(0)
+          ? {
+              grossSrc: available.src.sub(balance.src).toFixed(2),
+              grossBase: held.negated().toFixed(2),
+              currencyCode: balance.currency,
+              setAt: hold.updatedAt,
+            }
+          : null,
+      reset,
     };
   }
 

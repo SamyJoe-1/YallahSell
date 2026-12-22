@@ -41,7 +41,7 @@ export type WalletDocType = "payout" | "invoice";
 export interface WalletOverview {
   /** Card 1 — Σ settled money parked by an accountant. USD. */
   pendingBase: string;
-  /** Card 2 — Σ settled money approved by an accountant. USD. */
+  /** Card 2 — Σ settled money approved by an accountant, minus the hold. USD. */
   withdrawnBase: string;
   /** Card 3 — Σ projected payout of the owner's OPEN finance orders. USD. */
   estimatedBase: string;
@@ -68,6 +68,10 @@ export interface WalletOverview {
   pendingCurrency?: string | null;
   withdrawnLocal?: string | null;
   withdrawnCurrency?: string | null;
+  /** 143 — the hold on this wallet, in `withdrawnCurrency`. Null = no hold. */
+  holdLocal?: string | null;
+  /** 143 — the balance before the hold, in `withdrawnCurrency`. */
+  balanceLocal?: string | null;
   estimatedLocal?: string | null;
   estimatedCurrency?: string | null;
   unpaidLocal?: string | null;
@@ -100,6 +104,21 @@ export function createManualWalletTxn(
   return gql(
     `mutation CreateManualWalletTxn($input: CreateManualWalletTxnInput!) {
        createManualWalletTxn(input: $input)
+     }`,
+    { input },
+    { auth: true },
+  );
+}
+
+/** 143 — hold part of a merchant's balance. The amount replaces the old hold; "0" removes it. */
+export function setWalletHold(input: {
+  userId: string;
+  amount: string;
+  currencyCode: string;
+}): Promise<unknown> {
+  return gql(
+    `mutation SetWalletHold($input: SetWalletHoldInput!) {
+       setWalletHold(input: $input)
      }`,
     { input },
     { auth: true },
@@ -326,6 +345,7 @@ export function fetchWalletOverview(
          baseCurrency displayCurrencyCode
          isInvoice invoiceAmount invoiceCurrency
          pendingLocal pendingCurrency withdrawnLocal withdrawnCurrency
+         holdLocal balanceLocal
          estimatedLocal estimatedCurrency
          unpaidLocal unpaidCurrency totalWithdrawnLocal totalWithdrawnCurrency
          feesLocal feesCurrency

@@ -121,13 +121,14 @@ export class MerchantInvoiceModel {
 
   /**
    * The balance magnitude in the wallet currency (single local currency, else
-   * USD) — always a positive number; `direction` says which way it points.
+   * USD), minus the hold (143) — never negative; `direction` says which way it
+   * points.
    */
   @Field() amountSrc!: string;
   @Field() currencyCode!: string;
-  /** The balance magnitude in USD = |withdrawn_base|. The authority. */
+  /** The same figure in USD. The authority. */
   @Field() amountBase!: string;
-  /** The raw signed `withdrawn_base` in USD (negative = invoice). */
+  /** `amountBase` with its sign (negative = invoice). */
   @Field() balanceBase!: string;
 
   /** The merchant's open request, if one is awaiting a decision. */

@@ -177,13 +177,22 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
             : unit;
         const usdNote =
           local && data ? formatUsd(data[tile.key]) : invoiceLocal;
-        return { tile, label, sub, skin, text, value, valUnit, usdNote, asInvoice };
+        // 143 — staff hold part of the balance; the figure above is already
+        // without it. Nothing at all when there is no hold.
+        const hold =
+          tile.key === "withdrawnBase" && !asInvoice && data?.holdLocal ? (
+            <span className="whitespace-nowrap text-[10px] font-medium leading-none tabular-nums text-[var(--color-primary)]">
+              Hold {formatMoney(data.holdLocal, null)}
+              <sub>[{data.withdrawnCurrency ?? unit}]</sub>
+            </span>
+          ) : null;
+        return { tile, label, sub, skin, text, value, valUnit, usdNote, asInvoice, hold };
   });
 
   return (
     <>
     <div className="hidden auto-rows-fr gap-2.5 sm:grid sm:grid-cols-2 md:grid-cols-3">
-      {views.map(({ tile, label, sub, skin, text, value, valUnit, usdNote }) => {
+      {views.map(({ tile, label, sub, skin, text, value, valUnit, usdNote, hold }) => {
         return (
           <div
             key={tile.key}
@@ -210,7 +219,7 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
                 {tile.icon}
               </span>
             </div>
-            <p className="mt-1 flex items-baseline gap-1.5">
+            <p className={cn("mt-1 flex items-baseline gap-1.5", hold && "flex-wrap")}>
               <span
                 className={cn(
                   "text-3xl font-extrabold leading-none tabular-nums",
@@ -220,6 +229,7 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
                 {value}
               </span>
               <span className={cn("text-sm font-bold", text)}>{valUnit}</span>
+              {hold}
             </p>
             {usdNote && (
               <p className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)]">
@@ -235,12 +245,13 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
         card, a line per figure (icon + name at the start, coloured value at
         the end) instead of six tall tiles stacked down the screen. */}
     <div className={cn(DARK_CARD, "flex flex-col gap-0.5 sm:hidden")}>
-      {views.map(({ tile, label, text, value, valUnit, usdNote }) => (
+      {views.map(({ tile, label, text, value, valUnit, usdNote, hold }) => (
         <DarkLine
           key={tile.key}
           label={label}
           value={`${value} ${valUnit}`}
           approx={usdNote ? `≈ ${usdNote}` : null}
+          count={hold}
           valueClass={text}
           icon={tile.icon}
         />

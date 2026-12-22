@@ -11,6 +11,7 @@ import { paginate } from '../admin/admin.util';
 import { SortDir } from '../admin/admin.args';
 import { INVOICES_LIST_NS } from './invoices.cache';
 import { getOrLoadStamped, nsStamp } from '../cache/stamped';
+import { afterHold, type WalletHoldRow } from '../wallet/wallet-hold';
 import {
   BankAccountListArgs,
   BankAccountModel,
@@ -149,7 +150,7 @@ export class InvoicesService {
 
     const page = await getOrLoadStamped(
       this.cache,
-      `inv:list3:${sig}`,
+      `inv:list4:${sig}`,
       InvoicesService.LIST_TTL,
       nsStamp(this.cache, [InvoicesService.NS, 'admincount']),
       async () => {
@@ -186,14 +187,16 @@ export class InvoicesService {
         });
 
         const ids = rollups.map((r) => r.userId);
-        const [labels, banks, openReqs, currencies] = await Promise.all([
+        const [labels, banks, openReqs, currencies, holds] = await Promise.all([
           this.labelsFor(ids, canViewPii),
           this.primaryBanksFor(ids),
           this.db.walletInvoicePayment.findMany({
             where: { userId: { in: ids }, status: 'pending' },
           }),
           this.resolveCurrencies(ids),
+          this.db.walletHold.findMany({ where: { userId: { in: ids } } }),
         ]);
+        const holdByUser = new Map(holds.map((h) => [h.userId.toString(), h]));
         const openByUser = new Map(
           openReqs.map((p) => [p.userId.toString(), p]),
         );
@@ -213,13 +216,13 @@ export class InvoicesService {
           const direction: InvoiceDirectionGql = r.withdrawnBase.isNegative()
             ? InvoiceDirectionGql.invoice
             : InvoiceDirectionGql.withdrawal;
-          // Magnitude in USD, then in the wallet currency. Always positive;
+          // Signed, after the hold. The magnitudes below are never negative;
           // `direction` and `balanceBase` carry the sign.
-          const magnitudeBase = r.withdrawnBase.abs();
-          const magnitudeSrc =
-            cur.currency === 'USD'
-              ? magnitudeBase
-              : magnitudeBase.mul(cur.blendedRate);
+          const available = InvoicesService.available(
+            r.withdrawnBase,
+            holdByUser.get(uid) ?? null,
+            cur,
+          );
           const bank = banks.get(uid) ?? null;
           const open = openByUser.get(uid) ?? null;
           return {
@@ -230,10 +233,10 @@ export class InvoicesService {
             bankLabel: bank
               ? bankLabel(bank.bankName, bank.fields)
               : null,
-            amountSrc: magnitudeSrc.toFixed(2),
+            amountSrc: available.src.abs().toFixed(2),
             currencyCode: cur.currency,
-            amountBase: magnitudeBase.toFixed(2),
-            balanceBase: r.withdrawnBase.toFixed(2),
+            amountBase: available.base.abs().toFixed(2),
+            balanceBase: available.base.toFixed(2),
             openRequest: open
               ? this.toPaymentRow(
                   open,
@@ -272,6 +275,19 @@ export class InvoicesService {
     };
   }
 
+  /** A stored balance in the wallet's currency, after its hold (143). */
+  private static available(
+    balance: Prisma.Decimal,
+    hold: WalletHoldRow | null,
+    cur: InvoiceCurrency,
+  ): { base: Prisma.Decimal; src: Prisma.Decimal } {
+    const src =
+      cur.currency === 'USD'
+        ? balance
+        : balance.mul(cur.blendedRate).toDecimalPlaces(2);
+    return afterHold({ base: balance, src, currency: cur.currency }, hold, cur);
+  }
+
   // ── Merchant: my own invoice ─────────────────────────────────────────────
 
   async myInvoice(userId: bigint): Promise<MyInvoiceModel | null> {
@@ -298,27 +314,26 @@ export class InvoicesService {
       : InvoiceDirectionGql.withdrawal;
     if (balance.isZero() || have !== want) return null;
 
-    const [currencies, open] = await Promise.all([
+    const [currencies, open, hold] = await Promise.all([
       this.resolveCurrencies([userId]),
       this.db.walletInvoicePayment.findFirst({
         where: { userId, status: 'pending' },
       }),
+      this.db.walletHold.findUnique({ where: { userId } }),
     ]);
     const cur = currencies.get(userId.toString()) ?? {
       currency: 'USD',
       blendedRate: new D(1),
     };
-    const magnitudeBase = balance.abs();
-    const magnitudeSrc =
-      cur.currency === 'USD'
-        ? magnitudeBase
-        : magnitudeBase.mul(cur.blendedRate);
+    const available = InvoicesService.available(balance, hold, cur);
+    // All of it on hold = nothing to draw, unless a request is still waiting.
+    if (available.base.isZero() && !open) return null;
 
     return {
       direction: want,
-      amountSrc: magnitudeSrc.toFixed(2),
+      amountSrc: available.src.abs().toFixed(2),
       currencyCode: cur.currency,
-      amountBase: magnitudeBase.toFixed(2),
+      amountBase: available.base.abs().toFixed(2),
       blendedRate: cur.currency === 'USD' ? '1' : cur.blendedRate.toString(),
       openRequest: open ? this.toPaymentRow(open, null, null) : null,
     };

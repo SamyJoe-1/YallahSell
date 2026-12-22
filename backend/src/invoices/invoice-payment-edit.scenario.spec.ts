@@ -13,6 +13,15 @@ const D = (v: string | number) => new Prisma.Decimal(v);
  */
 function world(startBalance: string) {
   let balance = D(startBalance);
+  // 143: what staff put on hold, in USD (this wallet is a USD one).
+  let hold: string | null = null;
+  const walletHold = {
+    findUnique: jest.fn(async () =>
+      hold === null
+        ? null
+        : { amountSrc: D(hold), currencyCode: 'USD', amountBase: D(hold) },
+    ),
+  };
   const txns = new Map<
     bigint,
     { id: bigint; status: string; grossBase: Prisma.Decimal; grossSrc: Prisma.Decimal; kind: string }
@@ -75,11 +84,13 @@ function world(startBalance: string) {
       }),
     },
     walletRollup: { findUnique: jest.fn(async () => ({ withdrawnBase: balance })) },
+    walletHold,
   };
   const db = {
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
-    walletInvoicePayment: { findUnique: jest.fn(async (a: { where: { id: bigint } }) => payments.get(a.where.id) ?? null) },
+    walletInvoicePayment: tx.walletInvoicePayment,
     walletRollup: { findUnique: jest.fn(async () => ({ withdrawnBase: balance })) },
+    walletHold,
     merchantBankAccount: { findFirst: jest.fn(async () => null) },
   };
   const invoices = {
@@ -95,7 +106,16 @@ function world(startBalance: string) {
     { invalidateLists: jest.fn() } as never,
     invoices as never,
   );
-  return { svc, txns, payments, balance: () => balance.toFixed(2) };
+  return {
+    svc,
+    txns,
+    payments,
+    balance: () => balance.toFixed(2),
+    setHold: (v: string | null) => {
+      hold = v;
+    },
+    move: (v: string) => move(D(v)),
+  };
 }
 
 describe('payment edit — the balance arithmetic the owner asked for', () => {
@@ -164,6 +184,79 @@ describe('payment edit — the balance arithmetic the owner asked for', () => {
     // NOTE: in production the thrown error rolls the whole DB transaction back
     // (old row stays approved, balance stays 800). This double has no rollback,
     // so only the "refused" part is asserted here.
+  });
+});
+
+describe('a hold (143) limits what can be withdrawn, never the balance', () => {
+  const pay = (w: ReturnType<typeof world>, amountSrc: string) =>
+    w.svc.recordPayment({ userId: '7', amountSrc } as never, 1n);
+  const request = (w: ReturnType<typeof world>, amountSrc: string) =>
+    w.svc.requestPayment({ amountSrc } as never, 7n, 'withdrawal');
+
+  it('2000 with 500 on hold: 1500 goes out, one cent more does not', async () => {
+    const w = world('2000.00');
+    w.setHold('500.00');
+    await expect(pay(w, '1500.02')).rejects.toThrow(/more than the 1500\.00/);
+    await expect(request(w, '1500.02')).rejects.toThrow(/more than the 1500\.00/);
+    expect(w.balance()).toBe('2000.00');
+    await pay(w, '1500.00');
+    expect(w.balance()).toBe('500.00');
+    await expect(pay(w, '1.00')).rejects.toThrow(/on hold/);
+    await expect(request(w, '1.00')).rejects.toThrow(/on hold/);
+  });
+
+  it('removing the hold gives the money back', async () => {
+    const w = world('2000.00');
+    w.setHold('500.00');
+    w.setHold(null);
+    await pay(w, '2000.00');
+    expect(w.balance()).toBe('0.00');
+  });
+
+  it('a request sent BEFORE the hold cannot be approved past it', async () => {
+    const w = world('2000.00');
+    const id = await request(w, '2000.00');
+    w.setHold('500.00');
+    const approve = () =>
+      w.svc.decide({ id: id.toString(), decision: 'approve' } as never, 1n);
+    await expect(approve()).rejects.toThrow(/now 1500\.00 USD/);
+    expect(w.balance()).toBe('2000.00');
+    w.setHold(null);
+    await approve();
+    expect(w.balance()).toBe('0.00');
+  });
+
+  it('a hold set after a payment does not block correcting that payment down', async () => {
+    const w = world('2500.00');
+    await pay(w, '2000.00');
+    w.setHold('500.00');
+    w.move('-50.00'); // a return came in: 450 left, 500 on hold
+    const id = [...w.payments.keys()][0].toString();
+    await w.svc.editPayment(
+      { id, amountSrc: '1900.00', reason: 'typo' } as never,
+      1n,
+    );
+    expect(w.balance()).toBe('550.00');
+  });
+
+  it('…but correcting it UP still respects the hold', async () => {
+    const w = world('2500.00');
+    await pay(w, '1000.00');
+    w.setHold('1500.00');
+    const id = [...w.payments.keys()][0].toString();
+    await expect(
+      w.svc.editPayment(
+        { id, amountSrc: '1200.00', reason: 'typo' } as never,
+        1n,
+      ),
+    ).rejects.toThrow(/more than the 1000\.00/);
+  });
+
+  it('does not touch what a merchant in debt owes', async () => {
+    const w = world('-100.00');
+    w.setHold('500.00');
+    await pay(w, '100.00');
+    expect(w.balance()).toBe('0.00');
   });
 });
 

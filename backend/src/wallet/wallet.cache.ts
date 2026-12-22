@@ -25,7 +25,8 @@ export const walletOverviewKey = (userId: bigint | string): string =>
   // approved payouts - old v2 documents may hold the rejected-row overcount.
   // v4: Available Balance follows a wallet reset, Total Fees the product cost.
   // v5: Available Balance is always the stored balance.
-  `wallet:ov:v5:u${userId}`;
+  // v6: ... minus the hold (143), which the document also carries.
+  `wallet:ov:v6:u${userId}`;
 export const WALLET_OVERVIEW_TTL = 24 * 60 * 60;
 
 /**

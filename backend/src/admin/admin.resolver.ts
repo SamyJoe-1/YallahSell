@@ -141,6 +141,7 @@ function contentId(id: string, entity: string): number {
 }
 import {
   AdminExportService,
+  type ExportChunk,
   type ExportColumn,
   type ExportFetcher,
   type ExportSheet,
@@ -2230,6 +2231,9 @@ export class AdminResolver {
         // WalletService.totals. Later rows of the same order keep their other
         // columns but carry no COD / fees figure.
         const countedOrders = new Set<string>();
+        // Read once, on the first page: a hold changed halfway through must not
+        // leave the sheet with two answers.
+        let closing: ReturnType<WalletService['exportClosing']> | undefined;
         return async (page, perPage) => {
           // Export is "the current view" — and for the wallet that view is the
           // caller's OWN transactions. Staff exporting a specific merchant's
@@ -2265,8 +2269,14 @@ export class AdminResolver {
             r.rows,
           );
           const known = new Set(FEE_OPTIONS.map((o) => o.key));
-          return {
+          closing ??= this.wallet.exportClosing(
+            { id: me.id, canViewAll },
+            wArgs,
+          );
+          const { hold, reset } = (await closing) ?? {};
+          const chunk: ExportChunk = {
             total: r.pageInfo.total,
+            consumed: r.rows.length,
             rows: r.rows.map((row) => {
               const fees =
                 row.orderId != null && row.epoch != null
@@ -2326,9 +2336,28 @@ export class AdminResolver {
                 codAmount,
                 feesTotal,
                 month: monthOf(row.createdAt),
+                ...(reset?.id === row.id && {
+                  grossSrc: reset.grossSrc ?? row.grossSrc,
+                  grossBase: reset.grossBase,
+                }),
               };
             }),
           };
+          // The sheet's last line, so its "Total" row lands on the Available
+          // Balance the wallet page shows. `approved` = counted by that row.
+          if (hold && r.pageInfo.page >= r.pageInfo.totalPages) {
+            chunk.rows.push({
+              createdAt: hold.setAt,
+              month: monthOf(hold.setAt),
+              kind: 'hold',
+              label: 'Hold',
+              status: 'approved',
+              grossSrc: hold.grossSrc,
+              grossBase: hold.grossBase,
+              currencyCode: hold.currencyCode,
+            });
+          }
+          return chunk;
         };
       }
       case 'invoices':

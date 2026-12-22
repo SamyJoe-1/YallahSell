@@ -5,6 +5,7 @@ import { AuthzModule } from '../authz/authz.module';
 import { WalletResolver } from './wallet.resolver';
 import { WalletService } from './wallet.service';
 import { WalletWriteService } from './wallet-write.service';
+import { WalletHoldService } from './wallet-hold.service';
 import { WalletCorrectionService } from './wallet-correction.service';
 import { WalletPurgeService } from './wallet-purge.service';
 import { WalletStatementService } from './wallet-statement.service';
@@ -42,6 +43,7 @@ import { ExportModule } from '../export/export.module';
     WalletPurgeService,
     WalletStatementService,
     WalletCorrectionService,
+    WalletHoldService,
     ReferralIndexService,
   ],
   // WalletWriteService → OrderApplyService (settlement hooks).

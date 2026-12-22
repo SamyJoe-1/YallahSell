@@ -76,6 +76,7 @@ function makeService(opts: Opts = {}) {
     walletRollup: {
       findUnique: jest.fn(async () => ({ withdrawnBase: D(opts.restoredBalance ?? '100.00') })),
     },
+    walletHold: { findUnique: jest.fn(async () => null) },
   };
   const db = {
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),

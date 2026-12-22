@@ -34,6 +34,7 @@ import { VideoPopup } from "@/components/ui/VideoPopup";
 import { TUTORIAL_VIDEOS } from "@/lib/tutorial-videos";
 import { DispatchedOrdersDialog } from "./DispatchedOrdersDialog";
 import { WalletCards } from "./WalletCards";
+import { WalletHoldDialog } from "./WalletHoldDialog";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
 import { WithdrawBar } from "./WithdrawBar";
 
@@ -62,6 +63,8 @@ export default function WalletPage() {
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const drawer = useRowDialog<WalletTxnRow>();
   const [dispatchOpen, setDispatchOpen] = React.useState(false);
+  const [holdOpen, setHoldOpen] = React.useState(false);
+  const closeHold = React.useCallback(() => setHoldOpen(false), []);
   const { locale } = useI18n();
 
   const [dispatchCount, setDispatchCount] = React.useState(0);
@@ -426,6 +429,17 @@ export default function WalletPage() {
         footer={footer}
         visibleRows={8}
         toolbarActions={[
+          // 143 — staff, on a merchant's wallet.
+          ...(userId && canReview
+            ? [
+                {
+                  key: "hold",
+                  label: "Hold",
+                  icon: <Icon name="lock" size={15} />,
+                  onSelect: () => setHoldOpen(true),
+                },
+              ]
+            : []),
           {
             key: "print-statement",
             label: "Print statement",
@@ -469,6 +483,17 @@ export default function WalletPage() {
           },
         ]}
       />
+
+      {userId && holdOpen && (
+        <WalletHoldDialog
+          userId={userId}
+          onClose={closeHold}
+          onDone={() => {
+            closeHold();
+            refresh();
+          }}
+        />
+      )}
 
       <StatementDialog
         query={statement?.query ?? null}

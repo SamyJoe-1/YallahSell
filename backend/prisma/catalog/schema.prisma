@@ -2786,6 +2786,18 @@ model WalletRollup {
   @@map("wallet_rollup")
 }
 
+/// 143 — part of a balance the merchant may not withdraw yet. Not money: see src/wallet/wallet-hold.ts.
+model WalletHold {
+  userId       BigInt   @id @map("user_id")
+  amountSrc    Decimal  @map("amount_src") @db.Decimal(16, 2)
+  currencyCode String   @map("currency_code") @db.Char(3)
+  amountBase   Decimal  @map("amount_base") @db.Decimal(16, 2)
+  setBy        BigInt?  @map("set_by")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("wallet_hold")
+}
+
 enum WalletTxnKind {
   order
   adjustment

@@ -10,6 +10,7 @@ import { AppException } from '../common/errors/app.exception';
 import { WalletWriteService } from '../wallet/wallet-write.service';
 import { WalletService } from '../wallet/wallet.service';
 import { walletOverviewKey } from '../wallet/wallet.cache';
+import { withdrawCap } from '../wallet/wallet-hold';
 import { InvoicesService } from './invoices.service';
 import { PAYMENT_EDIT_WINDOW_DAYS, paymentEditDeadline } from './payment-edit';
 import {
@@ -30,6 +31,13 @@ const FULL_EPSILON = new D('0.01');
 
 /** Which side of the balance a request settles (052). */
 type Direction = 'invoice' | 'withdrawal';
+
+const nothingToPay = (direction: Direction, balance: Prisma.Decimal): string =>
+  direction === 'invoice'
+    ? 'This merchant has nothing outstanding.'
+    : balance.gt(0)
+      ? 'All of this balance is on hold. There is nothing to withdraw.'
+      : 'This merchant has no balance to withdraw.';
 
 /** A payment resolved and validated, ready to commit as `approved`. */
 interface Prepared {
@@ -413,6 +421,9 @@ export class InvoicesWriteService {
     >`SELECT withdrawn_base, pending_base FROM wallet_rollup
         WHERE user_id = ${userId} FOR UPDATE`;
     if (locked.length === 0) return false;
+    // A hold (143) is on the balance being wiped; left behind it would swallow
+    // the next money he earns.
+    await tx.walletHold.deleteMany({ where: { userId } });
     const wb = new D(locked[0].withdrawn_base);
     const pb = new D(locked[0].pending_base);
     if (wb.isZero() && pb.isZero()) return false;
@@ -721,28 +732,33 @@ export class InvoicesWriteService {
     },
     /** `editPayment` passes its open transaction so the cap is checked against
      *  the balance AFTER the old payment was backed out. */
-    client: Pick<Prisma.TransactionClient, 'walletRollup'> = this.db,
+    client: Pick<
+      Prisma.TransactionClient,
+      'walletRollup' | 'walletHold'
+    > = this.db,
+    /** `editPayment`: what the payment being replaced had already paid out. */
+    alreadyPaid?: Prisma.Decimal,
   ): Promise<Prepared> {
     const rollup = await client.walletRollup.findUnique({ where: { userId } });
-    const balance = rollup?.withdrawnBase ?? new D(0);
-    // The cap is the balance magnitude. `invoice` needs it below zero (he owes
-    // us), `withdrawal` needs it above (we owe him). The authoritative re-check
-    // is redone under the row lock in `commitApproved`.
-    const capBase = direction === 'invoice' ? balance.negated() : balance;
-    if (capBase.lte(0)) {
-      throw AppException.validation(
-        direction === 'invoice'
-          ? 'This merchant has nothing outstanding.'
-          : 'This merchant has no balance to withdraw.',
-      );
-    }
-    const outstandingBase = capBase;
-
+    const hold = await client.walletHold.findUnique({ where: { userId } });
     const currencies = await this.invoices.resolveCurrencies([userId]);
     const cur = currencies.get(userId.toString()) ?? {
       currency: 'USD',
       blendedRate: new D(1),
     };
+    const balance = rollup?.withdrawnBase ?? new D(0);
+    // The cap is the balance magnitude. `invoice` needs it below zero (he owes
+    // us), `withdrawal` needs it above (we owe him) and leaves the hold (143)
+    // alone. The authoritative re-check is redone under the row lock in
+    // `commitApproved`.
+    const capBase =
+      direction === 'invoice'
+        ? balance.negated()
+        : withdrawCap(balance, hold, cur, alreadyPaid);
+    if (capBase.lte(0)) {
+      throw AppException.validation(nothingToPay(direction, balance));
+    }
+    const outstandingBase = capBase;
 
     let amountSrc: Prisma.Decimal;
     try {
@@ -840,27 +856,36 @@ export class InvoicesWriteService {
     actorId: bigint,
     source: 'admin' | 'merchant',
     existingId: bigint | null,
+    alreadyPaid?: Prisma.Decimal,
   ): Promise<{ id: bigint; txnId: bigint }> {
     const isInvoice = prepared.direction === 'invoice';
     {
       const locked = await tx.$queryRaw<{ withdrawn_base: string }[]>`
         SELECT withdrawn_base FROM wallet_rollup WHERE user_id = ${prepared.userId} FOR UPDATE`;
-      if (locked.length === 0) {
-        throw AppException.validation(
-          isInvoice
-            ? 'This merchant has nothing outstanding.'
-            : 'This merchant has no balance to withdraw.',
-        );
-      }
-      const balance = new D(locked[0].withdrawn_base);
+      const balance = new D(locked[0]?.withdrawn_base ?? 0);
+      // Read after the lock: setting a hold takes the same one, so this is the
+      // hold in force right now.
+      const hold = isInvoice
+        ? null
+        : await tx.walletHold.findUnique({
+            where: { userId: prepared.userId },
+          });
       // The cap under the lock — the CURRENT balance magnitude, not the figure
       // the client sent and not the list cache.
-      const outstandingBase = isInvoice ? balance.negated() : balance;
+      const outstandingBase = isInvoice
+        ? balance.negated()
+        : withdrawCap(
+            balance,
+            hold,
+            {
+              currency: prepared.currencyCode,
+              blendedRate: prepared.blendedRate,
+            },
+            alreadyPaid,
+          );
       if (outstandingBase.lte(0)) {
         throw AppException.validation(
-          isInvoice
-            ? 'This merchant has nothing outstanding.'
-            : 'This merchant has no balance to withdraw.',
+          nothingToPay(prepared.direction, balance),
         );
       }
 
@@ -1035,6 +1060,10 @@ export class InvoicesWriteService {
         : old.direction === 'withdrawal'
           ? 'withdrawal'
           : 'invoice';
+      const alreadyPaid =
+        direction === 'withdrawal' && old.direction === 'withdrawal'
+          ? old.amountBase
+          : undefined;
       const keep = <T>(v: T | null | undefined, fallback: T): T =>
         v === undefined || v === null ? fallback : v;
       const prepared = await this.prepare(
@@ -1047,10 +1076,18 @@ export class InvoicesWriteService {
           note: `${input.note ?? ''}`.trim() || null,
         },
         tx,
+        alreadyPaid,
       );
       // The new payment's note is EXACTLY what the admin typed — nothing added.
       // The old → new link lives in `wallet_txn.replaces_txn_id`, not in the text.
-      const made = await this.commitApprovedTx(tx, prepared, actorId, 'admin', null);
+      const made = await this.commitApprovedTx(
+        tx,
+        prepared,
+        actorId,
+        'admin',
+        null,
+        alreadyPaid,
+      );
       await tx.walletTxn.update({
         where: { id: made.txnId },
         data: { replacesTxnId: oldTxn.id },

@@ -14,6 +14,7 @@ async function commit(
   const updated: Record<string, unknown>[] = [];
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ withdrawn_base: balance }]),
+    walletHold: { findUnique: jest.fn().mockResolvedValue(null) },
     walletInvoicePayment: {
       create: jest.fn((a: { data: Record<string, unknown> }) => {
         created.push(a.data);

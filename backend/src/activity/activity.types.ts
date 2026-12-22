@@ -121,6 +121,8 @@ export type ActivityAction =
   | 'wallet.txn_corrected'
   // 141: staff added money to a wallet, or took it off, by hand.
   | 'wallet.manual_txn'
+  // 143: staff set, changed or removed a hold on a merchant's balance.
+  | 'wallet.hold_changed'
   | 'trader_wallet.manual_txn'
   // Trader wallet (140): staff decisions on what a trader is owed, the payout
   // itself, and the per-piece due amounts every future credit is built from.
