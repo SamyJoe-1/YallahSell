@@ -18,6 +18,8 @@ import { ErrorState } from "@/components/feedback/ErrorState";
 import { GraphQLError } from "@/lib/graphql";
 import { Icon } from "./icons";
 import { FestiveSnow } from "@/components/festive/FestiveSnow";
+import { YearPopup } from "@/components/year-popup/YearPopup";
+import { markYearPopupSeen } from "@/components/year-popup/gate";
 import { FESTIVE } from "@/lib/festive";
 import dynamic from "next/dynamic";
 import { shouldShowWelcome } from "@/components/onboarding/welcomeGate";
@@ -85,7 +87,7 @@ function useSidebarBadges(): Record<string, number> {
 
 function ShellInner({ children }: { children: React.ReactNode }) {
   const router = useAppRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [user, setUser] = React.useState<AuthUser | null>(null);
   const [ready, setReady] = React.useState(false);
   // Lazy init (client-only value never reaches SSR output — the shell renders
@@ -112,6 +114,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   // memory + localStorage. No request. See onboarding/welcomeGate.ts.
   const [welcomeOpen, setWelcomeOpen] = React.useState(false);
   const [tourOpen, setTourOpen] = React.useState(false);
+  const [yearPopup, setYearPopup] = React.useState(false);
   const notifications = useNotifications();
   const badges = useSidebarBadges();
 
@@ -177,7 +180,18 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           done = true;
           setUser(u);
           setReady(true);
-          if (shouldShowWelcome(u)) setWelcomeOpen(true);
+          if (shouldShowWelcome(u)) {
+            setWelcomeOpen(true);
+            // One pop-up at a time: the campaign waits its 3 hours.
+            markYearPopupSeen();
+          } else if (
+            // Merchants on any page; staff only on the dashboard home, so it
+            // never lands on an agent opening an order.
+            u.roleKey === "merchant" ||
+            window.location.pathname === "/dashboard/get-started"
+          ) {
+            setYearPopup(true);
+          }
         })
         .catch((e: unknown) => {
           if (done) return;
@@ -342,6 +356,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         )}
         {tourOpen && <GuidedTour onDone={() => setTourOpen(false)} />}
         {FESTIVE && <FestiveSnow className="z-[55]" entrance />}
+        {FESTIVE && yearPopup && <YearPopup locale={locale} newTab />}
       </div>
     </DashboardUserContext.Provider>
     </DashboardUserRefreshContext.Provider>

@@ -6,6 +6,8 @@ import { StatsBand } from "@/components/marketing/sections/StatsBand";
 import { Faq } from "@/components/marketing/sections/Faq";
 import { SideBanners } from "@/components/marketing/SideBanners";
 import { CtaBanner } from "@/components/marketing/sections/CtaBanner";
+import { YearPopup } from "@/components/year-popup/YearPopup";
+import { FESTIVE } from "@/lib/festive";
 import { pageMetadata } from "@/lib/marketing/page-meta";
 import { homeJsonLd } from "@/lib/marketing/page-schema";
 
@@ -30,6 +32,7 @@ export default function HomePage() {
       <StatsBand />
       <Faq />
       <CtaBanner />
+      {FESTIVE && <YearPopup locale="en" />}
     </>
   );
 }

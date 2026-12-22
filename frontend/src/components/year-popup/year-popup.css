@@ -1,0 +1,225 @@
+/*
+ * "Products of the year" pop-up. Ships only with the lazy dialog chunk.
+ * Transform and opacity only. Timeline: card in, globe drops (0.2s), shakes
+ * (0.9s), winners pop up (1.45s), star shoots out (2s), fireworks (canvas).
+ */
+.yp-backdrop {
+  animation: yp-fade 350ms ease-out both;
+}
+.yp-card {
+  animation: yp-card-in 650ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+
+/* ── Stage ───────────────────────────────────────────────────── */
+.yp-stage {
+  background: radial-gradient(120% 95% at 50% 100%, #2f66f5 0%, #12329f 44%, #050d33 100%);
+}
+/* A phone held sideways: leave room for the message. */
+@media (max-height: 480px) {
+  .yp-stage {
+    height: 132px;
+  }
+}
+.yp-rays {
+  background: repeating-conic-gradient(from 0deg, rgba(255, 221, 148, 0.13) 0deg 8deg, transparent 8deg 24deg);
+  -webkit-mask-image: radial-gradient(circle, #000 12%, transparent 66%);
+  mask-image: radial-gradient(circle, #000 12%, transparent 66%);
+  animation: yp-spin 60s linear infinite;
+}
+.yp-glow {
+  background: radial-gradient(circle, rgba(255, 206, 107, 0.6) 0%, rgba(255, 182, 66, 0) 66%);
+  animation: yp-pulse 3.4s ease-in-out infinite;
+}
+.yp-fall {
+  animation: yp-fall linear infinite;
+}
+
+/* ── Scene ───────────────────────────────────────────────────── */
+.yp-land,
+.yp-shake,
+.yp-gift,
+.yp-podium,
+.yp-winner,
+.yp-star-launch,
+.yp-star-hover,
+.yp-twinkle,
+.yp-burst,
+.yp-light,
+.yp-globe-flake {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.yp-pine {
+  animation: yp-fade 700ms ease-out 200ms both;
+}
+.yp-swing {
+  transform-origin: 0 0;
+  animation: yp-swing 3.6s ease-in-out infinite;
+}
+.yp-light {
+  animation: yp-blink 2.8s ease-in-out infinite;
+}
+.yp-land {
+  transform-origin: 50% 100%;
+  animation: yp-drop 850ms cubic-bezier(0.3, 1.4, 0.5, 1) 200ms both;
+}
+.yp-shake {
+  transform-origin: 50% 100%;
+  animation: yp-shake 620ms ease-in-out 950ms both;
+}
+.yp-gift {
+  transform-origin: 50% 100%;
+  animation: yp-pop 600ms cubic-bezier(0.3, 1.7, 0.5, 1) both;
+}
+.yp-podium {
+  animation: yp-podium 550ms cubic-bezier(0.22, 1, 0.36, 1) 1.2s both;
+}
+.yp-winner {
+  transform-origin: 50% 100%;
+  animation: yp-pop 600ms cubic-bezier(0.3, 1.8, 0.5, 1) both;
+}
+.yp-burst {
+  animation: yp-burst 3.4s ease-in-out 1.6s infinite both;
+}
+.yp-globe-flake {
+  animation: yp-globe-fall linear infinite;
+}
+.yp-star-launch {
+  animation: yp-launch 900ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 2s both;
+}
+.yp-star-hover {
+  animation: yp-hover 3s ease-in-out 2.9s infinite;
+}
+.yp-twinkle {
+  animation: yp-twinkle 2.6s ease-in-out infinite both;
+}
+.yp-sleigh {
+  animation: yp-fly 13s linear 2.6s infinite both;
+}
+
+/* ── Copy ────────────────────────────────────────────────────── */
+.yp-rise {
+  animation: yp-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* The slanted gold label from the campaign banners. */
+.yp-label {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  padding: 0.12em 0.55em 0.16em;
+  color: #142454;
+  white-space: nowrap;
+}
+.yp-label::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 4px;
+  background: var(--accent-grad);
+  box-shadow: 0 10px 24px -10px rgba(250, 156, 27, 0.75);
+  transform: skewX(-10deg) rotate(-1.2deg);
+  transform-origin: 0 50%;
+  animation: yp-label 520ms cubic-bezier(0.22, 1, 0.36, 1) 850ms backwards;
+}
+[dir="rtl"] .yp-label::before {
+  transform-origin: 100% 50%;
+}
+.yp-cta {
+  position: relative;
+  overflow: hidden;
+  background: var(--accent-grad);
+  color: #142454;
+}
+.yp-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 32%, rgba(255, 255, 255, 0.6) 50%, transparent 68%);
+  transform: translateX(-120%);
+  animation: yp-shine 3.4s ease-in-out 2.6s infinite;
+}
+
+/* ── Keyframes ───────────────────────────────────────────────── */
+@keyframes yp-fade { from { opacity: 0; } }
+@keyframes yp-card-in { from { opacity: 0; transform: translateY(36px) scale(0.92); } }
+@keyframes yp-spin { to { transform: rotate(360deg); } }
+@keyframes yp-pulse {
+  0%, 100% { transform: scale(0.92); opacity: 0.75; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+@keyframes yp-fall {
+  from { transform: translate(0, -12px); }
+  50% { transform: translate(10px, 125px); }
+  to { transform: translate(-4px, 262px); }
+}
+@keyframes yp-globe-fall {
+  0% { transform: translate(0, -14px); opacity: 0; }
+  15% { opacity: 1; }
+  50% { transform: translate(6px, 32px); }
+  85% { opacity: 1; }
+  100% { transform: translate(-3px, 84px); opacity: 0; }
+}
+@keyframes yp-swing {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg); }
+}
+@keyframes yp-blink {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@keyframes yp-drop {
+  0% { transform: translateY(-260px); opacity: 0; }
+  60% { transform: translateY(0) scale(1.07, 0.92); opacity: 1; }
+  82% { transform: scale(0.98, 1.03); }
+  100% { transform: none; }
+}
+@keyframes yp-shake {
+  0%, 100% { transform: rotate(0); }
+  15% { transform: rotate(-6deg); }
+  35% { transform: rotate(5.5deg); }
+  55% { transform: rotate(-4deg); }
+  75% { transform: rotate(2.5deg); }
+}
+@keyframes yp-pop { from { transform: scale(0); opacity: 0; } }
+@keyframes yp-podium { from { transform: translateY(50px); opacity: 0; } }
+@keyframes yp-burst {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
+}
+@keyframes yp-launch {
+  0% { transform: translateY(96px) scale(0.2) rotate(-200deg); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes yp-hover {
+  0%, 100% { transform: rotate(-7deg) scale(1); }
+  50% { transform: rotate(7deg) scale(1.08); }
+}
+@keyframes yp-twinkle {
+  0%, 100% { transform: scale(0.2); opacity: 0; }
+  50% { transform: scale(1) rotate(90deg); opacity: 1; }
+}
+@keyframes yp-fly {
+  0% { transform: translate(-190px, 34px); }
+  45%, 100% { transform: translate(600px, -8px); }
+}
+@keyframes yp-rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes yp-label { from { transform: skewX(-10deg) rotate(-1.2deg) scaleX(0); } }
+@keyframes yp-shine {
+  0%, 55% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+
+/* Paused by the visitor's snow switch or by the OS: straight to the end state. */
+html.fx-still .yp-backdrop,
+html.fx-still .yp-backdrop *,
+html.fx-still .yp-backdrop *::before,
+html.fx-still .yp-backdrop *::after {
+  animation: none !important;
+}
+/* These two only make sense in motion. */
+html.fx-still .yp-fall,
+html.fx-still .yp-sleigh {
+  display: none;
+}
