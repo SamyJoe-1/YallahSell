@@ -148,6 +148,10 @@ export class MyInvoiceModel {
    * show the exact USD that will be recorded. Nullable for older clients.
    */
   @Field(() => String, { nullable: true }) blendedRate?: string | null;
+  /** 143 — held by staff, in `currencyCode`; `amountSrc` is already without it. */
+  @Field(() => String, { nullable: true }) holdSrc?: string | null;
+  /** 144 — staff's comment on the hold. */
+  @Field(() => String, { nullable: true }) holdNote?: string | null;
   @Field(() => InvoicePaymentModel, { nullable: true })
   openRequest!: InvoicePaymentModel | null;
 }

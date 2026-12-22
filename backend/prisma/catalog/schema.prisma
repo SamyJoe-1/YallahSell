@@ -2792,6 +2792,7 @@ model WalletHold {
   amountSrc    Decimal  @map("amount_src") @db.Decimal(16, 2)
   currencyCode String   @map("currency_code") @db.Char(3)
   amountBase   Decimal  @map("amount_base") @db.Decimal(16, 2)
+  note         String?  @db.VarChar(255)
   setBy        BigInt?  @map("set_by")
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 

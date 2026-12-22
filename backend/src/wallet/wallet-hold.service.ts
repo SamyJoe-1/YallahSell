@@ -29,6 +29,7 @@ export class WalletHoldService {
     const userId = BigInt(input.userId);
     const amountSrc = new D(input.amount);
     const currencyCode = input.currencyCode;
+    const note = input.note || null;
     const view = await this.wallet.balanceView(userId);
     if (!amountSrc.isZero() && view.currency !== currencyCode) {
       throw AppException.conflict(
@@ -60,7 +61,7 @@ export class WalletHoldService {
           `That is more than the ${view.src.toFixed(2)} ${view.currency} in this wallet.`,
         );
       }
-      const data = { amountSrc, currencyCode, amountBase, setBy: actorId };
+      const data = { amountSrc, currencyCode, amountBase, note, setBy: actorId };
       await tx.walletHold.upsert({
         where: { userId },
         create: { userId, ...data },
@@ -71,12 +72,14 @@ export class WalletHoldService {
 
     await this.cache.del(walletOverviewKey(userId));
     await this.wallet.invalidateLists();
+    const text = (amount: Prisma.Decimal, code: string, why: string | null) =>
+      `${amount.toFixed(2)} ${code}${why ? ` (${why})` : ''}`;
     const was = old
-      ? `${old.amountSrc.toFixed(2)} ${old.currencyCode}`
+      ? text(old.amountSrc, old.currencyCode, old.note)
       : 'no hold';
     const now = amountSrc.isZero()
       ? 'no hold'
-      : `${amountSrc.toFixed(2)} ${currencyCode}`;
+      : text(amountSrc, currencyCode, note);
     if (was === now) return;
     this.activity.record({
       action: 'wallet.hold_changed',

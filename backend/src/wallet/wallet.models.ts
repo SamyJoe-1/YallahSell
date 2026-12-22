@@ -161,6 +161,8 @@ export class WalletOverviewModel {
   @Field(() => String, { nullable: true }) withdrawnCurrency?: string | null;
   /** 143 — the hold on this wallet, in `withdrawnCurrency`. Null = no hold. */
   @Field(() => String, { nullable: true }) holdLocal?: string | null;
+  /** 144 — staff's comment on the hold. */
+  @Field(() => String, { nullable: true }) holdNote?: string | null;
   /** 143 — the balance BEFORE the hold, in `withdrawnCurrency`. */
   @Field(() => String, { nullable: true }) balanceLocal?: string | null;
   @Field(() => String, { nullable: true }) estimatedLocal?: string | null;

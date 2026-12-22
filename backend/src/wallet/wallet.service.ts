@@ -191,7 +191,7 @@ export class WalletService {
         // is checked against. Never derive it from the other cards: a paid
         // invoice, a rejected or edited payout and a wallet reset all move the
         // balance without moving Total Orders or Total Fees.
-        const { balance, available } = await this.availableView(
+        const { balance, available, holdNote } = await this.availableView(
           userId,
           rollup?.withdrawnBase ?? ZERO,
         );
@@ -215,6 +215,7 @@ export class WalletService {
           withdrawnLocal: available.src.toFixed(2),
           withdrawnCurrency: balance.currency,
           holdLocal: available.holdSrc?.toFixed(2) ?? null,
+          holdNote,
           balanceLocal: balance.src.toFixed(2),
           estimatedLocal: estimatedView.amount,
           estimatedCurrency: estimatedView.currency,
@@ -1038,6 +1039,7 @@ export class WalletService {
   ): Promise<{
     balance: BalanceView;
     available: ReturnType<typeof afterHold>;
+    holdNote: string | null;
   }> {
     const [balance, hold] = await Promise.all([
       this.balanceView(userId, base),
@@ -1046,7 +1048,11 @@ export class WalletService {
     const payout = hold
       ? await this.payoutRate(userId)
       : { currency: 'USD', blendedRate: new D(1) };
-    return { balance, available: afterHold(balance, hold, payout) };
+    return {
+      balance,
+      available: afterHold(balance, hold, payout),
+      holdNote: hold?.note ?? null,
+    };
   }
 
   /**

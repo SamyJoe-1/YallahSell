@@ -280,7 +280,7 @@ export class InvoicesService {
     balance: Prisma.Decimal,
     hold: WalletHoldRow | null,
     cur: InvoiceCurrency,
-  ): { base: Prisma.Decimal; src: Prisma.Decimal } {
+  ): ReturnType<typeof afterHold> {
     const src =
       cur.currency === 'USD'
         ? balance
@@ -326,15 +326,14 @@ export class InvoicesService {
       blendedRate: new D(1),
     };
     const available = InvoicesService.available(balance, hold, cur);
-    // All of it on hold = nothing to draw, unless a request is still waiting.
-    if (available.base.isZero() && !open) return null;
-
     return {
       direction: want,
       amountSrc: available.src.abs().toFixed(2),
       currencyCode: cur.currency,
       amountBase: available.base.abs().toFixed(2),
       blendedRate: cur.currency === 'USD' ? '1' : cur.blendedRate.toString(),
+      holdSrc: available.holdSrc?.toFixed(2) ?? null,
+      holdNote: hold?.note ?? null,
       openRequest: open ? this.toPaymentRow(open, null, null) : null,
     };
   }

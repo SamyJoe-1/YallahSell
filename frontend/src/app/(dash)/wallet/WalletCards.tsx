@@ -181,7 +181,7 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
         // without it. Nothing at all when there is no hold.
         const hold =
           tile.key === "withdrawnBase" && !asInvoice && data?.holdLocal ? (
-            <span className="whitespace-nowrap text-[10px] font-medium leading-none tabular-nums text-[var(--color-primary)]">
+            <span className="whitespace-nowrap text-[10px] font-medium leading-none tabular-nums text-[var(--color-warning)]">
               Hold {formatMoney(data.holdLocal, null)}
               <sub>[{data.withdrawnCurrency ?? unit}]</sub>
             </span>

@@ -61,6 +61,10 @@ export interface MyInvoice {
   amountBase: string;
   /** Local-per-USD rate the server divides by ('1' for USD). */
   blendedRate?: string | null;
+  /** 143 — held by staff, in `currencyCode`. Null = no hold. */
+  holdSrc?: string | null;
+  /** 144 — staff's comment on the hold. */
+  holdNote?: string | null;
   openRequest: InvoicePaymentRow | null;
 }
 
@@ -161,7 +165,7 @@ export function fetchMyInvoice(): Promise<MyInvoice | null> {
   return gql<{ myInvoice: MyInvoice | null }>(
     `query MyInvoice {
        myInvoice {
-         direction amountSrc currencyCode amountBase
+         direction amountSrc currencyCode amountBase holdSrc holdNote
          openRequest { ${PAYMENT_FIELDS} }
        }
      }`,
@@ -175,7 +179,7 @@ export function fetchMyWithdrawable(): Promise<MyInvoice | null> {
   return gql<{ myWithdrawable: MyInvoice | null }>(
     `query MyWithdrawable {
        myWithdrawable {
-         direction amountSrc currencyCode amountBase blendedRate
+         direction amountSrc currencyCode amountBase blendedRate holdSrc holdNote
          openRequest { ${PAYMENT_FIELDS} }
        }
      }`,

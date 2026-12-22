@@ -30,6 +30,7 @@ export function WalletHoldDialog({
 }) {
   const [data, setData] = React.useState<WalletOverview | null>(null);
   const [amount, setAmount] = React.useState("");
+  const [note, setNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
@@ -39,6 +40,7 @@ export function WalletHoldDialog({
         if (cancelled) return;
         setData(d);
         setAmount(d.holdLocal ?? "");
+        setNote(d.holdNote ?? "");
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -64,7 +66,12 @@ export function WalletHoldDialog({
   async function save(value: string): Promise<void> {
     setBusy(true);
     try {
-      await setWalletHold({ userId, amount: value, currencyCode: currency });
+      await setWalletHold({
+        userId,
+        amount: value,
+        currencyCode: currency,
+        note: note.trim() || null,
+      });
       notify.success(
         Number(value) > 0
           ? `${formatMoney(value, currency)} is on hold.`
@@ -129,6 +136,20 @@ export function WalletHoldDialog({
               TYPING_RE.test(e.target.value) && setAmount(e.target.value)
             }
             className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm tabular-nums outline-none focus:border-[var(--color-primary)]"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
+            Comment (optional)
+          </span>
+          <textarea
+            dir="auto"
+            rows={2}
+            maxLength={255}
+            value={note}
+            disabled={!data}
+            onChange={(e) => setNote(e.target.value)}
+            className="w-full resize-none rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm outline-none focus:border-[var(--color-primary)]"
           />
         </label>
         {error ? (

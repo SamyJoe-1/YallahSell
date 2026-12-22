@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
+import { HoldLine } from "@/components/invoices/HoldLine";
 import { PayInvoiceModal } from "@/components/invoices/PayInvoiceModal";
 import {
   fetchMyWithdrawable,
@@ -16,7 +17,8 @@ import {
  * figure from `myWithdrawable`, which returns null at zero or in debt — so this
  * whole strip disappears the moment there is nothing to draw. If a request is
  * already awaiting review it shows that instead of the button (one open request
- * per merchant, server-enforced).
+ * per merchant, server-enforced). A hold by staff (143) gets its own line; when
+ * it covers the whole balance the line stays and the button goes.
  */
 export function WithdrawBar({
   refreshKey,
@@ -55,6 +57,7 @@ export function WithdrawBar({
             ({formatAmount(data.amountBase, "USD")})
           </span>
         )}
+        <HoldLine data={data} />
       </div>
 
       {pending ? (
@@ -63,9 +66,11 @@ export function WithdrawBar({
           awaiting review
         </span>
       ) : (
-        <Button size="sm" onClick={() => setOpen(true)}>
-          Withdraw
-        </Button>
+        Number(data.amountBase) > 0 && (
+          <Button size="sm" onClick={() => setOpen(true)}>
+            Withdraw
+          </Button>
+        )
       )}
 
       <PayInvoiceModal

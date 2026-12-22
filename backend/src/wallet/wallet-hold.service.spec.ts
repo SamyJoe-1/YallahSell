@@ -53,8 +53,8 @@ function world(
     { record } as never,
   );
   return {
-    set: (amount: string, currencyCode = 'SAR') =>
-      svc.set({ userId: '7', amount, currencyCode }, 1n),
+    set: (amount: string, currencyCode = 'SAR', note?: string) =>
+      svc.set({ userId: '7', amount, currencyCode, note }, 1n),
     saved: () => saved,
     order,
     del,
@@ -113,6 +113,19 @@ describe('WalletHoldService.set', () => {
   it('"0" removes it, even when the wallet is empty or in debt', async () => {
     const w = world('-5.00', '-18.75');
     await w.set('0', 'USD');
+    expect(w.saved()).toBeNull();
+  });
+
+  it('keeps the comment with the hold, and removes both together (144)', async () => {
+    const w = world();
+    await w.set('75.00', 'SAR', 'Waiting for returns');
+    expect(w.saved()).toMatchObject({ note: 'Waiting for returns' });
+    // Only the comment changed: still a real change, so it is logged.
+    await w.set('75.00', 'SAR', 'Checked');
+    expect(w.record).toHaveBeenCalledTimes(2);
+    await w.set('75.00', 'SAR', '');
+    expect(w.saved()).toMatchObject({ note: null });
+    await w.set('0');
     expect(w.saved()).toBeNull();
   });
 

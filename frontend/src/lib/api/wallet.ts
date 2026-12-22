@@ -70,6 +70,8 @@ export interface WalletOverview {
   withdrawnCurrency?: string | null;
   /** 143 — the hold on this wallet, in `withdrawnCurrency`. Null = no hold. */
   holdLocal?: string | null;
+  /** 144 — staff's comment on the hold. */
+  holdNote?: string | null;
   /** 143 — the balance before the hold, in `withdrawnCurrency`. */
   balanceLocal?: string | null;
   estimatedLocal?: string | null;
@@ -110,11 +112,12 @@ export function createManualWalletTxn(
   );
 }
 
-/** 143 — hold part of a merchant's balance. The amount replaces the old hold; "0" removes it. */
+/** 143 — hold part of a merchant's balance. Amount and comment replace the old ones; "0" removes both. */
 export function setWalletHold(input: {
   userId: string;
   amount: string;
   currencyCode: string;
+  note: string | null;
 }): Promise<unknown> {
   return gql(
     `mutation SetWalletHold($input: SetWalletHoldInput!) {
@@ -345,7 +348,7 @@ export function fetchWalletOverview(
          baseCurrency displayCurrencyCode
          isInvoice invoiceAmount invoiceCurrency
          pendingLocal pendingCurrency withdrawnLocal withdrawnCurrency
-         holdLocal balanceLocal
+         holdLocal holdNote balanceLocal
          estimatedLocal estimatedCurrency
          unpaidLocal unpaidCurrency totalWithdrawnLocal totalWithdrawnCurrency
          feesLocal feesCurrency

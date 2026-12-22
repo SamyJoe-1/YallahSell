@@ -1,5 +1,6 @@
 import { Field, ID, InputType } from '@nestjs/graphql';
-import { Matches } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { Prisma } from '../prisma/catalog/generated';
 
 /**
@@ -106,4 +107,14 @@ export class SetWalletHoldInput {
 
   /** The currency the wallet was showing when staff typed the amount. */
   @Field() @Matches(/^[A-Z]{3}$/) currencyCode!: string;
+
+  /** Optional comment, shown to the merchant (144). Replaces the old one. */
+  @Field(() => String, { nullable: true })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  @MaxLength(255, { message: 'Keep the comment under 255 characters.' })
+  note?: string | null;
 }

@@ -4241,6 +4241,8 @@ type MyInvoiceModel {
   blendedRate: String
   currencyCode: String!
   direction: InvoiceDirection!
+  holdNote: String
+  holdSrc: String
   openRequest: InvoicePaymentModel
 }
 
@@ -7173,6 +7175,7 @@ input SetUserRolesInput {
 input SetWalletHoldInput {
   amount: String!
   currencyCode: String!
+  note: String
   userId: ID!
 }
 
@@ -8457,6 +8460,7 @@ type WalletOverview {
   feesCurrency: String
   feesLocal: String
   holdLocal: String
+  holdNote: String
   invoiceAmount: String!
   invoiceCurrency: String!
   isInvoice: Boolean!

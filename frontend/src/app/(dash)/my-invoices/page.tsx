@@ -5,6 +5,7 @@ import { DataTable } from "@/components/table/DataTable";
 import { Pill, DateCell } from "@/components/table/cells";
 import { Button } from "@/components/ui/Button";
 import type { Column } from "@/components/table/types";
+import { HoldLine } from "@/components/invoices/HoldLine";
 import { PayInvoiceModal } from "@/components/invoices/PayInvoiceModal";
 import {
   fetchInvoicePayments,
@@ -148,6 +149,7 @@ export default function MyInvoicesPage() {
                   {formatAmount(invoice.amountBase, "USD")}
                 </p>
               )}
+              <HoldLine data={invoice} />
             </div>
             <div className="text-end">
               <Button onClick={() => setPayOpen(true)} disabled={hasOpen}>
