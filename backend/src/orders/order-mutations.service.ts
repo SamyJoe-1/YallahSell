@@ -62,6 +62,7 @@ import { WALLET_LIST_NS, walletFeesNs } from '../wallet/wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
+import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { DispatchGateRegistry, type DispatchSource } from './dispatch-gate';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { StagedNotification } from '../notifications/notifications.types';
@@ -149,6 +150,7 @@ export class OrderMutationsService {
     private readonly notifications: NotificationsService,
     private readonly gates: DispatchGateRegistry,
     private readonly rollup: OrderMoneyRollupService,
+    private readonly inHouse: InHouseMerchantsService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -209,7 +211,8 @@ export class OrderMutationsService {
   }
 
   /**
-   * City + area must be set before an order is confirmed or sent to WFD.
+   * City + area must be set before a COLD SALES order is confirmed or sent to
+   * WFD.
    * The area is only demanded when the city HAS active areas (idx_areas_city),
    * otherwise a city without an area list would block its orders forever.
    */
@@ -378,6 +381,10 @@ export class OrderMutationsService {
     let warnings: StockWarning[] = [];
     // Set when this move really took units off / put them back on the shelf.
     let stockMoved = false;
+    // Cold sales = orders of the in-house accounts. Cache-first, read before
+    // the transaction so no lock is held while asking; only the two gated edges.
+    const coldMerchantIds =
+      to === 'confirmed' || to === 'wfd' ? await this.inHouse.ids() : [];
 
     // ▲ RETRIED ON LOCK CONFLICTS ONLY. Entering `wfd` locks the order row and
     // every SKU in the basket; two of those interleaving is a transient
@@ -418,6 +425,8 @@ export class OrderMutationsService {
             const missing: string[] = [];
             if (blank(order.clientPhone)) missing.push('phone');
             if (!order.countryId) missing.push('country');
+            if (!order.clientCityId && blank(order.clientCity))
+              missing.push('city');
             if (blank(order.clientAddress)) missing.push('address');
             if (missing.length > 0) {
               throw AppException.validation(
@@ -437,11 +446,11 @@ export class OrderMutationsService {
               );
             }
           }
-          // ▲ PLACE CHECKPOINT (confirmed AND wfd). A real city from the list and,
-          // when that city has areas, one of them. Free-text cities (unmatched
+          // ▲ PLACE CHECKPOINT (COLD SALES ONLY, confirmed AND wfd). A real city
+          // from the list and, when that city has areas, one of them. Free-text cities (unmatched
           // imports) do not count: nobody can route them. WFD re-checks because
           // orders confirmed before this rule existed can still reach it.
-          if (to === 'confirmed' || to === 'wfd') {
+          if (coldMerchantIds.includes(order.merchantId)) {
             await this.assertPlace(
               tx,
               order,

@@ -1,5 +1,5 @@
 /**
- * City + area checkpoint on the way to `confirmed` and `wfd`. Drives the real
+ * City + area checkpoint for COLD SALES orders on the way to `confirmed` and `wfd`. Drives the real
  * `transition` against a fake transaction, so what is proved is that the gate
  * sits ON the path, not just that the helper works.
  */
@@ -10,12 +10,17 @@ type Fake = {
   clientCityId: bigint | null;
   clientAreaId: bigint | null;
   cityHasAreas: boolean;
+  /** Owned by a non in-house merchant, i.e. NOT a cold sales order. */
+  regular?: boolean;
+  /** Free-text city; defaults to one, pass '' for none. */
+  clientCity?: string;
 };
 
 function build(f: Fake) {
   const moved: string[] = [];
   const order = {
     id: 1n,
+    merchantId: f.regular ? 200n : 100n,
     epoch: 0,
     type: 'full_operation',
     status: f.status,
@@ -23,7 +28,7 @@ function build(f: Fake) {
     logisticOn: true,
     clientPhone: '0500000000',
     clientAddress: 'Street 1',
-    clientCity: 'Free text city',
+    clientCity: f.clientCity ?? 'Free text city',
     clientCityId: f.clientCityId,
     clientAreaId: f.clientAreaId,
     countryId: 1n,
@@ -41,6 +46,7 @@ function build(f: Fake) {
     area: { findFirst: async () => (f.cityHasAreas ? { id: 9n } : null) },
   };
   const svc = Object.create(OrderMutationsService.prototype) as any;
+  svc.inHouse = { ids: async () => [100n] };
   svc.gates = { active: async () => null };
   svc.actorLabels = { labelFor: async () => 'tester' };
   svc.db = { $transaction: (cb: (t: unknown) => unknown) => cb(tx) };
@@ -68,6 +74,22 @@ describe('place gate (city + area) on confirm / WFD', () => {
     expect(r.err).toContain(msg);
     expect(r.err).toContain('city');
     expect(r.moved).toHaveLength(0);
+  });
+
+  it.each([
+    ['processing', 'confirmed'],
+    ['confirmed', 'wfd'],
+  ] as const)('%s → %s: a regular order is not held to the city list or area', async (status, to) => {
+    const r = await run({ ...none, status, regular: true }, to);
+    expect(r.err).toBe('STOP_AFTER_GATE');
+  });
+
+  it('keeps the old rule on a regular order: confirm needs some city, WFD does not', async () => {
+    const f = { ...none, regular: true, clientCity: '' };
+    const c = await run({ ...f, status: 'processing' }, 'confirmed');
+    expect(c.err).toContain('missing: city');
+    const w = await run({ ...f, status: 'confirmed' }, 'wfd');
+    expect(w.err).toBe('STOP_AFTER_GATE');
   });
 
   it('refuses a city with areas but no area', async () => {
