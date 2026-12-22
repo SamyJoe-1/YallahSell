@@ -8,6 +8,8 @@ import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { BLOG_NAV_SECTIONS, NAV_SECTIONS, isBlogAdminPath, visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
 import { Icon } from "./icons";
+import { SantaHat } from "@/components/festive/decor";
+import { FESTIVE } from "@/lib/festive";
 import { ContactWidget } from "./ContactWidget";
 import { fetchFailedShippingCount, fetchOrderCountries } from "@/lib/api/orders";
 import { fetchDialCodes, type DialCode } from "@/lib/api/geo";
@@ -46,6 +48,7 @@ export function BrandLogo({
           priority
           className="hidden object-contain dark:block"
         />
+        {FESTIVE && <SantaHat className="-left-1.5 -top-1 w-6" />}
       </span>
     );
   }
@@ -67,6 +70,7 @@ export function BrandLogo({
         priority
         className="hidden object-contain object-left dark:block"
       />
+      {FESTIVE && <SantaHat className="-left-2 -top-1 w-7" />}
     </span>
   );
 }

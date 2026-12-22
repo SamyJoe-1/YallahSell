@@ -46,14 +46,17 @@ const ROUND = { round: true } as const;
 const EXACT = undefined;
 
 /**
- * The width the arithmetic column is locked to.
+ * The width of the arithmetic column: 285px beside the earnings panel, the full
+ * row once the two stack (narrow panel). Pure flex: the earnings panel grows 999
+ * times faster, so it takes the spare room whenever they share a row, and this
+ * column only stretches when it has the row to itself.
  *
  * It is a constant rather than two hard-coded classes because the whole point
  * is that the addends row and the floor panel are the SAME width — the "+"
  * being centred on the figure below it is not an approximation that a future
  * padding change is allowed to break.
  */
-const FLOOR_COL = "w-full max-w-[285px]";
+const FLOOR_COL = "min-w-0 flex-[1_1_285px]";
 
 export function PriceBlock({
   offer,
@@ -129,10 +132,10 @@ export function PriceBlock({
     >
       <div className="flex flex-wrap items-stretch gap-3">
         {/* ── The arithmetic column ─────────────────────────────────────────
-               Capped, not stretched. Everything in it is centred on the same
-               vertical axis, which is what makes the sum legible without an
-               operator glyph before the result. ── */}
-        <div className={cn(FLOOR_COL, "shrink-0")}>
+               285px beside the earnings, full width when stacked. Everything in
+               it is centred on the same vertical axis, which is what makes the
+               sum legible without an operator glyph before the result. ── */}
+        <div className={FLOOR_COL}>
           {info ? (
             <Addend
               label={t("product.supplyPrice")}
@@ -302,7 +305,7 @@ function Earnings({
     });
 
   return (
-    <div className="flex min-w-0 flex-1 basis-[210px] flex-col justify-center gap-2.5 rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--color-accent-500)_38%,transparent)] bg-[color-mix(in_srgb,var(--color-accent-500)_7%,var(--surface))] px-3.5 py-3">
+    <div className="flex min-w-0 flex-[999_1_210px] flex-col justify-center gap-2.5 rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--color-accent-500)_38%,transparent)] bg-[color-mix(in_srgb,var(--color-accent-500)_7%,var(--surface))] px-3.5 py-3">
       <div>
         <div className="flex items-start justify-between gap-2">
           <p className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.1em] text-[var(--color-accent-700)] dark:text-[var(--color-accent-300)]">

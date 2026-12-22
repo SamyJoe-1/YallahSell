@@ -36,6 +36,8 @@ import Image from "next/image";
 import { useI18n, LOCALES, type Locale } from "@/lib/i18n";
 import { MAIN_LINKS } from "@/lib/site";
 import { cn } from "@/lib/cn";
+import { SantaHat, StringLights } from "@/components/festive/decor";
+import { FESTIVE } from "@/lib/festive";
 import { isUrlLocale, localizedHref, stripLocale } from "@/lib/routes";
 import { SearchOverlay } from "./SearchOverlay";
 import { LocaleFlag, type FlagCode } from "./LocaleFlag";
@@ -117,14 +119,16 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--glass-bg-strong)] shadow-[var(--shadow-xs)] backdrop-blur-xl">
+        {FESTIVE && <StringLights />}
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-3 sm:gap-4 sm:px-6">
           {/* Logo — wordmark collapses to the monogram on narrow screens so the
               search field keeps its width where width is scarcest. */}
           <Link
             href="/"
-            className="flex shrink-0 items-center gap-2"
+            className="relative flex shrink-0 items-center gap-2"
             aria-label="YallahSell Catalog — home"
           >
+            {FESTIVE && <SantaHat className="-left-2.5 -top-1 w-5 lg:top-0 lg:w-8" />}
             {/* Icon-only mark — narrow screens, where width is scarcest. */}
             <span className="grid h-11 w-11 shrink-0 place-items-center lg:hidden">
               <Image

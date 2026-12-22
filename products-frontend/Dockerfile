@@ -42,6 +42,9 @@ ENV NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN}
 # Platform Meta pixel id (empty = disabled); static pages bake it in at build.
 ARG META_PIXEL_ID=
 ENV META_PIXEL_ID=${META_PIXEL_ID}
+# Holiday mode (snow, lights): "on" = shown, empty = off. Inlined at build.
+ARG NEXT_PUBLIC_FESTIVE_THEME=
+ENV NEXT_PUBLIC_FESTIVE_THEME=${NEXT_PUBLIC_FESTIVE_THEME}
 # 103 — Cloudflare Turnstile site key (public, inlined at build). Empty = the
 # order forms render no challenge; the backend secret must then be empty too.
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=

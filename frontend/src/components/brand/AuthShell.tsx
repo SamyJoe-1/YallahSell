@@ -2,6 +2,10 @@ import * as React from "react";
 import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { SantaHat, WinterScene } from "@/components/festive/decor";
+import { FestiveSnow } from "@/components/festive/FestiveSnow";
+import { FestiveMotionToggle } from "@/components/festive/YearCountdown";
+import { FESTIVE } from "@/lib/festive";
 
 /**
  * Shared chrome for every auth screen: ambient spotlight background, logo
@@ -22,11 +26,19 @@ export function AuthShell({
         <Link
           href="/"
           aria-label="YallahSell — home"
-          className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="relative rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <Logo priority />
+          {FESTIVE && <SantaHat className="-left-3 -top-2 w-9" />}
         </Link>
-        <ThemeToggle />
+        {FESTIVE ? (
+          <div className="flex items-center gap-2">
+            <FestiveMotionToggle locale="en" />
+            <ThemeToggle />
+          </div>
+        ) : (
+          <ThemeToggle />
+        )}
       </header>
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8">
@@ -66,7 +78,9 @@ export function AuthShell({
         >
           <path d="M0 200V150c120 15 200-25 340-25s220 35 380 35 220-30 360-30 260 25 360 15v80H0Z" />
         </svg>
+        {FESTIVE && <WinterScene className="!absolute inset-x-0 bottom-0" />}
       </div>
+      {FESTIVE && <FestiveSnow className="z-[5]" />}
     </div>
   );
 }

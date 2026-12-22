@@ -9,6 +9,8 @@ import { MarketingNavbar } from "@/components/marketing/MarketingNavbar";
 import { Footer } from "@/components/marketing/Footer";
 import { ThemeSwitcherDock } from "@/components/marketing/ThemeSwitcherDock";
 import { FloatingSocials } from "@/components/marketing/FloatingSocials";
+import { FestiveSnow } from "@/components/festive/FestiveSnow";
+import { FESTIVE } from "@/lib/festive";
 
 /**
  * Chrome for every public/marketing page: utility top bar, sticky navbar,
@@ -41,6 +43,8 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
             social deck the bottom corner — see globals.css for the split. */}
         <ThemeSwitcherDock />
         <SocialsDock />
+        {/* Under the sticky navbar (z-60) and every dialog. */}
+        {FESTIVE && <FestiveSnow className="z-[55]" />}
       </div>
     </LocaleProvider>
   );

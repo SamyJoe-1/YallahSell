@@ -11,9 +11,12 @@ import { LocaleLink as Link } from "@/components/LocaleLink";
 import Image from "next/image";
 import { useI18n } from "@/lib/i18n";
 import { MAIN_LINKS, SITE } from "@/lib/site";
+import { WinterScene } from "@/components/festive/decor";
+import { FestiveMotionToggle } from "@/components/festive/YearCountdown";
+import { FESTIVE } from "@/lib/festive";
 
 export function Footer() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const year = new Date().getFullYear();
 
   const columns: {
@@ -48,6 +51,8 @@ export function Footer() {
   return (
     <footer className="mt-16 bg-gradient-to-b from-transparent to-primary-50/60 pb-6 pt-2 dark:to-primary-950/30">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
+        {/* The town stands on the card's top edge. */}
+        {FESTIVE && <WinterScene className="fx-scene-inset" />}
         <div className="rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] p-8 shadow-[var(--shadow-md)] sm:p-10">
           <div className="flex flex-col gap-10 lg:flex-row lg:justify-between">
             {/* Brand block */}
@@ -122,6 +127,7 @@ export function Footer() {
           <p>
             © {year} {SITE.name}. {t("footer.rights")}
           </p>
+          {FESTIVE && <FestiveMotionToggle locale={locale} />}
           <a
             href={MAIN_LINKS.home}
             className="transition-colors hover:text-primary-600 dark:hover:text-primary-300"

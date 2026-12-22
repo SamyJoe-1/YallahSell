@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import "@/components/festive/festive.css";
+import { FESTIVE } from "@/lib/festive";
 import { ThemeGuard } from "@/components/theme/ThemeGuard";
 import { NavigationLoaderProvider } from "@/components/navigation/NavigationLoader";
 import { DeferredHosts } from "@/components/feedback/DeferredHosts";
@@ -116,7 +118,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} ${currencySar.variable} h-full`}
+      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} ${currencySar.variable} h-full${FESTIVE ? " festive" : ""}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />

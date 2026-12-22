@@ -14,6 +14,8 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { GlassDropdown, DropdownItem, DropdownDivider } from "./GlassDropdown";
 import { SearchBox } from "./SearchBox";
 import { BrandLogo } from "./Sidebar";
+import { StringLights } from "@/components/festive/decor";
+import { FESTIVE } from "@/lib/festive";
 
 /* ── Flags (inline SVG) ─────────────────────────────────────────────── */
 function FlagSA({ size = 16 }: { size?: number }) {
@@ -220,6 +222,8 @@ export function Navbar({
         WebkitBackdropFilter: "var(--glass-blur)",
       }}
     >
+      {FESTIVE && <StringLights compact />}
+
       {/* Mobile: drawer opener */}
       <button
         type="button"

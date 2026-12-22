@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import "@/components/festive/festive.css";
+import { FestiveSnow } from "@/components/festive/FestiveSnow";
+import { FESTIVE } from "@/lib/festive";
 import { I18nProvider } from "@/lib/i18n";
 import { SITE } from "@/lib/site";
 import { NewsTicker } from "@/components/shell/NewsTicker";
@@ -125,7 +128,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} ${currencySar.variable} h-full`}
+      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} ${currencySar.variable} h-full${FESTIVE ? " festive" : ""}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
@@ -155,6 +158,9 @@ export default function RootLayout({
             <ThemeSwitcherDock />
             {/* Bottom-end corner; the theme capsule owns bottom-start. */}
             <WhatsAppDock />
+            {/* Under the sticky navbar (z-40); inside the gate, so merchants'
+                stores and landing pages never get our decorations. */}
+            {FESTIVE && <FestiveSnow className="z-30" />}
           </ShellGate>
         </I18nProvider>
       </body>

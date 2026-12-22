@@ -326,12 +326,12 @@ export function ListingView({
                 {t("listing.page", { page: selected.page })}
               </p>
 
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 {/* Filters — mobile only; the sidebar covers desktop */}
                 <button
                   type="button"
                   onClick={() => setFiltersOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold transition-colors hover:border-primary-300 lg:hidden"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold transition-colors hover:border-primary-300 lg:hidden"
                 >
                   <FilterIcon className="h-4 w-4" />
                   {t("listing.filters")}
@@ -344,7 +344,7 @@ export function ListingView({
 
                 <ViewToggle view={view} onChange={persistView} />
 
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex min-w-0 items-center gap-2 text-sm">
                   <span className="hidden text-[var(--text-faint)] sm:inline">
                     {t("listing.sortBy")}
                   </span>
@@ -353,7 +353,7 @@ export function ListingView({
                     onChange={(e) =>
                       setParam("sort", e.target.value === "DEFAULT" ? null : e.target.value)
                     }
-                    className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-sm outline-none focus:border-primary-400"
+                    className="min-w-0 truncate rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-sm outline-none focus:border-primary-400"
                   >
                     {SORTS.map((s) => (
                       <option key={s.value} value={s.value}>

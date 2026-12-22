@@ -18,6 +18,8 @@ import {
   AcademyIcon,
   InHouseIcon,
 } from "@/components/marketing/icons";
+import { SantaHat, StringLights } from "@/components/festive/decor";
+import { FESTIVE } from "@/lib/festive";
 import { cn } from "@/lib/cn";
 
 // Catalog storefront — a separate deployment, not a page in this app. Same
@@ -60,13 +62,15 @@ export function MarketingNavbar() {
         scrolled ? "cs-glass shadow-md" : "bg-[var(--surface-page)]",
       )}
     >
+      {FESTIVE && <StringLights />}
       <nav aria-label="Main" className="mk-container flex h-[68px] items-center justify-between gap-4">
         <Link
           href="/"
-          className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="relative shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           aria-label={`${SITE.name} — home`}
         >
           <Logo priority />
+          {FESTIVE && <SantaHat className="-left-3 -top-2 w-9" />}
         </Link>
 
         {/* Center links (desktop) */}

@@ -4,6 +4,8 @@ import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
 import { SITE, SOCIAL_LINKS } from "@/lib/marketing/content";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { Logo } from "@/components/ui/Logo";
+import { WinterScene } from "@/components/festive/decor";
+import { FESTIVE } from "@/lib/festive";
 import { SOCIAL_ICONS, MailIcon, PinIcon, WhatsappIcon } from "@/components/marketing/icons";
 
 // Catalog storefront is a separate deployment, not a page in this app —
@@ -122,6 +124,8 @@ export function Footer() {
         </div>
 
       </div>
+
+      {FESTIVE && <WinterScene night />}
 
       {/* Copyright rule spans the full window, outside the container. */}
       <div className="mk-footer-baseline">

@@ -17,6 +17,8 @@ import { DashboardSkeleton } from "./DashboardSkeleton";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { GraphQLError } from "@/lib/graphql";
 import { Icon } from "./icons";
+import { FestiveSnow } from "@/components/festive/FestiveSnow";
+import { FESTIVE } from "@/lib/festive";
 import dynamic from "next/dynamic";
 import { shouldShowWelcome } from "@/components/onboarding/welcomeGate";
 
@@ -339,6 +341,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           />
         )}
         {tourOpen && <GuidedTour onDone={() => setTourOpen(false)} />}
+        {FESTIVE && <FestiveSnow className="z-[55]" entrance />}
       </div>
     </DashboardUserContext.Provider>
     </DashboardUserRefreshContext.Provider>

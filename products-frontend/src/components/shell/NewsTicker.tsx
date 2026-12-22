@@ -15,6 +15,7 @@
 import * as React from "react";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
+import { FESTIVE } from "@/lib/festive";
 
 interface TickerItem {
   en: string;
@@ -22,6 +23,13 @@ interface TickerItem {
   ru: string;
   highlight?: "brand" | "accent";
 }
+
+const FESTIVE_ITEM: TickerItem = {
+  en: "Happy New Year from YallahSell — may your best sellers sell out",
+  ar: "سنة جديدة سعيدة من يلا سيل — نتمنى لكم مبيعات أكثر",
+  ru: "С Новым годом от YallahSell — удачных продаж",
+  highlight: "accent",
+};
 
 export function NewsTicker() {
   const { locale } = useI18n();
@@ -32,7 +40,7 @@ export function NewsTicker() {
     fetch("/ticker.json")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { items?: TickerItem[] } | null) => {
-        if (alive && data?.items?.length) setItems(data.items);
+        if (alive && data?.items?.length) setItems(FESTIVE ? [FESTIVE_ITEM, ...data.items] : data.items);
       })
       .catch(() => {
         /* no ticker is better than a broken strip */

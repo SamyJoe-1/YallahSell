@@ -17,6 +17,9 @@ import {
 } from "@/components/marketing/icons";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/marketing/Reveal";
+import { SleighFlyby, SnowCap } from "@/components/festive/decor";
+import { FESTIVE } from "@/lib/festive";
+import { cn } from "@/lib/cn";
 
 /**
  * Above-the-fold hero: headline + one-sentence summary, primary CTAs, the GCC
@@ -35,6 +38,7 @@ export function Hero() {
   return (
     <section aria-labelledby="hero-title" className="cs-spotlight">
       <HeroStrip locale={locale === "ar" ? "ar" : "en"} />
+      {FESTIVE && <SleighFlyby />}
       <div className="mk-container grid items-center gap-10 py-10 lg:grid-cols-[1.1fr_1fr] lg:py-14">
         {/* Copy — min-w-0 so a wide child can never stretch the grid track */}
         <div className="flex min-w-0 flex-col items-start gap-5">
@@ -65,7 +69,10 @@ export function Hero() {
               <Button
                 variant="accent"
                 size="lg"
-                className="h-11 px-4 text-[13px] font-bold sm:h-12 sm:px-7 sm:text-base"
+                className={cn(
+                  "h-11 px-4 text-[13px] font-bold sm:h-12 sm:px-7 sm:text-base",
+                  FESTIVE && "fx-capped",
+                )}
               >
                 {h.ctaPrimary}
                 <ArrowEndIcon className="h-4 w-4" />
@@ -160,6 +167,8 @@ export function Hero() {
                 </button>
               )}
             </div>
+
+            {FESTIVE && <SnowCap />}
 
             {/* Floating proof chips */}
             <figcaption className="sr-only">{h.videoTitle}</figcaption>

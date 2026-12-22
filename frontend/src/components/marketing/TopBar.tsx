@@ -9,6 +9,8 @@ import { useMarketing } from "@/lib/marketing/content-context";
 import { GlassDropdown, DropdownItem } from "@/components/shell/GlassDropdown";
 import { ChevronDownIcon, WhatsappIcon } from "@/components/marketing/icons";
 import { GulfFlag } from "@/components/marketing/GulfFlag";
+import { FestiveMotionToggle, YearCountdown } from "@/components/festive/YearCountdown";
+import { FESTIVE } from "@/lib/festive";
 
 /** Locale → label + the flag that reads as "this language" to visitors. */
 const LOCALES: Record<Locale, { label: string; flag: string; flagLabel: string }> = {
@@ -61,6 +63,15 @@ export function TopBar() {
           <WhatsappIcon className="h-4 w-4" />
           <span>{t.whatsapp}</span>
         </a>
+
+        {FESTIVE && (
+          // One line high and wrapping: where the countdown does not fit beside
+          // the switch (narrow phones) it wraps out of sight instead of truncating.
+          <div className="flex h-7 min-w-0 flex-1 flex-wrap items-center justify-center gap-x-1 overflow-hidden">
+            <FestiveMotionToggle locale={locale} />
+            <YearCountdown locale={locale} />
+          </div>
+        )}
 
         <GlassDropdown
           open={open}

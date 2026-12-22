@@ -278,6 +278,9 @@ services:
         # Platform Meta pixel id; empty = pixel disabled. Needed at build too,
         # because statically rendered pages bake it in.
         META_PIXEL_ID: ${META_PIXEL_ID:-}
+        # Holiday mode; on/off switch in the root .env. Build-time, so a change
+        # needs `docker compose up -d --build frontend products-frontend`.
+        NEXT_PUBLIC_FESTIVE_THEME: ${NEXT_PUBLIC_FESTIVE_THEME:-}
     image: clickshare/frontend:${TAG:-latest}
     restart: unless-stopped
     init: true
@@ -316,6 +319,9 @@ services:
         # match the dashboard's arg or the shared cookie is not shared.
         NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
         META_PIXEL_ID: ${META_PIXEL_ID:-}
+        # Holiday mode; on/off switch in the root .env. Build-time, so a change
+        # needs `docker compose up -d --build frontend products-frontend`.
+        NEXT_PUBLIC_FESTIVE_THEME: ${NEXT_PUBLIC_FESTIVE_THEME:-}
         # 103 — Cloudflare Turnstile site key (public). Empty = no widget.
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
     image: clickshare/products-frontend:${TAG:-latest}

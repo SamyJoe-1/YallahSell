@@ -3,6 +3,8 @@
 import * as React from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { onNavigationCommit } from "@/lib/perf";
+import { SnowflakeIcon } from "@/components/festive/decor";
+import { FESTIVE } from "@/lib/festive";
 
 /*
   NavigationLoader — global page-transition overlay for the App Router.
@@ -292,6 +294,9 @@ function NavigationOverlay({
       className="cs-nav-overlay fixed inset-0 z-[100] flex touch-none flex-col items-center justify-center gap-4 bg-black/40"
     >
       <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--surface)]/85 shadow-lg backdrop-blur-sm">
+        {FESTIVE ? (
+          <SnowflakeIcon className="h-9 w-9 animate-[spin_2.4s_linear_infinite] text-primary-500 dark:text-primary-300" />
+        ) : (
         <svg
           className="h-9 w-9 animate-spin text-primary-500 motion-reduce:animate-[spin_2.5s_linear_infinite] dark:text-primary-400"
           viewBox="0 0 24 24"
@@ -313,6 +318,7 @@ function NavigationOverlay({
             strokeLinecap="round"
           />
         </svg>
+        )}
       </div>
 
       {slow && (

@@ -1,0 +1,292 @@
+/*
+  Holiday mode — see lib/festive.ts. Loaded all year, inert all year: every rule
+  targets an `fx-*` class or `html.festive`, and neither exists while the switch
+  is off. Identical copy in the dashboard app and in products-frontend.
+*/
+
+.fx {
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ── Snowfall ───────────────────────────────────────────────────────── */
+.fx-snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── String lights: one repeating wire, four bulb layers out of phase ── */
+.fx-lights {
+  --fx-tile: 320px 34px;
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: -1;
+  height: 34px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='34' viewBox='0 0 320 34'%3E%3Cpath d='M0 2q40 20 80 0M80 2q40 20 80 0M160 2q40 20 80 0M240 2q40 20 80 0' fill='none' stroke='%2364748b' stroke-width='1.3'/%3E%3C/svg%3E") 0 0 / var(--fx-tile) repeat-x;
+}
+.fx-lights-compact {
+  --fx-tile: 200px 21px;
+  height: 21px;
+}
+.fx-lights i {
+  position: absolute;
+  inset: 0;
+  background-size: var(--fx-tile);
+  background-repeat: repeat-x;
+  animation: fx-twinkle 3.2s ease-in-out infinite;
+}
+.fx-lights i:nth-child(1) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='34' viewBox='0 0 320 34'%3E%3Ccircle cx='14' cy='15' r='9' fill='%23ffb642' opacity='.25'/%3E%3Crect x='12' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='14' cy='15' rx='3.6' ry='5' fill='%23ffb642'/%3E%3Ccircle cx='120' cy='19' r='9' fill='%23ffb642' opacity='.25'/%3E%3Crect x='118' y='11' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='120' cy='19' rx='3.6' ry='5' fill='%23ffb642'/%3E%3Ccircle cx='226' cy='15' r='9' fill='%23ffb642' opacity='.25'/%3E%3Crect x='224' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='226' cy='15' rx='3.6' ry='5' fill='%23ffb642'/%3E%3C/svg%3E");
+  animation-delay: 0s;
+}
+.fx-lights i:nth-child(2) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='34' viewBox='0 0 320 34'%3E%3Ccircle cx='40' cy='19' r='9' fill='%23ef4b5a' opacity='.25'/%3E%3Crect x='38' y='11' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='40' cy='19' rx='3.6' ry='5' fill='%23ef4b5a'/%3E%3Ccircle cx='146' cy='15' r='9' fill='%23ef4b5a' opacity='.25'/%3E%3Crect x='144' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='146' cy='15' rx='3.6' ry='5' fill='%23ef4b5a'/%3E%3Ccircle cx='254' cy='15' r='9' fill='%23ef4b5a' opacity='.25'/%3E%3Crect x='252' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='254' cy='15' rx='3.6' ry='5' fill='%23ef4b5a'/%3E%3C/svg%3E");
+  animation-delay: -0.8s;
+}
+.fx-lights i:nth-child(3) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='34' viewBox='0 0 320 34'%3E%3Ccircle cx='66' cy='15' r='9' fill='%235f94fb' opacity='.25'/%3E%3Crect x='64' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='66' cy='15' rx='3.6' ry='5' fill='%235f94fb'/%3E%3Ccircle cx='174' cy='15' r='9' fill='%235f94fb' opacity='.25'/%3E%3Crect x='172' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='174' cy='15' rx='3.6' ry='5' fill='%235f94fb'/%3E%3Ccircle cx='280' cy='19' r='9' fill='%235f94fb' opacity='.25'/%3E%3Crect x='278' y='11' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='280' cy='19' rx='3.6' ry='5' fill='%235f94fb'/%3E%3C/svg%3E");
+  animation-delay: -1.6s;
+}
+.fx-lights i:nth-child(4) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='34' viewBox='0 0 320 34'%3E%3Ccircle cx='94' cy='15' r='9' fill='%233fc58a' opacity='.25'/%3E%3Crect x='92' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='94' cy='15' rx='3.6' ry='5' fill='%233fc58a'/%3E%3Ccircle cx='200' cy='19' r='9' fill='%233fc58a' opacity='.25'/%3E%3Crect x='198' y='11' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='200' cy='19' rx='3.6' ry='5' fill='%233fc58a'/%3E%3Ccircle cx='306' cy='15' r='9' fill='%233fc58a' opacity='.25'/%3E%3Crect x='304' y='7' width='4' height='4' rx='1' fill='%23475569'/%3E%3Cellipse cx='306' cy='15' rx='3.6' ry='5' fill='%233fc58a'/%3E%3C/svg%3E");
+  animation-delay: -2.4s;
+}
+/* The workspace gets a welcome twinkle, then steady lights. */
+.fx-lights-compact i {
+  animation-iteration-count: 6;
+}
+@keyframes fx-twinkle {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ── Hat and snow caps ──────────────────────────────────────────────── */
+.fx-hat {
+  position: absolute;
+  z-index: 1;
+  transform: rotate(-16deg);
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.3));
+}
+.fx-cap,
+.fx-capped::before {
+  content: "";
+  position: absolute;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='20' viewBox='0 0 160 20'%3E%3Cpath d='M0 6Q12 1 26 4T56 3T92 4T128 3T160 6V10C152 17 143 9 133 12S116 19 104 13 84 10 74 14 54 18 44 12 24 10 16 13 5 14 0 10Z' fill='%23fff'/%3E%3Cpath d='M0 10C5 14 8 16 16 13S34 7 44 12 64 18 74 14 92 8 104 13 123 15 133 12 152 17 160 10' fill='none' stroke='%23b9cdf2' stroke-width='1.4'/%3E%3C/svg%3E") 0 0 / 160px 20px repeat-x;
+}
+.fx-cap {
+  top: -7px;
+  inset-inline: 14px;
+  height: 20px;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 28px calc(100% - 28px), transparent);
+  mask: linear-gradient(90deg, transparent, #000 28px calc(100% - 28px), transparent);
+}
+/* Buttons: a pseudo-element, so their flex content is untouched. */
+.fx-capped {
+  position: relative;
+}
+.fx-capped::before {
+  top: -4px;
+  inset-inline: 12px;
+  height: 11px;
+  border-radius: 6px;
+  background-size: 88px 11px;
+  pointer-events: none;
+}
+
+/* ── Countdown chip and motion switch ───────────────────────────────── */
+.fx-countdown {
+  flex-shrink: 0;
+  line-height: 1.75rem;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-accent-700);
+}
+.dark .fx-countdown {
+  color: var(--color-accent-300);
+}
+.fx-toggle {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  color: var(--color-primary-500);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.dark .fx-toggle {
+  color: var(--color-primary-200);
+}
+.fx-toggle:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.fx-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.fx-toggle svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.fx-toggle[data-moving="false"] {
+  opacity: 0.55;
+}
+.fx-toggle[data-moving="true"] svg {
+  animation: fx-spin 14s linear infinite;
+}
+
+/* ── Sleigh: crosses the hero once, then is gone ────────────────────── */
+.fx-flight {
+  position: absolute;
+  z-index: 20;
+  top: clamp(1rem, 5vw, 4.5rem);
+  left: 0;
+  width: 100%;
+  opacity: 0;
+  animation: fx-flight 9s cubic-bezier(0.35, 0.1, 0.65, 0.9) 1.4s 1 both;
+}
+.fx-sleigh {
+  width: clamp(150px, 22vw, 270px);
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(2, 6, 23, 0.35));
+  animation: fx-bob 2.4s ease-in-out infinite;
+}
+.fx-gallop {
+  animation: fx-gallop 0.7s ease-in-out infinite;
+}
+.fx-trail {
+  animation: fx-twinkle 0.9s ease-in-out infinite;
+}
+@keyframes fx-flight {
+  0% {
+    opacity: 1;
+    transform: translate3d(-280px, 70px, 0);
+  }
+  50% {
+    transform: translate3d(45%, 0, 0);
+  }
+  99.9% {
+    opacity: 1;
+    transform: translate3d(calc(100% + 30px), -40px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(100% + 30px), -40px, 0);
+  }
+}
+@keyframes fx-bob {
+  50% {
+    transform: translateY(-6px) rotate(-1.5deg);
+  }
+}
+@keyframes fx-gallop {
+  50% {
+    transform: rotate(-7deg);
+  }
+}
+
+/* ── Winter town ────────────────────────────────────────────────────── */
+.fx-scene {
+  --fx-snow: #ffffff;
+  --fx-hill-near: #dbe8ff;
+  --fx-hill-far: #cddffb;
+  --fx-wall: #3f62b3;
+  --fx-wall-shade: #2c4a93;
+  --fx-pine: #2f7d63;
+  position: relative;
+  height: clamp(104px, 12vw, 160px);
+  overflow: hidden;
+}
+/* A scene that does not reach the window edges dissolves at its sides. */
+.fx-scene-inset {
+  -webkit-mask: linear-gradient(90deg, transparent, #000 7% 93%, transparent);
+  mask: linear-gradient(90deg, transparent, #000 7% 93%, transparent);
+}
+.dark .fx-scene,
+.fx-scene-night {
+  --fx-snow: #e9f1ff;
+  --fx-hill-near: #9db9ea;
+  --fx-hill-far: #2b4a92;
+  --fx-wall: #1b3476;
+  --fx-wall-shade: #132659;
+  --fx-pine: #1c5a4c;
+}
+.fx-scene svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.fx-van {
+  /* Parked mid-street whenever motion is off. */
+  transform: translateX(520px);
+  animation: fx-drive 34s linear infinite;
+}
+.fx-bulb {
+  animation: fx-twinkle 2.7s ease-in-out infinite;
+}
+.fx-bulb-1 {
+  animation-delay: -0.9s;
+}
+.fx-bulb-2 {
+  animation-delay: -1.8s;
+}
+.fx-window {
+  animation: fx-twinkle 7s ease-in-out infinite;
+}
+@keyframes fx-drive {
+  from {
+    transform: translateX(-180px);
+  }
+  to {
+    transform: translateX(1460px);
+  }
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Boot splash: the ring becomes a snowflake, same box ────────────── */
+html.festive .cs-boot-spinner {
+  border: 0;
+  border-radius: 0;
+  background: var(--color-primary-500);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(0 12 12)' d='M12 2.5v19M9 4.5l3 3 3-3M9 19.5l3-3 3 3' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath transform='rotate(60 12 12)' d='M12 2.5v19M9 4.5l3 3 3-3M9 19.5l3-3 3 3' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath transform='rotate(120 12 12)' d='M12 2.5v19M9 4.5l3 3 3-3M9 19.5l3-3 3 3' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(0 12 12)' d='M12 2.5v19M9 4.5l3 3 3-3M9 19.5l3-3 3 3' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath transform='rotate(60 12 12)' d='M12 2.5v19M9 4.5l3 3 3-3M9 19.5l3-3 3 3' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath transform='rotate(120 12 12)' d='M12 2.5v19M9 4.5l3 3 3-3M9 19.5l3-3 3 3' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  animation-duration: 2.4s;
+}
+html.festive.dark .cs-boot-spinner {
+  background: var(--color-primary-300);
+}
+
+/* ── Stillness: the visitor paused it, or the OS asks for less motion ── */
+html.fx-still .fx,
+html.fx-still .fx *,
+html.fx-still .fx-toggle svg {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx,
+  .fx *,
+  .fx-toggle svg {
+    animation: none !important;
+  }
+  .fx-toggle {
+    display: none;
+  }
+}
+@media print {
+  .fx,
+  .fx-capped::before {
+    display: none !important;
+  }
+}
