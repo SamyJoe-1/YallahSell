@@ -60,23 +60,10 @@ function makeSprite(color: string, crystal: boolean): HTMLCanvasElement {
 /**
  * Snowfall over the page, plus fireworks once the new year has arrived.
  * Never takes a pointer event, never affects layout, stops while the tab is
- * hidden. With `durationMs` it stops refilling after that long and calls
- * `onDone` when the last flake has left the screen.
+ * hidden.
  */
-export default function SnowCanvas({
-  className,
-  durationMs,
-  onDone,
-}: {
-  className: string;
-  durationMs?: number;
-  onDone?: () => void;
-}) {
+export default function SnowCanvas({ className }: { className: string }) {
   const ref = React.useRef<HTMLCanvasElement>(null);
-  const doneRef = React.useRef(onDone);
-  React.useEffect(() => {
-    doneRef.current = onDone;
-  }, [onDone]);
 
   React.useEffect(() => {
     const canvas = ref.current;
@@ -86,7 +73,7 @@ export default function SnowCanvas({
 
     let w = 0;
     let h = 0;
-    let flakes: Flake[] = [];
+    const flakes: Flake[] = [];
     let sparks: Spark[] = [];
     let frame = 0;
     let last = 0;
@@ -148,20 +135,16 @@ export default function SnowCanvas({
       const lift = scroll - lastScroll;
       lastScroll = scroll;
       const wind = Math.sin(elapsed / 5200) * 16 + 6;
-      const refill = durationMs === undefined || elapsed < durationMs;
 
       const fadeIn = Math.min(1, elapsed / 1500);
 
       ctx.clearRect(0, 0, w, h);
-      flakes = flakes.filter((f) => {
+      for (const f of flakes) {
         f.y += (30 + f.depth * 58) * dt - lift * f.depth * 0.3;
         f.x += (wind * (0.4 + f.depth) + Math.sin(elapsed / 1100 + f.phase) * 14) * dt;
         if (f.x > w + 20) f.x = -20;
         else if (f.x < -20) f.x = w + 20;
-        if (f.y > h + 20) {
-          if (!refill) return false;
-          Object.assign(f, spawn(false));
-        }
+        if (f.y > h + 20) Object.assign(f, spawn(false));
         ctx.globalAlpha = (0.5 + f.depth * 0.45) * fadeIn;
         if (f.crystal) {
           ctx.save();
@@ -172,8 +155,7 @@ export default function SnowCanvas({
         } else {
           ctx.drawImage(dot, f.x - f.size / 2, f.y - f.size / 2, f.size, f.size);
         }
-        return true;
-      });
+      }
 
       if (burstsLeft > 0 && elapsed > nextBurst) {
         burst();
@@ -196,11 +178,6 @@ export default function SnowCanvas({
       });
       ctx.globalAlpha = 1;
 
-      // `burstsLeft`: a short dashboard snowfall still finishes its fireworks.
-      if (!refill && flakes.length === 0 && sparks.length === 0 && burstsLeft === 0) {
-        doneRef.current?.();
-        return;
-      }
       frame = requestAnimationFrame(tick);
     };
 
@@ -230,7 +207,7 @@ export default function SnowCanvas({
       window.removeEventListener("fx:new-year", celebrate);
       document.removeEventListener("visibilitychange", start);
     };
-  }, [durationMs]);
+  }, []);
 
   return <canvas ref={ref} aria-hidden className={`fx fx-snow ${className}`} />;
 }

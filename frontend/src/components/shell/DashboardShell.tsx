@@ -17,7 +17,6 @@ import { DashboardSkeleton } from "./DashboardSkeleton";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { GraphQLError } from "@/lib/graphql";
 import { Icon } from "./icons";
-import { FestiveSnow } from "@/components/festive/FestiveSnow";
 import { YearPopup } from "@/components/year-popup/YearPopup";
 import { markYearPopupSeen } from "@/components/year-popup/gate";
 import { FESTIVE } from "@/lib/festive";
@@ -355,7 +354,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           />
         )}
         {tourOpen && <GuidedTour onDone={() => setTourOpen(false)} />}
-        {FESTIVE && <FestiveSnow className="z-[55]" entrance />}
         {FESTIVE && yearPopup && <YearPopup locale={locale} newTab />}
       </div>
     </DashboardUserContext.Provider>
