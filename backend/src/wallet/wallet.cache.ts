@@ -24,7 +24,8 @@ export const walletOverviewKey = (userId: bigint | string): string =>
   // v3: the cached cards embed Total Withdrawn, whose formula now counts only
   // approved payouts - old v2 documents may hold the rejected-row overcount.
   // v4: Available Balance follows a wallet reset, Total Fees the product cost.
-  `wallet:ov:v4:u${userId}`;
+  // v5: Available Balance is always the stored balance.
+  `wallet:ov:v5:u${userId}`;
 export const WALLET_OVERVIEW_TTL = 24 * 60 * 60;
 
 /**
@@ -42,8 +43,7 @@ export const walletLifetimeKey = (userId: bigint | string): string =>
   // per owner (freshness is a stamp stored INSIDE the value - see
   // `getOrLoadStamped`). Bump the revision whenever totalFees/totalWithdrawn change.
   // r6 = Total Withdrawn counts approved payouts only.
-  // r7 = Total Fees counts the product cost of Payment-ON profile orders too, and
-  // the document says whether the wallet was ever reset.
+  // r7 = Total Fees counts the product cost of Payment-ON profile orders too.
   `wallet:life:r7:u${userId}`;
 
 /**
@@ -51,8 +51,8 @@ export const walletLifetimeKey = (userId: bigint | string): string =>
  * to listen ONLY to `wallet_rollup.ver`, which moves with the wallet BALANCE. But
  * Total Fees is a SUM over `order_ledger`, and fees post to the ledger without
  * any balance movement (a Payment-OFF delivery, and its reset), so the stamp never
- * moved and Available Balance (= Orders - Fees - Withdrawn - Pending) kept showing
- * the pre-settle fees for up to the TTL. Bumped after every status-moving order
+ * moved and Total Fees kept showing the pre-settle fees for up to the TTL. Bumped
+ * after every status-moving order
  * write (settle, set-as-paid, reset, return) for that order's merchant.
  */
 export const walletFeesNs = (userId: bigint | string): string => `walletfees:${userId}`;

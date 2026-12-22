@@ -1,6 +1,7 @@
 /**
- * Available Balance on a wallet that was reset: the local-money figure must be
- * converted at the rate of the rows SINCE the reset. Rows a reset cancelled
+ * Available Balance = the STORED balance (`wallet_rollup.withdrawn_base`), the
+ * figure every withdrawal is checked against. After a reset the local-money
+ * figure is converted at the rate of the rows SINCE it: rows a reset cancelled
  * (including old ones saved 1 SAR = 1 USD) must not move it.
  */
 import { Prisma } from '../prisma/catalog/generated';
@@ -75,12 +76,15 @@ function row(
 const reset = (amount: number | string): Row =>
   row('adjustment', amount, amount, { currencyCode: 'USD' });
 
-/** `balance` is the stored USD balance (`wallet_rollup.withdrawn_base`). */
-async function card(
+/**
+ * `balance` is the stored USD balance (`wallet_rollup.withdrawn_base`).
+ * `paidCod` is the Total Orders card, in SAR at 3.75.
+ */
+async function overview(
   rows: Row[],
   balance: number | string,
-  wasReset = true,
-): Promise<string> {
+  paidCod = 0,
+): Promise<Awaited<ReturnType<WalletService['overview']>>> {
   const walletTxn = {
     findFirst: ({
       where,
@@ -122,21 +126,36 @@ async function card(
           ver: 1n,
         }),
     },
-    order: { groupBy: () => Promise.resolve([]) },
+    order: {
+      groupBy: () =>
+        Promise.resolve(
+          paidCod
+            ? [
+                {
+                  currencyCode: 'SAR',
+                  exchangeRate: new D('3.75'),
+                  payment: 'paid',
+                  _sum: { grandTotal: new D(paidCod) },
+                },
+              ]
+            : [],
+        ),
+    },
   };
   const none = { base: new D(0), local: { amount: '0.00', currency: 'USD' } };
   const service = new WalletService(db as never, {} as never, {} as never);
   Object.assign(service, {
-    lifetime: () =>
-      Promise.resolve({
-        withdrawals: none,
-        fees: none,
-        commission: none,
-        manual: none,
-        wasReset,
-      }),
+    lifetime: () => Promise.resolve({ withdrawals: none, fees: none }),
   });
-  const o = await service.overview({ id: USER, canViewAll: false });
+  return service.overview({ id: USER, canViewAll: false });
+}
+
+async function card(
+  rows: Row[],
+  balance: number | string,
+  paidCod = 0,
+): Promise<string> {
+  const o = await overview(rows, balance, paidCod);
   return `${o.withdrawnLocal} ${o.withdrawnCurrency}`;
 }
 
@@ -221,13 +240,6 @@ describe('Available Balance after a wallet reset', () => {
     expect(await card(rows, 20)).toBe('75.00 SAR');
   });
 
-  it('leaves a wallet that was never reset on its old path', async () => {
-    // wasReset=false: the figure comes from the lifetime totals, not from rows.
-    expect(await card([row('compensate', 75, 20)], 20, false)).toBe(
-      '0.00 USD',
-    );
-  });
-
   it('matches balance × rate over 500 random histories', async () => {
     let seed = 7;
     const rand = (n: number): number => {
@@ -253,5 +265,47 @@ describe('Available Balance after a wallet reset', () => {
         `${new D(usd).mul('3.75').toFixed(2)} SAR`,
       );
     }
+  });
+});
+
+describe('Available Balance on a wallet that was never reset', () => {
+  beforeEach(() => {
+    nextId = 1n;
+  });
+
+  it('is the settled orders of a plain wallet', async () => {
+    expect(await card([row('order', 7500, 2000)], 2000, 7500)).toBe(
+      '7500.00 SAR',
+    );
+  });
+
+  it('is zero once the merchant paid the invoice he owed (#683)', async () => {
+    const rows = [row('order', -100, '-26.64'), row('payout', 100, '26.64')];
+    const o = await overview(rows, 0, 100);
+    expect(o.withdrawnBase).toBe('0.00');
+    expect(o.isInvoice).toBe(false);
+  });
+
+  it('drops when an order payout is rejected (#368)', async () => {
+    const rows = [
+      row('order', '167.00', '44.53'),
+      row('order', '71.00', '18.93', { status: 'rejected' }),
+    ];
+    // The order is still delivered + paid, so Total Orders still counts it.
+    expect(await card(rows, '44.53', 238)).toBe('167.00 SAR');
+  });
+
+  it('follows an edited order payout', async () => {
+    const rows = [
+      row('order', 7500, 2000, { status: 'rejected' }),
+      row('order', 6375, 1700),
+    ];
+    expect(await card(rows, 1700, 7500)).toBe('6375.00 SAR');
+  });
+
+  it('shows the same debt as the payable invoice, to the cent (#273)', async () => {
+    const o = await overview([row('order', '-77.43', '-20.65')], '-20.65');
+    expect(o.isInvoice).toBe(true);
+    expect(`${o.invoiceAmount} ${o.invoiceCurrency}`).toBe('77.43 SAR');
   });
 });

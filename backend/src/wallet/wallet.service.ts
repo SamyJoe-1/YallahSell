@@ -36,12 +36,7 @@ import { buildOrderDraft } from './wallet-correction.calc';
 import { bankLabel } from '../invoices/bank-fields';
 import { paymentEditDeadline } from '../invoices/payment-edit';
 import { liveRates } from '../common/db/live-rates';
-import {
-  detailsOf,
-  isManualKind,
-  MANUAL_KINDS,
-  manualLabel,
-} from './manual-txn';
+import { detailsOf, isManualKind, manualLabel } from './manual-txn';
 
 /** The slice of a withdrawal / invoice payment the GRID needs per row. */
 interface RowPayment {
@@ -163,7 +158,7 @@ export class WalletService {
           }),
           this.lifetime(userId, rollup?.ver ?? 0n),
         ]);
-        const { withdrawals, fees, commission, manual, wasReset } = lifetime;
+        const { withdrawals, fees } = lifetime;
 
         const codView = (payment: 'paid' | 'unpaid') => {
           let base = ZERO;
@@ -191,45 +186,17 @@ export class WalletService {
           'pending',
           pendingBase,
         );
-        // Available Balance = Total Orders − Total Fees − Total Withdrawn
-        // − Pending + affiliate commission (099) + manual compensations,
-        // minus deductions (141). A wallet reset is in none of those lifetime
-        // figures, so once there was one the card is the stored balance itself.
-        const withdrawnBase = wasReset
-          ? (rollup?.withdrawnBase ?? ZERO)
-          : totalOrders.base
-              .sub(fees.base)
-              .sub(withdrawals.base)
-              .sub(pendingBase)
-              .add(commission.base)
-              .add(manual.base);
-        const isInvoice = (rollup?.withdrawnBase ?? ZERO).isNegative();
-        const availCurrencies = new Set(
-          [
-            [totalOrders.base, totalOrders.currency],
-            [fees.base, fees.local.currency],
-            [withdrawals.base, withdrawals.local.currency],
-            [pendingBase, pendingView.currency],
-            [commission.base, commission.local.currency],
-            [manual.base, manual.local.currency],
-          ]
-            .filter(([b]) => !(b as Prisma.Decimal).isZero())
-            .map(([, c]) => c as string),
+        // Available Balance = the STORED balance, the same figure a withdrawal
+        // is checked against. Never derive it from the other cards: a paid
+        // invoice, a rejected or edited payout and a wallet reset all move the
+        // balance without moving Total Orders or Total Fees.
+        const withdrawnBase = rollup?.withdrawnBase ?? ZERO;
+        const isInvoice = withdrawnBase.isNegative();
+        const withdrawnView = await this.localViewOfTxns(
+          userId,
+          'approved',
+          withdrawnBase,
         );
-        const availCur =
-          availCurrencies.size === 1 ? [...availCurrencies][0] : 'USD';
-        const availLocal =
-          availCur === 'USD'
-            ? withdrawnBase
-            : new D(totalOrders.amount)
-                .sub(fees.local.amount)
-                .sub(withdrawals.local.amount)
-                .sub(pendingView.amount)
-                .add(commission.local.amount)
-                .add(manual.local.amount);
-        const withdrawnView = wasReset
-          ? await this.localViewOfTxns(userId, 'approved', withdrawnBase)
-          : { amount: availLocal.toFixed(2), currency: availCur };
         // Currency of the debt — resolved ONLY when there is one, so the
         // common positive-balance load pays nothing. Duplicates
         // InvoicesService.resolveCurrencies deliberately: importing that here
@@ -1121,10 +1088,6 @@ export class WalletService {
   ): Promise<{
     withdrawals: { base: Prisma.Decimal; local: { amount: string; currency: string } };
     fees: { base: Prisma.Decimal; local: { amount: string; currency: string } };
-    commission: { base: Prisma.Decimal; local: { amount: string; currency: string } };
-    manual: { base: Prisma.Decimal; local: { amount: string; currency: string } };
-    /** Staff reset this wallet to zero at least once. */
-    wasReset: boolean;
   }> {
     const doc = await getOrLoadStamped(
       this.cache,
@@ -1133,81 +1096,23 @@ export class WalletService {
       // The owner's balance version AND his fees signal: either moving rebuilds.
       async () => {
         const [fees] = await this.cache.mgetStrings([`ver:${walletFeesNs(userId)}`]);
-        // `.cm` = the document carries the affiliate-commission (099) and the
-        // manual (141) totals.
-        return `${ver}.${fees ?? '0'}.cm`;
+        return `${ver}.${fees ?? '0'}`;
       },
       async () => {
-        const [w, f, c, m, reset] = await Promise.all([
+        const [w, f] = await Promise.all([
           this.totalWithdrawn(userId),
           this.totalFees(userId),
-          this.approvedTotal(userId, ['commission']),
-          this.approvedTotal(userId, MANUAL_KINDS),
-          // The reset's own row, or (only held money to clear) the held rows it
-          // rejected.
-          this.db.walletTxn.findFirst({
-            where: {
-              userId,
-              OR: [
-                { kind: 'adjustment' },
-                {
-                  kind: 'order',
-                  status: 'rejected',
-                  note: 'reset',
-                  decidedBy: { not: null },
-                },
-              ],
-            },
-            select: { id: true },
-          }),
         ]);
         return {
           w: { base: w.base.toFixed(2), local: w.local },
           f: { base: f.base.toFixed(2), local: f.local },
-          c: { base: c.base.toFixed(2), local: c.local },
-          m: { base: m.base.toFixed(2), local: m.local },
-          r: reset !== null,
         };
       },
     );
     return {
       withdrawals: { base: new D(doc.w.base), local: doc.w.local },
       fees: { base: new D(doc.f.base), local: doc.f.local },
-      commission: { base: new D(doc.c.base), local: doc.c.local },
-      manual: { base: new D(doc.m.base), local: doc.m.local },
-      wasReset: doc.r,
     };
-  }
-
-  /**
-   * Σ approved rows of these kinds: the affiliate commission (099), and the
-   * manual compensations / deductions (141). A reset flips a commission row to
-   * rejected (and bumps the rollup version that keys the cached document), so it
-   * drops out here. Tiny set per owner; the `(user_id, kind, …)` prefix of
-   * `uq_wtxn_event` serves the range.
-   */
-  private async approvedTotal(
-    userId: bigint,
-    kinds: readonly ('commission' | (typeof MANUAL_KINDS)[number])[],
-  ): Promise<{
-    base: Prisma.Decimal;
-    local: { amount: string; currency: string };
-  }> {
-    const groups = await this.db.walletTxn.groupBy({
-      by: ['currencyCode'],
-      where: { userId, kind: { in: [...kinds] }, status: 'approved' },
-      _sum: { grossBase: true, grossSrc: true },
-    });
-    const base = groups.reduce((s, g) => s.add(g._sum.grossBase ?? ZERO), ZERO);
-    const only = groups[0];
-    const local =
-      groups.length === 1 && only?.currencyCode && !base.isZero()
-        ? {
-            amount: (only._sum.grossSrc ?? ZERO).toFixed(2),
-            currency: only.currencyCode,
-          }
-        : { amount: base.toFixed(2), currency: 'USD' };
-    return { base, local };
   }
 
   /**
@@ -1227,8 +1132,7 @@ export class WalletService {
     const groups = await this.db.walletTxn.groupBy({
       by: ['currencyCode'],
       // `approved` only: an EDITED withdrawal leaves its old row `rejected`, and
-      // a rejected row never moved the balance, so it must not count here either
-      // (Available Balance is derived from this figure).
+      // a rejected row never moved the balance, so it must not count here either.
       where: { userId, kind: 'payout', status: 'approved', grossBase: { lt: 0 } },
       _sum: { grossBase: true, grossSrc: true },
     });
