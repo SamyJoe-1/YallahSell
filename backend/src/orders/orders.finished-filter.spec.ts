@@ -126,6 +126,23 @@ describe('Finished in the Status filter', () => {
     }
   });
 
+  it('Not Finished is every other order, alone or beside a status or a card', async () => {
+    const pick = (keep: (o: Row) => boolean): string[] =>
+      orders.filter(keep).map((o) => String(o.id));
+    const open = (o: Row): boolean => !ticked.has(String(o.id));
+    expect(await select({ finished: false })).toEqual(pick(open));
+    expect(await select({ finished: false, statuses: ['delivered'] })).toEqual(
+      pick((o) => open(o) || o.status === 'delivered'),
+    );
+    expect(await select({ finishedOnly: false, statuses: ['delivered'] })).toEqual(
+      pick((o) => open(o) && o.status === 'delivered'),
+    );
+    const keys = [{}, { finished: true }, { finished: false }, { finishedOnly: true }, { finishedOnly: false }];
+    expect(new Set(keys.map((f) => svc.signature(staff, f))).size).toBe(keys.length);
+    expect(svc.rollupScope(staff, { finished: false })).toBeNull();
+    expect(svc.rollupScope(staff, { finishedOnly: false })).toBeNull();
+  });
+
   it('is excluded together with the rest of the status filter', async () => {
     const left = await select({ finished: true, exclude: ['status'] });
     expect(left).toHaveLength(orders.length - ticked.size);
@@ -144,7 +161,7 @@ describe('Finished in the Status filter', () => {
   });
 
   it('changes nothing when it is not picked', async () => {
-    for (const finished of [undefined, null, false]) {
+    for (const finished of [undefined, null]) {
       const f = { statuses: ['wfd', 'dip'] };
       expect(await svc.whereFor(staff, { ...f, finished })).toEqual(await svc.whereFor(staff, f));
       expect(svc.signature(staff, { ...f, finished })).toBe(svc.signature(staff, f));

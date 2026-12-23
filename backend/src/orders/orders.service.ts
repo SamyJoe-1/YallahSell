@@ -284,6 +284,9 @@ const FINISHED_WHERE: Prisma.OrderWhereInput[] = [
     ],
   },
 ];
+/** `true` = carries the ✓, `false` = does not (no column it reads can make the NOT null). */
+const finishedClause = (yes: boolean): Prisma.OrderWhereInput =>
+  yes ? { OR: FINISHED_WHERE } : { NOT: { OR: FINISHED_WHERE } };
 /** Every status `FINISHED_WHERE` can match, so the status index still narrows. */
 const FINISHED_STATUSES: OrderStatus[] = [
   'confirmed',
@@ -331,11 +334,12 @@ export interface OrderListFilter {
    */
   statuses?: OrderStatus[] | null;
   /**
-   * Orders carrying the ✓ (`FINISHED_WHERE`). Not a status: picked beside real
+   * `true` = orders carrying the ✓ (`FINISHED_WHERE`), `false` = orders without
+   * it, absent = no constraint. Not a status: picked beside real
    * statuses it ADDS to them, like one more option of the same multi-select.
    */
   finished?: boolean | null;
-  /** The same ✓, but ANDed with the statuses (a status card + Finished). */
+  /** Same ✓ and true / false, but ANDed with the statuses (a status card + Finished / Not Finished). */
   finishedOnly?: boolean | null;
   type?: OrderType | null;
   types?: OrderType[] | null;
@@ -588,15 +592,15 @@ export class OrdersService {
       and.push({ status: 'wfd', id: { in: await this.failedShippingIds() } });
     }
     const wanted = f.statuses?.length ? f.statuses : f.status ? [f.status] : [];
-    if (f.finished) {
+    if (f.finished != null) {
       and.push({
         OR: [
           ...(wanted.length ? [{ status: { in: wanted } }] : []),
-          ...FINISHED_WHERE,
+          finishedClause(f.finished),
         ],
       });
     }
-    if (f.finishedOnly) and.push({ OR: FINISHED_WHERE });
+    if (f.finishedOnly != null) and.push(finishedClause(f.finishedOnly));
     // Agency scope rides the AND list: the Marketer filter below also writes
     // `merchantId`, and a spread would let a picked merchant override the
     // scope — the two must INTERSECT, never replace.
@@ -610,9 +614,12 @@ export class OrdersService {
       // Shipping = wfd + dip) and wins over the single `status` when both
       // arrive. `status IN (…)` still rides idx_orders_queue: one range per
       // value, merged — not a scan.
-      // `finished` only widens the range here; the AND above decides.
-      ...(f.finished
-        ? { status: { in: [...new Set([...wanted, ...FINISHED_STATUSES])] } }
+      // `finished` only widens the range here; the AND above decides. An
+      // unfinished order can be in ANY status, so `false` sets no range.
+      ...(f.finished != null
+        ? f.finished
+          ? { status: { in: [...new Set([...wanted, ...FINISHED_STATUSES])] } }
+          : {}
         : f.statuses && f.statuses.length
           ? { status: { in: f.statuses } }
           : f.status
@@ -1124,8 +1131,8 @@ export class OrdersService {
         : '-',
       f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
       // Only when set, like `exclude` below.
-      ...(f.finished ? ['fin'] : []),
-      ...(f.finishedOnly ? ['finonly'] : []),
+      ...(f.finished != null ? [`fin.${f.finished}`] : []),
+      ...(f.finishedOnly != null ? [`finonly.${f.finishedOnly}`] : []),
       ...(f.traderId ? [`tr.${f.traderId}`] : []),
       f.callCount ?? '-',
       f.payment ?? '-',
@@ -1832,8 +1839,8 @@ export class OrdersService {
     const typeSet = mergeOrderTypes(f.type, f.types);
     if (
       f.exclude?.length ||
-      f.finished ||
-      f.finishedOnly ||
+      f.finished != null ||
+      f.finishedOnly != null ||
       f.search?.trim() ||
       f.productIds?.length ||
       f.skuIds?.length ||

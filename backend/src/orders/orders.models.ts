@@ -1054,7 +1054,7 @@ export class OrderListArgs extends AdminListArgs {
   @Field(() => Boolean, {
     nullable: true,
     description:
-      'Orders finished for their type (the check mark, `finishedAt`). Not a status: together with `statuses` it adds to them.',
+      'true = orders finished for their type (the check mark, `finishedAt`), false = the ones that are not. Not a status: together with `statuses` it adds to them.',
   })
   @IsOptional()
   @IsBoolean()
@@ -1063,7 +1063,7 @@ export class OrderListArgs extends AdminListArgs {
   @Field(() => Boolean, {
     nullable: true,
     description:
-      'Same check mark as `finished`, but it NARROWS: with `statuses`, both must be true. Sent when a status card is selected.',
+      'Same check mark and true / false as `finished`, but it NARROWS: with `statuses`, both must be true. Sent when a status card is selected.',
   })
   @IsOptional()
   @IsBoolean()

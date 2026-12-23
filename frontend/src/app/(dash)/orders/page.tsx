@@ -26,6 +26,7 @@ import {
   fetchOrders,
   reverseExclude,
   FINISHED_OPTION,
+  NOT_FINISHED_OPTION,
   statusVars,
   fetchOrderAgents,
   fetchOrderMarketers,
@@ -541,9 +542,10 @@ export default function OrdersPage() {
       // status filter. Otherwise, on All / My, a clicked status card is.
       const groupStatuses = VIEW_STATUSES[view] ?? cardGroupStatuses(cardKey);
       if (groupStatuses.length) {
-        // A clicked card + "Finished" in the Status filter: both must hold.
-        if (!VIEW_STATUSES[view] && q.getAll("statuses").includes(FINISHED_OPTION)) {
-          q.set("finishedOnly", "1");
+        // A clicked card + "Finished" / "Not Finished": both must hold.
+        const { finished } = statusVars(q.getAll("statuses"));
+        if (!VIEW_STATUSES[view] && finished !== undefined) {
+          q.set("finishedOnly", finished ? "1" : "0");
         }
         q.delete("status");
         q.delete("statuses");
@@ -595,8 +597,8 @@ export default function OrdersPage() {
       // View wins over an on-screen status filter, same precedence as `load`.
       if (groupStatuses.length) {
         args.statuses = groupStatuses;
-        if (!VIEW_STATUSES[view] && arr(v.statuses).includes(FINISHED_OPTION)) {
-          args.finishedOnly = true;
+        if (!VIEW_STATUSES[view]) {
+          args.finishedOnly = statusVars(arr(v.statuses)).finished;
         }
       } else if (arr(v.statuses).length) {
         Object.assign(args, statusVars(arr(v.statuses)));
@@ -1353,7 +1355,16 @@ export default function OrdersPage() {
             value: s.value as string,
             label: t(s.labelKey),
           })),
-          { value: FINISHED_OPTION, label: t("orders.filter.finished") },
+          {
+            value: FINISHED_OPTION,
+            label: t("orders.filter.finished"),
+            group: t("orders.filter.completion"),
+          },
+          {
+            value: NOT_FINISHED_OPTION,
+            label: t("orders.filter.notFinished"),
+            group: t("orders.filter.completion"),
+          },
         ],
       });
     }

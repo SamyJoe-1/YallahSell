@@ -596,18 +596,26 @@ export const excludeVar = (on: unknown): string => (on ? ", $exclude: [String!]"
 export const excludeArg = (on: unknown): string => (on ? ", exclude: $exclude" : "");
 
 /**
- * "Finished" (the ✓) sits among the options of the Status filter but is NOT an
- * order status: it travels as its own `finished` arg, never inside `statuses`.
+ * "Finished" / "Not Finished" (with / without the ✓) sit among the options of the
+ * Status filter but are NOT order statuses: they travel as their own `finished`
+ * arg, never inside `statuses`.
  */
 export const FINISHED_OPTION = "finished";
+export const NOT_FINISHED_OPTION = "not_finished";
 export function statusVars(picked: string[]): {
   statuses?: string[];
-  finished?: true;
+  finished?: boolean;
 } {
-  const statuses = picked.filter((s) => s !== FINISHED_OPTION);
+  const yes = picked.includes(FINISHED_OPTION);
+  const no = picked.includes(NOT_FINISHED_OPTION);
+  // Both together are every order: no filter at all.
+  if (yes && no) return {};
+  const statuses = picked.filter(
+    (s) => s !== FINISHED_OPTION && s !== NOT_FINISHED_OPTION,
+  );
   return {
     statuses: statuses.length ? statuses : undefined,
-    finished: statuses.length !== picked.length ? true : undefined,
+    finished: yes ? true : no ? false : undefined,
   };
 }
 
@@ -645,8 +653,11 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     cold: q.get("cold") === "1" ? true : undefined,
     // The Failed Shipping view (`?view=failed`) — injected by the page too.
     failedShipping: q.get("failedShipping") === "1" ? true : undefined,
-    // A status card + "Finished": both must hold. Injected by the page too.
-    finishedOnly: q.get("finishedOnly") === "1" ? true : undefined,
+    // A status card + "Finished" / "Not Finished": both must hold. Injected by
+    // the page too.
+    finishedOnly: q.has("finishedOnly")
+      ? q.get("finishedOnly") === "1"
+      : undefined,
     // `created` is the server default — omit it so it never bloats the URL.
     dateField:
       q.get("dateField") && q.get("dateField") !== "created"

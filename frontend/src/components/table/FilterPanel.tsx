@@ -516,7 +516,7 @@ export function AsyncField({
 }) {
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<
-    { value: string; label: string }[]
+    { value: string; label: string; group?: string }[]
   >([]);
   const [loading, setLoading] = React.useState(false);
   const [open, setOpen] = React.useState(false);
@@ -692,11 +692,20 @@ export function AsyncField({
           </span>
         )}
         {!loading &&
-          results.map((o) => {
+          results.map((o, i) => {
             const on = selected.includes(o.value);
             return (
+              <React.Fragment key={o.value}>
+              {/* Heading above the first option of each `group`. */}
+              {o.group && o.group !== results[i - 1]?.group && (
+                <span
+                  role="presentation"
+                  className="block px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]"
+                >
+                  {o.group}
+                </span>
+              )}
               <button
-                key={o.value}
                 type="button"
                 role="option"
                 aria-selected={on}
@@ -713,6 +722,7 @@ export function AsyncField({
               >
                 {o.label}
               </button>
+              </React.Fragment>
             );
           })}
         {!loading && results.length === 0 && (
