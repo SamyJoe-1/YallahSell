@@ -445,6 +445,7 @@ export function mergeOrderTypes(
 export const ORDER_EXCLUDE_KEYS = [
   'search',
   'status',
+  'finished',
   'type',
   'country',
   'city',

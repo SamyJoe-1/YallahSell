@@ -3985,6 +3985,16 @@ type Mutation {
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
     """
     failedShipping: Boolean
+
+    """
+    Orders finished for their type (the check mark, `finishedAt`). Not a status: together with `statuses` it adds to them.
+    """
+    finished: Boolean
+
+    """
+    Same check mark as `finished`, but it NARROWS: with `statuses`, both must be true. Sent when a status card is selected.
+    """
+    finishedOnly: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]
@@ -6378,6 +6388,16 @@ type Query {
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
     """
     failedShipping: Boolean
+
+    """
+    Orders finished for their type (the check mark, `finishedAt`). Not a status: together with `statuses` it adds to them.
+    """
+    finished: Boolean
+
+    """
+    Same check mark as `finished`, but it NARROWS: with `statuses`, both must be true. Sent when a status card is selected.
+    """
+    finishedOnly: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]
@@ -6449,6 +6469,16 @@ type Query {
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
     """
     failedShipping: Boolean
+
+    """
+    Orders finished for their type (the check mark, `finishedAt`). Not a status: together with `statuses` it adds to them.
+    """
+    finished: Boolean
+
+    """
+    Same check mark as `finished`, but it NARROWS: with `statuses`, both must be true. Sent when a status card is selected.
+    """
+    finishedOnly: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]
@@ -6498,6 +6528,16 @@ type Query {
     Only WFD orders whose latest WFD → DIP attempt failed. Needs orders.failedShipping.view.
     """
     failedShipping: Boolean
+
+    """
+    Orders finished for their type (the check mark, `finishedAt`). Not a status: together with `statuses` it adds to them.
+    """
+    finished: Boolean
+
+    """
+    Same check mark as `finished`, but it NARROWS: with `statuses`, both must be true. Sent when a status card is selected.
+    """
+    finishedOnly: Boolean
     ids: [ID!]
     merchantId: ID
     merchantIds: [ID!]

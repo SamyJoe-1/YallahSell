@@ -1051,6 +1051,24 @@ export class OrderListArgs extends AdminListArgs {
   @IsEnum(OrderStatusGql, { each: true })
   statuses?: OrderStatusGql[];
 
+  @Field(() => Boolean, {
+    nullable: true,
+    description:
+      'Orders finished for their type (the check mark, `finishedAt`). Not a status: together with `statuses` it adds to them.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  finished?: boolean;
+
+  @Field(() => Boolean, {
+    nullable: true,
+    description:
+      'Same check mark as `finished`, but it NARROWS: with `statuses`, both must be true. Sent when a status card is selected.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  finishedOnly?: boolean;
+
   @Field(() => OrderTypeGql, { nullable: true })
   @IsOptional()
   @IsEnum(OrderTypeGql)

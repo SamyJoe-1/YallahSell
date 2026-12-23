@@ -554,12 +554,12 @@ const ORDER_ROW_FIELDS = `
  * view pins to the caller.
  */
 const ORDER_FILTER_VARS =
-  "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, $types: [OrderType!], " +
+  "$status: OrderStatus, $statuses: [OrderStatus!], $finished: Boolean, $finishedOnly: Boolean, $type: OrderType, $types: [OrderType!], " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], $agencyId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], $traderId: Int, " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $failedShipping: Boolean";
 const ORDER_FILTER_ARGS =
-  "status: $status, statuses: $statuses, type: $type, types: $types, countryId: $countryId, " +
+  "status: $status, statuses: $statuses, finished: $finished, finishedOnly: $finishedOnly, type: $type, types: $types, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, traderId: $traderId, " +
   "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, failedShipping: $failedShipping";
@@ -572,7 +572,7 @@ const LIST_ARGS =
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo";
 
 const EXCLUDE_KEYS = [
-  "search", "status", "type", "country", "city", "merchant", "agent",
+  "search", "status", "finished", "type", "country", "city", "merchant", "agent",
   "cancelReason", "product", "sku", "trader", "callCount", "payment",
 ];
 
@@ -595,9 +595,24 @@ export function reverseExclude(
 export const excludeVar = (on: unknown): string => (on ? ", $exclude: [String!]" : "");
 export const excludeArg = (on: unknown): string => (on ? ", exclude: $exclude" : "");
 
+/**
+ * "Finished" (the ✓) sits among the options of the Status filter but is NOT an
+ * order status: it travels as its own `finished` arg, never inside `statuses`.
+ */
+export const FINISHED_OPTION = "finished";
+export function statusVars(picked: string[]): {
+  statuses?: string[];
+  finished?: true;
+} {
+  const statuses = picked.filter((s) => s !== FINISHED_OPTION);
+  return {
+    statuses: statuses.length ? statuses : undefined,
+    finished: statuses.length !== picked.length ? true : undefined,
+  };
+}
+
 /** The `<DataTable>` state, plus the view's pinned `statuses` / `agentId`. */
 function listVars(q: URLSearchParams): Record<string, unknown> {
-  const statuses = q.getAll("statuses");
   return {
     page: Number(q.get("page") ?? 1) || 1,
     perPage: Number(q.get("perPage") ?? 25) || 25,
@@ -608,7 +623,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     dateFrom: q.get("from") || undefined,
     dateTo: q.get("to") || undefined,
     status: q.get("status") || undefined,
-    statuses: statuses.length ? statuses : undefined,
+    ...statusVars(q.getAll("statuses")),
     ...typeVars(q.get("type")),
     countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
     cityId: q.get("cityId") || undefined,
@@ -630,6 +645,8 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     cold: q.get("cold") === "1" ? true : undefined,
     // The Failed Shipping view (`?view=failed`) — injected by the page too.
     failedShipping: q.get("failedShipping") === "1" ? true : undefined,
+    // A status card + "Finished": both must hold. Injected by the page too.
+    finishedOnly: q.get("finishedOnly") === "1" ? true : undefined,
     // `created` is the server default — omit it so it never bloats the URL.
     dateField:
       q.get("dateField") && q.get("dateField") !== "created"
@@ -672,13 +689,13 @@ export function fetchOrders(
  * lists.
  */
 const COUNT_VARS =
-  "$status: OrderStatus, $statuses: [OrderStatus!], " +
+  "$status: OrderStatus, $statuses: [OrderStatus!], $finished: Boolean, $finishedOnly: Boolean, " +
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$type: OrderType, $types: [OrderType!], $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
   "$merchantId: ID, $merchantIds: [ID!], $agencyId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$traderId: Int, $callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const COUNT_ARGS =
-  "status: $status, statuses: $statuses, " +
+  "status: $status, statuses: $statuses, finished: $finished, finishedOnly: $finishedOnly, " +
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "type: $type, types: $types, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
   "merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
@@ -767,6 +784,13 @@ function countVars(
     ...(exclude ? { exclude } : {}),
     status: withStatus && !cardActive && !statuses ? v.status : undefined,
     statuses,
+    // A clicked status tab AND "Finished", exactly like the table. Otherwise
+    // "Finished" as picked; under a money card it stands alone, so each of the
+    // three still shows the total of the orders its click lists.
+    finished:
+      withStatus && !overrides?.statuses?.length ? v.finished : undefined,
+    finishedOnly:
+      withStatus && overrides?.statuses?.length ? v.finished : undefined,
     search: v.search,
     datePreset: v.datePreset,
     dateFrom: v.dateFrom,

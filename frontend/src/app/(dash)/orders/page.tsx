@@ -25,6 +25,8 @@ import { fetchTraders } from "@/lib/api/admin";
 import {
   fetchOrders,
   reverseExclude,
+  FINISHED_OPTION,
+  statusVars,
   fetchOrderAgents,
   fetchOrderMarketers,
   fetchCancelReasons,
@@ -539,6 +541,10 @@ export default function OrdersPage() {
       // status filter. Otherwise, on All / My, a clicked status card is.
       const groupStatuses = VIEW_STATUSES[view] ?? cardGroupStatuses(cardKey);
       if (groupStatuses.length) {
+        // A clicked card + "Finished" in the Status filter: both must hold.
+        if (!VIEW_STATUSES[view] && q.getAll("statuses").includes(FINISHED_OPTION)) {
+          q.set("finishedOnly", "1");
+        }
         q.delete("status");
         q.delete("statuses");
         for (const s of groupStatuses) q.append("statuses", s);
@@ -589,8 +595,11 @@ export default function OrdersPage() {
       // View wins over an on-screen status filter, same precedence as `load`.
       if (groupStatuses.length) {
         args.statuses = groupStatuses;
+        if (!VIEW_STATUSES[view] && arr(v.statuses).includes(FINISHED_OPTION)) {
+          args.finishedOnly = true;
+        }
       } else if (arr(v.statuses).length) {
-        args.statuses = arr(v.statuses);
+        Object.assign(args, statusVars(arr(v.statuses)));
       }
       if (view === "mine" && meId) args.agentId = meId;
       if (view === "unassigned") args.unassigned = true;
@@ -1339,10 +1348,13 @@ export default function OrdersPage() {
         label: t("col.status"),
         kind: "tagselect",
         placeholder: t("table.any"),
-        options: STATUS_OPTIONS.map((s) => ({
-          value: s.value,
-          label: t(s.labelKey),
-        })),
+        options: [
+          ...STATUS_OPTIONS.map((s) => ({
+            value: s.value as string,
+            label: t(s.labelKey),
+          })),
+          { value: FINISHED_OPTION, label: t("orders.filter.finished") },
+        ],
       });
     }
     return fs;

@@ -253,10 +253,50 @@ const DATE_COLUMN: Record<OrderDateField, keyof Prisma.OrderWhereInput> = {
   cancelled: 'cancelledAt',
 };
 
+/**
+ * The ✓ on the queue, as a WHERE: exactly the rows for which `list` derives a
+ * non-null `finishedAt`. Keep the two in step (`orders.finished-filter.spec.ts`
+ * compares them).
+ */
+const FINISHED_WHERE: Prisma.OrderWhereInput[] = [
+  { type: 'call_center', status: 'confirmed', confirmedAt: { not: null } },
+  {
+    type: 'call_center',
+    status: 'cancelled',
+    OR: [{ cancelledAt: { not: null } }, { closedAt: { not: null } }],
+  },
+  {
+    type: { not: 'call_center' },
+    status: 'returned',
+    returnedAt: { not: null },
+  },
+  {
+    type: { not: 'call_center' },
+    status: 'delivered',
+    AND: [
+      { OR: [{ financeManaged: false }, { payment: { not: 'unpaid' } }] },
+      {
+        OR: [
+          { deliveredAt: { not: null } },
+          { payment: 'paid', paidAt: { not: null } },
+        ],
+      },
+    ],
+  },
+];
+/** Every status `FINISHED_WHERE` can match, so the status index still narrows. */
+const FINISHED_STATUSES: OrderStatus[] = [
+  'confirmed',
+  'cancelled',
+  'returned',
+  'delivered',
+];
+
 /** `exclude` name → the filter fields it covers. */
 const EXCLUDABLE = {
   search: ['search'],
-  status: ['status', 'statuses'],
+  status: ['status', 'statuses', 'finished'],
+  finished: ['finishedOnly'],
   type: ['type', 'types'],
   country: ['countryId'],
   city: ['cityId'],
@@ -290,6 +330,13 @@ export interface OrderListFilter {
    * constraint.
    */
   statuses?: OrderStatus[] | null;
+  /**
+   * Orders carrying the ✓ (`FINISHED_WHERE`). Not a status: picked beside real
+   * statuses it ADDS to them, like one more option of the same multi-select.
+   */
+  finished?: boolean | null;
+  /** The same ✓, but ANDed with the statuses (a status card + Finished). */
+  finishedOnly?: boolean | null;
   type?: OrderType | null;
   types?: OrderType[] | null;
   countryId?: number | null;
@@ -540,6 +587,16 @@ export class OrdersService {
     if (f.failedShipping) {
       and.push({ status: 'wfd', id: { in: await this.failedShippingIds() } });
     }
+    const wanted = f.statuses?.length ? f.statuses : f.status ? [f.status] : [];
+    if (f.finished) {
+      and.push({
+        OR: [
+          ...(wanted.length ? [{ status: { in: wanted } }] : []),
+          ...FINISHED_WHERE,
+        ],
+      });
+    }
+    if (f.finishedOnly) and.push({ OR: FINISHED_WHERE });
     // Agency scope rides the AND list: the Marketer filter below also writes
     // `merchantId`, and a spread would let a picked merchant override the
     // scope — the two must INTERSECT, never replace.
@@ -553,11 +610,14 @@ export class OrdersService {
       // Shipping = wfd + dip) and wins over the single `status` when both
       // arrive. `status IN (…)` still rides idx_orders_queue: one range per
       // value, merged — not a scan.
-      ...(f.statuses && f.statuses.length
-        ? { status: { in: f.statuses } }
-        : f.status
-          ? { status: f.status }
-          : {}),
+      // `finished` only widens the range here; the AND above decides.
+      ...(f.finished
+        ? { status: { in: [...new Set([...wanted, ...FINISHED_STATUSES])] } }
+        : f.statuses && f.statuses.length
+          ? { status: { in: f.statuses } }
+          : f.status
+            ? { status: f.status }
+            : {}),
       ...(typeSet
         ? { type: typeSet.length === 1 ? typeSet[0] : { in: typeSet } }
         : {}),
@@ -1064,6 +1124,8 @@ export class OrdersService {
         : '-',
       f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
       // Only when set, like `exclude` below.
+      ...(f.finished ? ['fin'] : []),
+      ...(f.finishedOnly ? ['finonly'] : []),
       ...(f.traderId ? [`tr.${f.traderId}`] : []),
       f.callCount ?? '-',
       f.payment ?? '-',
@@ -1715,7 +1777,7 @@ export class OrdersService {
   async counts(viewer: Viewer, f: OrderListFilter) {
     // The counts break the CURRENTLY-SHOWN set down by status: every bucket, so
     // each tab keeps its own number no matter which one is active — hence the
-    // status axis (`status` / `statuses`) and the list-only mechanics
+    // status axis (`status` / `statuses` / `finished`) and the list-only mechanics
     // (pagination, sort) are stripped. (The three MONEY cards are different: they
     // DO follow a status filter — see `moneyLive` / `moneyFromRollup`.) But the
     // DATE WINDOW stays: the cards sit above the table and must sum the exact
@@ -1726,6 +1788,8 @@ export class OrdersService {
       ...f,
       status: null,
       statuses: null,
+      finished: null,
+      finishedOnly: null,
       page: null,
       perPage: null,
       sort: null,
@@ -1768,6 +1832,8 @@ export class OrdersService {
     const typeSet = mergeOrderTypes(f.type, f.types);
     if (
       f.exclude?.length ||
+      f.finished ||
+      f.finishedOnly ||
       f.search?.trim() ||
       f.productIds?.length ||
       f.skuIds?.length ||
