@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
@@ -29,7 +30,8 @@ import {
  *   decide   admin approves (moves the balance) or rejects a merchant request.
  *
  * `amountSrc` is entered in the wallet currency (a single local currency, or
- * USD). "Full amount" fills the balance; the server clamps and refuses anything
+ * USD). A withdrawal can also be typed in USD, which fills the wallet amount.
+ * "Full amount" fills the balance; the server clamps and refuses anything
  * over it. Proof is required only when a merchant pays an invoice (`request`); a
  * withdrawal asks for none, and it stays optional on `record`.
  */
@@ -49,6 +51,32 @@ interface Ctx {
   bankLabel?: string | null;
   /** Local-per-USD rate the server divides by. Absent ⇒ derived from the balance. */
   blendedRate?: string | null;
+  /** Withdraw only: the server's minimum, in wallet currency and USD. */
+  minSrc?: string | null;
+  minBase?: string | null;
+}
+
+/** Local units per USD — the figure `InvoicesWriteService` divides by. */
+function localRate(ctx: Ctx, currency: string): number {
+  if (currency === "USD") return 1;
+  return Number(ctx.blendedRate) > 0
+    ? Number(ctx.blendedRate)
+    : Number(ctx.amountSrc) / Number(ctx.amountBase);
+}
+
+/**
+ * The wallet-currency amount for a typed USD one. The whole balance and the
+ * minimum map to their exact local figures, so a rounding cent can't refuse them.
+ */
+function srcFromUsd(usd: string, ctx: Ctx, currency: string): string {
+  const base = Number(usd || 0);
+  if (!(base > 0)) return "";
+  if (Math.abs(base - Number(ctx.amountBase)) < 0.001) return ctx.amountSrc;
+  const src = (
+    Math.round((base * localRate(ctx, currency) + Number.EPSILON) * 100) / 100
+  ).toFixed(2);
+  const reachesMin = ctx.minBase != null && base >= Number(ctx.minBase);
+  return reachesMin && Number(src) < Number(ctx.minSrc) ? ctx.minSrc! : src;
 }
 
 /**
@@ -64,10 +92,7 @@ function usdPreview(amount: string, ctx: Ctx | null, currency: string): string {
   if (currency === "USD") {
     base = src;
   } else {
-    const rate =
-      Number(ctx.blendedRate) > 0
-        ? Number(ctx.blendedRate)
-        : Number(ctx.amountSrc) / outBase;
+    const rate = localRate(ctx, currency);
     base = Math.round((src / rate + Number.EPSILON) * 100) / 100;
   }
   if (Math.abs(base - outBase) <= 0.01) base = outBase;
@@ -91,6 +116,8 @@ export function PayInvoiceModal({
   onDone: () => void;
 }) {
   const [amount, setAmount] = React.useState("");
+  // What he typed in the USD box; null while the wallet amount drives it.
+  const [usdDraft, setUsdDraft] = React.useState<string | null>(null);
   const [note, setNote] = React.useState("");
   const [file, setFile] = React.useState<File | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -106,6 +133,7 @@ export function PayInvoiceModal({
     // rule forbids a synchronous setState in an effect body.
     Promise.resolve().then(() => {
       setAmount("");
+      setUsdDraft(null);
       setNote("");
       setFile(null);
       setBusy(false);
@@ -130,6 +158,7 @@ export function PayInvoiceModal({
 
   const amountNum = Number(amount || 0);
   const outNum = Number(outstanding || 0);
+  const minSrc = mode === "withdraw" ? (ctx?.minSrc ?? null) : null;
   const amountError =
     mode === "decide"
       ? null
@@ -141,7 +170,9 @@ export function PayInvoiceModal({
             ? `That is more than the ${formatAmount(outstanding, currency)} ${
                 isWithdraw ? "available" : "outstanding"
               }.`
-            : null;
+            : minSrc && amountNum < Number(minSrc) - 0.001
+              ? `The minimum is ${formatAmount(minSrc, currency)}.`
+              : null;
 
   async function submitPayment(): Promise<void> {
     if (!ctx || amountError) return;
@@ -263,7 +294,10 @@ export function PayInvoiceModal({
             <Button
               onClick={() => void submitPayment()}
               loading={busy}
-              disabled={amountError !== null}
+              disabled={
+                amountError !== null ||
+                (mode === "withdraw" && banks.length === 0)
+              }
             >
               {mode === "record" ? "Confirm payment" : "Send request"}
             </Button>
@@ -335,7 +369,10 @@ export function PayInvoiceModal({
                 <button
                   type="button"
                   className="text-[var(--color-primary)] hover:underline"
-                  onClick={() => setAmount(outstanding)}
+                  onClick={() => {
+                    setUsdDraft(null);
+                    setAmount(outstanding);
+                  }}
                 >
                   Full amount
                 </button>
@@ -344,7 +381,9 @@ export function PayInvoiceModal({
                 inputMode="decimal"
                 value={amount}
                 onChange={(e) => {
-                  if (MONEY_RE.test(e.target.value)) setAmount(e.target.value);
+                  if (!MONEY_RE.test(e.target.value)) return;
+                  setUsdDraft(null);
+                  setAmount(e.target.value);
                 }}
                 className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm tabular-nums outline-none focus:border-[var(--color-primary)]"
                 placeholder="0.00"
@@ -361,13 +400,41 @@ export function PayInvoiceModal({
                 {isWithdraw ? "You will receive" : "Counted against balance"}{" "}
                 (USD)
               </label>
-              <input
-                readOnly
-                tabIndex={-1}
-                value={usdPreview(amount, ctx, currency)}
-                className="h-9 w-full cursor-default rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-2 text-sm font-semibold tabular-nums outline-none"
-              />
-              {currency !== "USD" && (
+              {mode === "withdraw" && ctx ? (
+                <input
+                  inputMode="decimal"
+                  aria-label="You will receive (USD)"
+                  value={
+                    usdDraft ??
+                    (amount ? usdPreview(amount, ctx, currency) : "")
+                  }
+                  onChange={(e) => {
+                    const usd = e.target.value;
+                    if (!MONEY_RE.test(usd)) return;
+                    setUsdDraft(usd);
+                    setAmount(srcFromUsd(usd, ctx, currency));
+                  }}
+                  className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm font-semibold tabular-nums outline-none focus:border-[var(--color-primary)]"
+                  placeholder="0.00"
+                />
+              ) : (
+                <input
+                  readOnly
+                  tabIndex={-1}
+                  value={usdPreview(amount, ctx, currency)}
+                  className="h-9 w-full cursor-default rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-2 text-sm font-semibold tabular-nums outline-none"
+                />
+              )}
+              {minSrc && (
+                <p className="mt-1 text-[11px] text-[var(--text-faint)]">
+                  Minimum: {formatAmount(minSrc, currency)} (
+                  {currency === "USD"
+                    ? "200 SAR"
+                    : formatAmount(ctx?.minBase ?? "0", "USD")}
+                  )
+                </p>
+              )}
+              {mode !== "withdraw" && currency !== "USD" && (
                 <p className="mt-1 text-[11px] text-[var(--text-faint)]">
                   The USD amount is the one recorded against your balance.
                 </p>
@@ -381,7 +448,13 @@ export function PayInvoiceModal({
                 </label>
                 {banks.length === 0 ? (
                   <p className="text-xs text-[var(--color-danger)]">
-                    Add a bank account first — Bank Accounts in the sidebar.
+                    <Link
+                      href="/my-bank-accounts?add=1"
+                      className="font-semibold underline"
+                    >
+                      Add
+                    </Link>{" "}
+                    a bank account first
                   </p>
                 ) : (
                   <select

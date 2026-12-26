@@ -4253,6 +4253,8 @@ type MyInvoiceModel {
   direction: InvoiceDirection!
   holdNote: String
   holdSrc: String
+  minBase: String
+  minSrc: String
   openRequest: InvoicePaymentModel
 }
 

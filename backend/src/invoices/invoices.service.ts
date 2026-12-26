@@ -28,6 +28,7 @@ import {
   MerchantInvoicePageModel,
   MyInvoiceModel,
 } from './invoices.models';
+import { withdrawMinimum } from './withdraw-minimum';
 
 const D = Prisma.Decimal;
 const ZERO = new D(0);
@@ -326,6 +327,8 @@ export class InvoicesService {
       blendedRate: new D(1),
     };
     const available = InvoicesService.available(balance, hold, cur);
+    const min =
+      want === InvoiceDirectionGql.withdrawal ? withdrawMinimum(cur) : null;
     return {
       direction: want,
       amountSrc: available.src.abs().toFixed(2),
@@ -334,6 +337,8 @@ export class InvoicesService {
       blendedRate: cur.currency === 'USD' ? '1' : cur.blendedRate.toString(),
       holdSrc: available.holdSrc?.toFixed(2) ?? null,
       holdNote: hold?.note ?? null,
+      minSrc: min?.src.toFixed(2) ?? null,
+      minBase: min?.base.toFixed(2) ?? null,
       openRequest: open ? this.toPaymentRow(open, null, null) : null,
     };
   }

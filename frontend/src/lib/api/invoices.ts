@@ -65,6 +65,9 @@ export interface MyInvoice {
   holdSrc?: string | null;
   /** 144 — staff's comment on the hold. */
   holdNote?: string | null;
+  /** Smallest withdrawal he may request, in `currencyCode` and in USD. */
+  minSrc?: string | null;
+  minBase?: string | null;
   openRequest: InvoicePaymentRow | null;
 }
 
@@ -179,7 +182,7 @@ export function fetchMyWithdrawable(): Promise<MyInvoice | null> {
   return gql<{ myWithdrawable: MyInvoice | null }>(
     `query MyWithdrawable {
        myWithdrawable {
-         direction amountSrc currencyCode amountBase blendedRate holdSrc holdNote
+         direction amountSrc currencyCode amountBase blendedRate holdSrc holdNote minSrc minBase
          openRequest { ${PAYMENT_FIELDS} }
        }
      }`,

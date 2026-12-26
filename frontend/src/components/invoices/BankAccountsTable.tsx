@@ -31,6 +31,15 @@ export function BankAccountsTable({ scope }: { scope: "admin" | "self" | "agency
   );
   const [removing, setRemoving] = React.useState<BankAccountRow | null>(null);
 
+  // `?add=1` (the payment dialog's "Add" link) opens the new-account form once.
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("add") !== "1") return;
+    url.searchParams.delete("add");
+    window.history.replaceState(null, "", url);
+    Promise.resolve().then(() => setEditing("new"));
+  }, []);
+
   async function makePrimary(r: BankAccountRow): Promise<void> {
     try {
       await setPrimaryBankAccount(r.id);

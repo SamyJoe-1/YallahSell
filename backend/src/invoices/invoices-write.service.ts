@@ -22,6 +22,7 @@ import {
   RequestInvoicePaymentInput,
 } from './invoices.models';
 import { bankFields } from './bank-fields';
+import { withdrawMinimum } from './withdraw-minimum';
 
 const D = Prisma.Decimal;
 const DUPLICATE_KEY = 'P2002';
@@ -139,6 +140,24 @@ export class InvoicesWriteService {
       proofPath: input.proofPath ?? null,
       note: input.note ?? null,
     });
+
+    // Only his own request: a staff pay-out or edit has no floor.
+    if (direction === 'withdrawal') {
+      const cur = {
+        currency: prepared.currencyCode,
+        blendedRate: prepared.blendedRate,
+      };
+      const min = withdrawMinimum(cur);
+      const below =
+        cur.currency === 'SAR'
+          ? prepared.amountSrc.lt(min.src)
+          : prepared.amountBase.lt(min.base);
+      if (below) {
+        throw AppException.validation(
+          `The minimum withdrawal is ${min.src.toFixed(2)} ${cur.currency}.`,
+        );
+      }
+    }
 
     const noun = direction === 'withdrawal' ? 'withdrawal' : 'invoice payment';
     let row: { id: bigint };

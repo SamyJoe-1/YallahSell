@@ -152,6 +152,9 @@ export class MyInvoiceModel {
   @Field(() => String, { nullable: true }) holdSrc?: string | null;
   /** 144 — staff's comment on the hold. */
   @Field(() => String, { nullable: true }) holdNote?: string | null;
+  /** Smallest withdrawal he may request, in `currencyCode` and in USD. */
+  @Field(() => String, { nullable: true }) minSrc?: string | null;
+  @Field(() => String, { nullable: true }) minBase?: string | null;
   @Field(() => InvoicePaymentModel, { nullable: true })
   openRequest!: InvoicePaymentModel | null;
 }

@@ -295,3 +295,15 @@ describe('Total Withdrawn counts only APPROVED withdrawals', () => {
     expect(out.base.toFixed(2)).toBe('160.10'); // 106.68 + 25.68 + 27.74
   });
 });
+
+describe('withdrawal minimum', () => {
+  it('refuses a request under it, not a staff pay-out', async () => {
+    const w = world('1000.00');
+    const ask = (amountSrc: string) =>
+      w.svc.requestPayment({ amountSrc } as never, 7n, 'withdrawal');
+    await expect(ask('53.32')).rejects.toThrow(/minimum withdrawal is 53\.33 USD/);
+    await ask('53.33');
+    await w.svc.recordPayment({ userId: '7', amountSrc: '1.00' } as never, 1n);
+    expect(w.balance()).toBe('999.00');
+  });
+});
