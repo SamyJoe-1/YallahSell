@@ -755,11 +755,17 @@ export class AdminCatalogService {
   /**
    * Full records for the Shopify export, in the order of `productIds`. Cold
    * path, no cache. `merchantId` narrows the SKUs like `skusForProducts`.
+   *
+   * `filters` are the list filters that also describe a SKU. The product query
+   * only picks products (a Both product is rightly in "drop-shipping"), so
+   * without them here the file carries the SKUs the filter excluded.
    */
   async shopifyProducts(
     productIds: number[],
     merchantId?: string,
+    filters: Pick<AdminProductsArgs, 'saleType' | 'countryCode' | 'inStock'> = {},
   ): Promise<ShopifyProduct[]> {
+    const { saleType, countryCode, inStock } = filters;
     if (productIds.length === 0) return [];
     const rows = await this.db.product.findMany({
       where: { id: { in: productIds } },
@@ -778,6 +784,7 @@ export class AdminCatalogService {
         status: true,
         availability: true,
         category: { select: { nameEn: true } },
+        offers: { where: { active: true }, select: { countryId: true } },
         product_skus: {
           where: {
             deletedAt: null,
@@ -788,10 +795,22 @@ export class AdminCatalogService {
                   merchantId: BigInt(merchantId),
                 }
               : {}),
+            // After the merchant pin: merchant + drop-shipping matches nothing
+            // rather than widening what a merchant can read.
+            ...(saleType === 'dropshipping' || saleType === 'wholesale'
+              ? { saleType: saleType as 'dropshipping' | 'wholesale' }
+              : {}),
+            ...(countryCode
+              ? { country: { code: countryCode.toUpperCase() } }
+              : {}),
+            ...(inStock === undefined
+              ? {}
+              : { stock: inStock ? { gt: 0 } : { equals: 0 } }),
           },
           // Enum order puts drop-shipping first, so it wins a duplicate variant.
           orderBy: [{ saleType: 'asc' }, { id: 'asc' }],
           select: {
+            countryId: true,
             varietyKey: true,
             stock: true,
             traderPrice: true,
@@ -805,6 +824,8 @@ export class AdminCatalogService {
     return productIds.flatMap((id) => {
       const p = byId.get(id);
       if (!p) return [];
+      // A country switched off on the product keeps its SKU rows.
+      const live = new Set(p.offers.map((o) => o.countryId));
       return [
         {
           handle: p.slug,
@@ -815,7 +836,7 @@ export class AdminCatalogService {
           published: p.status === 'accepted_admin' && p.availability,
           compareAtPrice: p.compareAtPrice?.toFixed(2) ?? '',
           images: parseImages(p.images, p.thumbnail).map(shopifyImageUrl),
-          variants: p.product_skus.map((s) => ({
+          variants: p.product_skus.filter((s) => live.has(s.countryId)).map((s) => ({
             sku: s.skuList.code,
             options: parseVarietyKey(s.varietyKey),
             country: s.country.nameEn,

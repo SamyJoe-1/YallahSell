@@ -1919,6 +1919,7 @@ export class AdminResolver {
             ...(await this.catalog.shopifyProducts(
               r.rows.map((p) => Number(p.id)),
               merchantId,
+              args,
             )),
           );
           const total = Math.min(r.pageInfo.total, 100_000);
