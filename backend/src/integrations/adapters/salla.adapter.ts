@@ -17,6 +17,7 @@
  *   utmSource   — none volunteered by Salla.
  *   externalRef — `reference_id` (the merchant-facing order number), else `id`.
  */
+import { toAsciiDigits } from '../../orders/phone';
 import { cleanPhone, num, str, type CanonicalOrder } from './canonical-order';
 
 export interface SallaAdapterConfig {
@@ -121,8 +122,8 @@ function sallaPhone(code: unknown, mobile: unknown): string | null {
   const m = str(mobile);
   if (!m) return null;
   if (m.trim().startsWith('+') || m.trim().startsWith('00')) return cleanPhone(m);
-  const c = str(code)?.replace(/[^0-9]/g, '');
-  const national = m.replace(/[^0-9]/g, '').replace(/^0+/, '');
+  const c = toAsciiDigits(str(code) ?? '').replace(/[^0-9]/g, '');
+  const national = toAsciiDigits(m).replace(/[^0-9]/g, '').replace(/^0+/, '');
   if (!c || national.length < 5) return null;
   return cleanPhone(`+${c}${national}`);
 }

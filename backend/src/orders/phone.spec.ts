@@ -142,3 +142,74 @@ describe('normalisePhoneImport', () => {
     expect(() => normalisePhoneImport('12345678', '966', CODES)).toThrow(PhoneError);
   });
 });
+
+/**
+ * World dial codes. `CODES` holds only the operating countries on purpose: none
+ * of the foreign codes below is a row in `countries`, exactly as in production.
+ */
+describe('world dial-code detection', () => {
+  const { normalisePhoneImport } = require('./phone');
+  const everyEntry: Array<[string, typeof normalisePhone]> = [
+    ['form', normalisePhone],
+    ['integration', normalisePhoneLoose],
+    ['excel', normalisePhoneImport],
+  ];
+
+  describe.each(everyEntry)('%s', (_name, parse) => {
+    it.each([
+      // raw, order country, code, national
+      ['923308925455', '971', '92', '3308925455'],
+      ['+923308925455', '971', '92', '3308925455'],
+      ['00923308925455', '966', '92', '3308925455'],
+      ['919580985583', '971', '91', '9580985583'],
+      ['8801988952543', '971', '880', '1988952543'],
+      ['9779863944388', '971', '977', '9863944388'],
+      ['93777576832', '971', '93', '777576832'],
+      ['94701232561', '971', '94', '701232561'],
+      ['201007415843', '966', '20', '1007415843'],
+      ['213558575126', '966', '213', '558575126'],
+      ['905321234567', '966', '90', '5321234567'],
+      // Same length as an Iraqi number, but not a valid one.
+      ['9613123456', '964', '961', '3123456'],
+      ['6591234567', '964', '65', '91234567'],
+      // An order country with no fixed length of ours (Egypt).
+      ['923308925455', '20', '92', '3308925455'],
+      ['01007415843', '20', '20', '1007415843'],
+      // The sender put the shop's own code in front of a complete number.
+      ['+971923308925455', '971', '92', '3308925455'],
+      ['971923308925455', '971', '92', '3308925455'],
+      ['20923308925455', '20', '92', '3308925455'],
+    ])('%s in a +%s order is +%s %s', (raw, country, code, national) => {
+      expect(parse(raw, country, CODES)).toEqual({
+        code,
+        national,
+        e164: code + national,
+      });
+    });
+
+    it.each([
+      ['0501234567', '971', '971501234567'],
+      ['0501234567', '966', '966501234567'],
+      ['920123456', '966', '966920123456'],
+      ['91234567', '968', '96891234567'],
+      ['96812345', '968', '96896812345'],
+      ['7712345678', '964', '9647712345678'],
+    ])('%s stays a local +%s number', (raw, country, e164) => {
+      expect(parse(raw, country, CODES).e164).toBe(e164);
+    });
+  });
+
+  it('never turns a short mistyped local number into a foreign one', () => {
+    // It is a valid mobile in +27; a Saudi typo is far likelier.
+    expect(normalisePhoneLoose('270810828', '966', CODES).e164).toBe('966270810828');
+  });
+
+  it('falls back to the order country when no code can be found', () => {
+    expect(normalisePhoneLoose('9198765432', '971', CODES)).toEqual({
+      code: '971',
+      national: '9198765432',
+      e164: '9719198765432',
+    });
+    expect(() => normalisePhone('9198765432', '971', CODES)).toThrow(PhoneError);
+  });
+});

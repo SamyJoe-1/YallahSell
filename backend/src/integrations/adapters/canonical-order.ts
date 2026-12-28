@@ -26,6 +26,7 @@
  * they come from the `Integration` row's configuration. The canonical order is
  * the CUSTOMER + CART half; the ingest service injects the scope half.
  */
+import { toAsciiDigits } from '../../orders/phone';
 
 /** Which door the order came through. */
 export type IntakeSource =
@@ -134,7 +135,8 @@ export function int(v: unknown, fallback: number): number {
 export function cleanPhone(v: unknown): string | null {
   const s = str(v);
   if (!s) return null;
-  const cleaned = s.replace(/[^0-9+]/g, '');
+  // Arabic digits first, or the filter below deletes them and the phone is lost.
+  const cleaned = toAsciiDigits(s).replace(/[^0-9+]/g, '');
   return cleaned.length >= 6 ? cleaned.slice(0, 32) : null;
 }
 

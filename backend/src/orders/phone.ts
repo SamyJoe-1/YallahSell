@@ -1,3 +1,5 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
+
 /**
  * Phone normalisation.
  *
@@ -32,15 +34,12 @@
  * it. The DB backs the rule up with ck_clients_phone_digits.
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * WHY NOT libphonenumber
+ * WHERE THE DIAL CODES COME FROM
  * ─────────────────────────────────────────────────────────────────────────────
- * google-libphonenumber is 500KB of metadata for 240 countries to serve NINE,
- * and it is a dependency on the hot intake path. The rules that actually matter
- * here are the trunk-zero strip, the longest-prefix match and a length range —
- * about forty lines, fully tested, with no version to keep in sync. If the
- * platform ever sells outside the Gulf, swapping the innards of this one
- * function is the whole migration, because nothing else knows how a phone is
- * shaped.
+ * `countries` holds only the markets we SELL in, but their customers carry phones
+ * from everywhere (`923308925455` on a UAE order is Pakistan). So a number that is
+ * not a local one is matched against every country in libphonenumber, and only a
+ * number that matches nothing falls back to the order's country.
  */
 
 /**
@@ -82,7 +81,7 @@ export interface NormalisedPhone {
 export class PhoneError extends Error {}
 
 /** Arabic-Indic (٠-٩) and Eastern Arabic-Indic (۰-۹) digits → ASCII. */
-function toAsciiDigits(input: string): string {
+export function toAsciiDigits(input: string): string {
   let out = '';
   for (const ch of input) {
     const c = ch.codePointAt(0)!;
@@ -91,6 +90,55 @@ function toAsciiDigits(input: string): string {
     else out += ch;
   }
   return out;
+}
+
+/** Is `national` (no trunk zero) a REAL number of the order's own country? */
+function isLocal(code: string, national: string): boolean {
+  if (!code) return false;
+  return parsePhoneNumberFromString(`+${code}${national}`)?.isValid() ?? false;
+}
+
+/** Shorter than this with no '+', it is a mistyped local number, not a foreign one. */
+const MIN_BARE_INTERNATIONAL = 10;
+
+/**
+ * Read a number that carries a country code, from any country in the world.
+ * `null` when it is a local number or carries no code we can be sure of.
+ *
+ * Dial codes are prefix-free (no code starts another), so at most one can match.
+ * Without a '+' the match must also be a MOBILE: a stated code is a fact, a bare
+ * run of digits is a guess, and a mistyped local number must not become a foreign
+ * landline.
+ */
+function detectWorldCode(
+  digits: string,
+  preferredCode: string,
+  explicitlyInternational: boolean,
+): NormalisedPhone | null {
+  const bare = digits.replace(/^0+/, '');
+  if (!explicitlyInternational && isLocal(preferredCode, bare)) return null;
+
+  const read = (d: string, anyType: boolean): NormalisedPhone | null => {
+    if (!anyType && d.length < MIN_BARE_INTERNATIONAL) return null;
+    const p = parsePhoneNumberFromString(`+${d}`);
+    if (!p?.isValid()) return null;
+    const type = p.getType();
+    if (!anyType && type !== 'MOBILE' && type !== 'FIXED_LINE_OR_MOBILE') return null;
+    const code: string = p.countryCallingCode;
+    const national: string = p.nationalNumber;
+    return { code, national, e164: code + national };
+  };
+
+  const found = read(bare, explicitlyInternational);
+  if (found) return found;
+
+  // Some shops put their own code in front of a number that is already complete:
+  // "+971" + "923308925455".
+  if (preferredCode && bare.startsWith(preferredCode)) {
+    const rest = bare.slice(preferredCode.length).replace(/^0+/, '');
+    if (!isLocal(preferredCode, rest)) return read(rest, false);
+  }
+  return null;
 }
 
 /**
@@ -124,6 +172,9 @@ export function normalisePhone(
   let digits = cleaned.replace(/\D/g, '');
   if (explicitlyInternational) digits = digits.replace(/^0+/, '');
   if (!digits) throw new PhoneError('Phone number is required');
+
+  const world = detectWorldCode(digits, preferredCode, explicitlyInternational);
+  if (world) return world;
 
   // Longest prefix first: 966 must be tried before 96 would be, and if a
   // one-digit code is ever added it must not shadow a three-digit one.
