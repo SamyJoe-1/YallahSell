@@ -304,7 +304,7 @@ const EXCLUDABLE = {
   country: ['countryId'],
   city: ['cityId'],
   merchant: ['merchantId', 'merchantIds'],
-  agent: ['agentId'],
+  agent: ['agentId', 'unassigned'],
   cancelReason: ['cancelReasonId'],
   product: ['productIds'],
   sku: ['skuIds'],

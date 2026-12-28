@@ -29,6 +29,8 @@ import {
   NOT_FINISHED_OPTION,
   statusVars,
   fetchOrderAgents,
+  agentVars,
+  UNASSIGNED_AGENT,
   fetchOrderMarketers,
   fetchCancelReasons,
   searchOrderProducts,
@@ -431,7 +433,7 @@ export default function OrdersPage() {
     () =>
       reverseExclude(new URLSearchParams(params.toString()), {
         status: (VIEW_STATUSES[view] ?? cardGroupStatuses(cardKey)).length > 0,
-        agent: view === "mine",
+        agent: view === "mine" || view === "unassigned",
       }),
     [params, view, cardKey],
   );
@@ -582,7 +584,7 @@ export default function OrdersPage() {
         cityId: (v.cityId as string) || undefined,
         merchantIds: arr(v.merchantIds).length ? arr(v.merchantIds) : undefined,
         agencyId: (v.agencyId as string) || undefined,
-        agentId: (v.agentId as string) || undefined,
+        ...agentVars(v.agentId as string),
         cancelReasonId: num(v.cancelReasonId),
         productIds: arr(v.productIds).length ? arr(v.productIds).map(Number) : undefined,
         skuIds: arr(v.skuIds).length ? arr(v.skuIds) : undefined,
@@ -603,7 +605,10 @@ export default function OrdersPage() {
       } else if (arr(v.statuses).length) {
         Object.assign(args, statusVars(arr(v.statuses)));
       }
-      if (view === "mine" && meId) args.agentId = meId;
+      if (view === "mine" && meId) {
+        args.agentId = meId;
+        delete args.unassigned;
+      }
       if (view === "unassigned") args.unassigned = true;
       if (cold) args.cold = true;
       if (exclude) args.exclude = exclude;
@@ -1249,7 +1254,10 @@ export default function OrdersPage() {
               label: t("orders.col.agent"),
               kind: "select" as const,
               searchable: true,
-              options: agentOptions,
+              options: [
+                { value: UNASSIGNED_AGENT, label: t("orders.unassigned") },
+                ...agentOptions,
+              ],
             },
           ]
         : []),

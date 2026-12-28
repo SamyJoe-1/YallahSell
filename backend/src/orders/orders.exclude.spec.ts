@@ -54,6 +54,11 @@ describe('exclude', () => {
     });
   });
 
+  it('excluding "Unassigned" keeps only orders that have an agent', async () => {
+    const w = await svc.whereFor(staff, { unassigned: true, exclude: ['agent'] });
+    expect(w.AND).toContainEqual({ NOT: { agentId: null } });
+  });
+
   it('guards the nullable arms inside a search too', async () => {
     const w = await svc.whereFor(staff, { search: 'C8000', exclude: ['search'] });
     const text = JSON.stringify(w, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v));

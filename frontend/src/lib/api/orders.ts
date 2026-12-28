@@ -619,6 +619,16 @@ export function statusVars(picked: string[]): {
   };
 }
 
+/** The "Unassigned" option of the Agent filter: not an agent id, sent as `unassigned`. */
+export const UNASSIGNED_AGENT = "unassigned";
+export function agentVars(picked: string | null | undefined): {
+  agentId?: string;
+  unassigned?: boolean;
+} {
+  if (picked === UNASSIGNED_AGENT) return { unassigned: true };
+  return picked ? { agentId: picked } : {};
+}
+
 /** The `<DataTable>` state, plus the view's pinned `statuses` / `agentId`. */
 function listVars(q: URLSearchParams): Record<string, unknown> {
   return {
@@ -635,8 +645,8 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     ...typeVars(q.get("type")),
     countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
     cityId: q.get("cityId") || undefined,
-    agentId: q.get("agentId") || undefined,
-    unassigned: q.get("unassigned") === "1" ? true : undefined,
+    ...agentVars(q.get("agentId")),
+    ...(q.get("unassigned") === "1" ? { unassigned: true } : {}),
     merchantIds: q.getAll("merchantIds").length ? q.getAll("merchantIds") : undefined,
     agencyId: q.get("agencyId") || undefined,
     cancelReasonId: q.get("cancelReasonId")
@@ -811,7 +821,8 @@ function countVars(
     countryId: v.countryId,
     cityId: v.cityId,
     agentId: overrides?.agentId ?? v.agentId,
-    unassigned: overrides?.unassigned ?? v.unassigned,
+    // A view pinned to one agent (My Orders) replaces the picked "Unassigned" too.
+    unassigned: overrides?.unassigned ?? (overrides?.agentId ? undefined : v.unassigned),
     merchantIds: v.merchantIds,
     agencyId: v.agencyId,
     cancelReasonId: v.cancelReasonId,
