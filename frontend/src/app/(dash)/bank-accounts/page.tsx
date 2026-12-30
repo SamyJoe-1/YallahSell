@@ -14,5 +14,9 @@ import { BankAccountsTable } from "@/components/invoices/BankAccountsTable";
 export default function BankAccountsPage() {
   const user = useDashboardUser();
   // 127 — an agency adds/edits its merchants' accounts (no delete, no primary).
-  return <BankAccountsTable scope={user?.roleKey === "agency" ? "agency" : "admin"} />;
+  if (user?.roleKey === "agency") return <BankAccountsTable scope="agency" />;
+  // Same check as the server: anyone else (a merchant on this URL) only ever
+  // manages his own accounts, so he must not get the Merchant picker.
+  const staff = user?.permissions.includes("wallet.bankAccounts.manage") ?? false;
+  return <BankAccountsTable scope={staff ? "admin" : "self"} />;
 }
