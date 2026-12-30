@@ -3575,6 +3575,7 @@ export class OrdersService {
     return {
       order: doc,
       type,
+      machine: machineType(type, phasesOf(doc)),
       status,
       totals,
       projected,

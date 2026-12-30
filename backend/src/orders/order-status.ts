@@ -242,24 +242,50 @@ export function itemsEditable(status: OrderStatus): boolean {
   );
 }
 
+/** The COD is sent to QS once and has no update call, so it can never change after. */
+const AT_QS_LOCK =
+  'This order already has a QS parcel — its products and prices can no longer change';
+
 /**
- * Why the FINAL price can no longer change, or null while it still can.
+ * Why the PRODUCTS (and the order total) can no longer change, or null.
  *
- * `atQs`: the COD is sent to QS once, when the parcel is created, and QS has no
- * update call. A later edit would leave the driver collecting the old amount.
- * It stays locked after a Reset too, because the same parcel is reused.
+ * On top of `itemsEditable`, a CONFIRMED order that still has to ship stays
+ * open: no stock has left yet and no money is settled. A call-center-only order
+ * locks there, because confirmed is its billing point.
+ *
+ * `atQs` outlives a Reset: QS keeps ONE parcel per order and reuses it, so an
+ * edit would leave the driver collecting the old amount.
  */
+export function basketLock(
+  machine: OrderType,
+  status: OrderStatus,
+  atQs: boolean,
+): string | null {
+  const open =
+    itemsEditable(status) ||
+    (status === 'confirmed' && machine !== 'call_center');
+  if (!open) {
+    return 'The products of this order are locked. Reset the order first.';
+  }
+  return atQs ? AT_QS_LOCK : null;
+}
+
+/** Why the FINAL price can no longer change, or null while it still can. */
 export function finalPriceLock(
+  machine: OrderType,
   status: OrderStatus,
   atQs: boolean,
 ): string | null {
   if (TERMINAL.has(status)) {
     return 'This order is closed — its final price can no longer change';
   }
-  if (atQs) {
-    return 'This order is already at QS — its final price can no longer change';
+  if (status === 'dip') {
+    return 'This order is in DIP — its final price can no longer change';
   }
-  return null;
+  if (status === 'confirmed' && machine === 'call_center') {
+    return 'This order is confirmed — its final price can no longer change';
+  }
+  return atQs ? AT_QS_LOCK : null;
 }
 
 /**

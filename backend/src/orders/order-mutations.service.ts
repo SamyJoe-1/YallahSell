@@ -38,7 +38,7 @@ import {
   canTransition,
   dispatchStageOnEnter,
   INITIAL_STATUS,
-  itemsEditable,
+  finalPriceLock,
   NO_ANSWER_STREAK_LIMIT,
   REASON_NO_ANSWER_STREAK,
   type DispatchStage,
@@ -46,6 +46,7 @@ import {
   type OrderType,
 } from './order-status';
 import { machineType, phasesOf } from './drop-phases';
+import { cancelPendingPriceRequests, lockOrder } from './order-lock';
 import {
   INSIGHTS_CACHE_NS,
   AGENT_PERF_CACHE_NS,
@@ -172,7 +173,14 @@ export class OrderMutationsService {
    */
   private async moveStatus(
     tx: Tx,
-    order: { id: bigint; status: string; epoch: number },
+    order: {
+      id: bigint;
+      status: string;
+      epoch: number;
+      type: string;
+      callCenterOn: boolean;
+      logisticOn: boolean;
+    },
     to: OrderStatus,
     // UNCHECKED, not the checked variant: `cancelReasonId` is a foreign key,
     // and Prisma exposes FK scalars only on the unchecked inputs (the checked
@@ -208,6 +216,15 @@ export class OrderMutationsService {
     // Leaving `wfd` is the first logistics move unless a dispatch-stage advance
     // already was — only-if-NULL, so it cannot be one combined update.
     if (from === 'wfd') await this.stampShipHandled(tx, order.id, now);
+    // The price just locked: a request still waiting could never be approved.
+    const machine = machineType(order.type as OrderType, phasesOf(order));
+    if (finalPriceLock(machine, to, false)) {
+      await cancelPendingPriceRequests(
+        tx,
+        order.id,
+        `the order moved to ${to === 'dip' ? 'DIP' : to}`,
+      );
+    }
   }
 
   /**
@@ -400,6 +417,8 @@ export class OrderMutationsService {
             // exists.
             staged = [];
             warnings = [];
+            // Before the first read, so an edit that just committed is seen.
+            await lockOrder(tx, id);
             const order = await this.load(tx, id);
             const type = order.type as OrderType;
             const from = order.status as OrderStatus;
@@ -1577,22 +1596,5 @@ export class OrderMutationsService {
      */
     void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
     void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
-  }
-
-  // ───────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Guard used by the items service before any line edit.
-   *
-   * The editor is open only in `pending` and `processing`. Past that the lines
-   * are the basis of a stock movement and a profit figure; editing them is how
-   * inventory gets generated from nothing.
-   */
-  assertItemsEditable(status: OrderStatus): void {
-    if (!itemsEditable(status)) {
-      throw AppException.validation(
-        'Products can only be changed while the order is pending or processing. Reset the order first.',
-      );
-    }
   }
 }

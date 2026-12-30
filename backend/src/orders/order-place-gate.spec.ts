@@ -36,6 +36,9 @@ function build(f: Fake) {
     finalTotal: null,
   };
   const tx = {
+    // lockOrder: the order row, then its QS parcels.
+    $queryRaw: async (q: TemplateStringsArray) =>
+      q.join('').includes('qs_shipments') ? [] : [order],
     order: {
       findFirst: async () => order,
       updateMany: async () => {

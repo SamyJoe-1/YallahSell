@@ -860,7 +860,7 @@ export class OrderDetailModel {
   nextDispatchStages!: OrderDispatchStageGql[];
   @Field({
     description:
-      'The products and client sections are open only in pending/processing/no_answer — before anything has been committed.',
+      'The client section is open only in pending/processing/no_answer/delayed. Products and prices follow `can`.',
   })
   itemsEditable!: boolean;
   @Field() canBackToPending!: boolean;

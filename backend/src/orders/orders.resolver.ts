@@ -10,7 +10,7 @@ import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { cacheToken } from '../scope/merchant-scope';
 import { AppException } from '../common/errors/app.exception';
 import { OrdersService, type Viewer } from './orders.service';
-import { finalPriceLock, type OrderExcludeKey } from './order-status';
+import { basketLock, finalPriceLock, type OrderExcludeKey } from './order-status';
 import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
@@ -247,6 +247,7 @@ export class OrdersResolver {
     perms: Set<string>,
     d: {
       itemsEditable: boolean;
+      basketOpen: boolean;
       finalPriceOpen: boolean;
       canBackToPending: boolean;
       nextStatuses: readonly string[];
@@ -264,12 +265,12 @@ export class OrdersResolver {
   ): OrderCapabilitiesModel {
     const has = (k: string) => perms.has(k);
     return {
-      editItems: has('orders.items.edit') && d.itemsEditable,
+      editItems: has('orders.items.edit') && d.basketOpen,
       editClient: has('orders.client.edit') && d.itemsEditable,
-      editPrimaryTotal: has('orders.primaryTotal.edit') && d.itemsEditable,
-      editSellPrice: has('orders.sellPrice.edit') && d.itemsEditable,
+      editPrimaryTotal: has('orders.primaryTotal.edit') && d.basketOpen,
+      editSellPrice: has('orders.sellPrice.edit') && d.basketOpen,
       // NOT gated on itemsEditable: what the customer pays is still negotiable
-      // after confirmation, until the order closes or QS has the parcel
+      // after confirmation, until DIP, a close, or a QS parcel
       // (`finalPriceLock`, which the service enforces too).
       editFinalTotal: has('orders.finalTotal.edit') && d.finalPriceOpen,
       // A supervisor edits directly; the request path is for everyone else.
@@ -446,7 +447,9 @@ export class OrdersResolver {
     );
     const can = this.capabilities(perms, {
       ...detail,
-      finalPriceOpen: finalPriceLock(detail.status, !!qs?.awb) === null,
+      basketOpen: basketLock(detail.machine, detail.status, !!qs?.awb) === null,
+      finalPriceOpen:
+        finalPriceLock(detail.machine, detail.status, !!qs?.awb) === null,
       isOrderMerchant: (detail.order.merchantId as bigint) === me.id,
     });
     // The merchant identity is ALWAYS shown — two states only, app-wide: `#<id>`

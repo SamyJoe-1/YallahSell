@@ -56,7 +56,6 @@ import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
 import { ActorLabelService } from './actor-label.service';
-import { OrderMutationsService } from './order-mutations.service';
 import {
   AGENT_PERF_CACHE_NS,
   INSIGHTS_CACHE_NS,
@@ -72,7 +71,8 @@ import { rollUp, type LineInput } from './order-money';
 // import { giftRatioError } from './free-gift-ratio';
 import { SellPriceService } from '../pricing/sell-price.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
-import { finalPriceLock, type OrderStatus } from './order-status';
+import { basketLock, finalPriceLock, type OrderStatus } from './order-status';
+import { lockOrder } from './order-lock';
 
 type Tx = Prisma.TransactionClient;
 type Kind = 'primary' | 'up_sell' | 'cross_sell' | 'free_gift';
@@ -96,7 +96,6 @@ export interface AddItemInput {
 export class OrderItemsService {
   constructor(
     private readonly db: CatalogPrismaService,
-    private readonly mutations: OrderMutationsService,
     private readonly activity: ActivityService,
     private readonly cache: CacheService,
     private readonly actorLabels: ActorLabelService,
@@ -237,18 +236,39 @@ export class OrderItemsService {
    * Returns the merchant scope every new line must be stamped with.
    */
   private async openOrder(tx: Tx, orderId: bigint) {
+    const { machine, status, atQs } = await lockOrder(tx, orderId);
+    const lock = basketLock(machine, status, atQs);
+    if (lock) throw AppException.validation(lock);
     const order = await tx.order.findFirst({
       where: { id: orderId, deletedAt: null },
       select: {
         id: true,
-        status: true,
         merchantKey: true,
         countryId: true,
       },
     });
     if (!order) throw AppException.notFound('Order not found');
-    this.mutations.assertItemsEditable(order.status as OrderStatus);
-    return order;
+    return { ...order, status };
+  }
+
+  /**
+   * A confirmed order already passed the "price is not 0" checkpoint, so an edit
+   * made after it must not bring the price back to 0. Call after `recompute`.
+   */
+  private async assertStillPriced(
+    tx: Tx,
+    order: { id: bigint; status: OrderStatus },
+  ): Promise<void> {
+    if (order.status !== 'confirmed') return;
+    const o = await tx.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { finalTotal: true, grandTotal: true },
+    });
+    if ((o.finalTotal ?? o.grandTotal).lessThanOrEqualTo(0)) {
+      throw AppException.validation(
+        'A confirmed order cannot have a price of 0. Add the new product first.',
+      );
+    }
   }
 
   /**
@@ -611,6 +631,7 @@ export class OrderItemsService {
       }
 
       await this.recompute(tx, order.id);
+      await this.assertStillPriced(tx, order);
 
       this.activity.record({
         action: 'order.items_changed',
@@ -740,6 +761,7 @@ export class OrderItemsService {
         await this.repricePrimary(tx, order);
       }
       await this.recompute(tx, item.orderId);
+      await this.assertStillPriced(tx, order);
 
       this.activity.record({
         action: 'order.items_changed',
@@ -791,6 +813,7 @@ export class OrderItemsService {
       // The total belonged to the line that just left: re-price (or zero it).
       if (item.kind === 'primary') await this.repricePrimary(tx, order);
       await this.recompute(tx, item.orderId);
+      await this.assertStillPriced(tx, order);
 
       this.activity.record({
         action: 'order.items_changed',
@@ -886,6 +909,7 @@ export class OrderItemsService {
       // The lift (possibly set through the Final price) stays; the final price
       // follows as primary + lift.
       await this.recompute(tx, orderId, true);
+      await this.assertStillPriced(tx, order);
 
       this.activity.record({
         action: 'order.items_changed',
@@ -958,6 +982,7 @@ export class OrderItemsService {
     actorLabel: string | null,
   ): Promise<void> {
     {
+      await this.assertFinalPriceOpen(tx, orderId);
       const order = await tx.order.findFirst({
         where: { id: orderId, deletedAt: null },
         select: {
@@ -970,11 +995,6 @@ export class OrderItemsService {
         },
       });
       if (!order) throw AppException.notFound('Order not found');
-      await this.assertFinalPriceOpen(
-        tx,
-        order.id,
-        order.status as OrderStatus,
-      );
 
       let value: Prisma.Decimal | null = null;
       if (total !== null && total.trim() !== '') {
@@ -1026,20 +1046,15 @@ export class OrderItemsService {
   }
 
   /**
-   * Refuse a final-price change (direct or requested) on a locked order. Read
-   * from the DB, never the cached AWB: this is a mutation decision. A push in
-   * flight (`pushing`) counts, its COD may already be at QS.
+   * Lock the order and refuse a final-price change (direct or requested) when
+   * its price is locked.
    */
   async assertFinalPriceOpen(
     tx: Prisma.TransactionClient,
     orderId: bigint,
-    status: OrderStatus,
   ): Promise<void> {
-    const parcels = await tx.$queryRaw<{ id: bigint }[]>`
-      SELECT id FROM qs_shipments
-       WHERE order_id = ${orderId} AND (awb IS NOT NULL OR state = 'pushing')
-       LIMIT 1`;
-    const lock = finalPriceLock(status, parcels.length > 0);
+    const o = await lockOrder(tx, orderId);
+    const lock = finalPriceLock(o.machine, o.status, o.atQs);
     if (lock) throw AppException.validation(lock);
   }
 

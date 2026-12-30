@@ -15,6 +15,7 @@ import { isFinal, mapQsStatus } from './qs-status';
 import { QS_ORDER_MOVER } from './qs-order-mover';
 import { QsAttemptService } from './qs-attempt.service';
 import type { DispatchSource } from '../orders/dispatch-gate';
+import { cancelPendingPriceRequests } from '../orders/order-lock';
 import type { QsOrderMover } from './qs-order-mover';
 import type { ShipmentState } from './qs.types';
 
@@ -361,7 +362,7 @@ export class QsShipmentService {
       await this.logRefusal(o, opts, `Invalid for QS: ${msg}`);
       return { result: mk('invalid', msg), authFailed: false };
     }
-    const payload = built.payload;
+    let payload = built.payload;
     const epoch = Number(o.epoch);
 
     // Claim (or find) the one shipment row for this (order, epoch). The picked
@@ -419,6 +420,16 @@ export class QsShipmentService {
       };
     }
 
+    // The order was read when the batch started. From the claim on its price is
+    // locked, so read the COD again: FOR UPDATE waits for an edit in flight.
+    const [fresh] = await this.db.$queryRaw<{ cod: Prisma.Decimal | null }[]>`
+      SELECT COALESCE(final_total, grand_total) AS cod
+        FROM orders WHERE id = ${o.id} FOR UPDATE`;
+    if (fresh && num(fresh.cod) !== input.codAmount) {
+      const again = buildQsPayload({ ...input, codAmount: num(fresh.cod) });
+      if (again.ok) payload = again.payload;
+    }
+
     const accountId = Number(row.account_id ?? picked);
     const r = await this.gateway.createOrder(accountId, payload, o.id);
     let awb: string | null = null;
@@ -449,6 +460,7 @@ export class QsShipmentService {
          SET awb = ${awb}, state = 'pushed', pushed_at = NOW(), last_error = NULL,
              last_error_code = NULL, request_json = ${JSON.stringify(payload)}
        WHERE id = ${row.id}`;
+    await this.cancelPriceRequest(o.id);
     // The order now has an AWB — the orders list must show it at once.
     await this.orders.invalidateAwbWrite(o.id);
     await this.purgeStaleRows(o.id, epoch);
@@ -925,9 +937,21 @@ export class QsShipmentService {
         last_error = NULL, move_error = NULL, terminal_at = NULL,
         final_moved_at = NULL, order_moved_at = NULL,
         pushed_at = COALESCE(pushed_at, NOW())`;
+    await this.cancelPriceRequest(o.id);
     await this.orders.invalidateAwbWrite(o.id);
     await this.purgeStaleRows(o.id, epoch);
     return true;
+  }
+
+  /** Never lets a failure here disturb a parcel QS already accepted. */
+  private async cancelPriceRequest(orderId: bigint): Promise<void> {
+    try {
+      await cancelPendingPriceRequests(this.db, orderId, 'the order is at QS');
+    } catch (e) {
+      this.logger.error(
+        `Order ${orderId}: price request not cancelled — ${(e as Error).message}`,
+      );
+    }
   }
 
   /**

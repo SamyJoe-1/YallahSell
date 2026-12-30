@@ -74,6 +74,7 @@ export function permissionLabel(p: PermissionLike): string {
   if (p.description?.trim()) return p.description;
 
   const action = p.key.includes(".") ? p.key.slice(p.key.indexOf(".") + 1) : p.key;
-  const verb = ACTION_LABELS[p.key] ?? ACTION_LABELS[action] ?? capitalize(action);
+  // Full keys are for Order Purchases only: `orders.view` is also a key of its own.
+  const verb = (p.group === "purchases" ? ACTION_LABELS[p.key] : undefined) ?? ACTION_LABELS[action] ?? capitalize(action);
   return `${verb} ${humanizeGroup(p.group).toLowerCase()}`;
 }

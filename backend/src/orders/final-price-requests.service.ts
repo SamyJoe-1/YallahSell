@@ -5,7 +5,7 @@ import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { ActorLabelService } from './actor-label.service';
 import { OrderItemsService } from './order-items.service';
-import type { OrderStatus } from './order-status';
+import { lockOrder } from './order-lock';
 import { bumpOrderViews } from './orders.cache';
 import { CacheService } from '../cache/cache.service';
 
@@ -70,22 +70,17 @@ export class FinalPriceRequestsService {
     const actorLabel = await this.actorLabels.labelFor(actorId);
 
     await this.db.$transaction(async (tx) => {
+      await this.items.assertFinalPriceOpen(tx, orderId);
       const order = await tx.order.findFirst({
         where: { id: orderId, deletedAt: null },
         select: {
           id: true,
-          status: true,
           primaryTotal: true,
           grandTotal: true,
           finalTotal: true,
         },
       });
       if (!order) throw AppException.notFound('Order not found');
-      await this.items.assertFinalPriceOpen(
-        tx,
-        order.id,
-        order.status as OrderStatus,
-      );
       if (value.lessThan(order.primaryTotal)) {
         throw AppException.validation(
           `The final price cannot be below the order total (${order.primaryTotal.toFixed(2)})`,
@@ -135,7 +130,13 @@ export class FinalPriceRequestsService {
     const actorLabel = await this.actorLabels.labelFor(actorId);
     const cleanReason = reason?.trim() ? reason.trim().slice(0, 500) : null;
 
+    const target = await this.db.orderFinalPriceRequest.findUnique({
+      where: { id: requestId },
+      select: { orderId: true },
+    });
     const orderId = await this.db.$transaction(async (tx) => {
+      // Order first, request second: the order a status change locks them in.
+      if (approve && target) await lockOrder(tx, target.orderId);
       // Atomic claim — the single winner of a double click / two supervisors.
       const claimed = await tx.orderFinalPriceRequest.updateMany({
         where: { id: requestId, status: 'pending' },

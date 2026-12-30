@@ -5,6 +5,7 @@
  */
 
 import {
+  basketLock,
   canAdvanceDispatch,
   canGoBackToPending,
   canTransition,
@@ -119,22 +120,48 @@ describe('delayed — a pure clone of processing', () => {
 });
 
 describe('the final price', () => {
-  it('stays open until the order closes', () => {
-    for (const s of ['pending', 'processing', 'no_answer', 'delayed', 'confirmed', 'wfd', 'dip'] as const) {
-      expect(finalPriceLock(s, false)).toBeNull();
+  it('stays open until DIP on an order that ships', () => {
+    for (const s of ['pending', 'processing', 'no_answer', 'delayed', 'confirmed', 'wfd'] as const) {
+      expect(finalPriceLock('drop_shipping', s, false)).toBeNull();
     }
+    expect(finalPriceLock('drop_shipping', 'dip', false)).toMatch(/DIP/);
+  });
+
+  it('locks at confirmed on a call-center order', () => {
+    expect(finalPriceLock('call_center', 'processing', false)).toBeNull();
+    expect(finalPriceLock('call_center', 'confirmed', false)).toMatch(/confirmed/);
   });
 
   it('is locked on every closed status, duplicated included', () => {
     for (const s of ['delivered', 'returned', 'cancelled', 'duplicated'] as const) {
-      expect(finalPriceLock(s, false)).toMatch(/closed/);
+      expect(finalPriceLock('drop_shipping', s, false)).toMatch(/closed/);
     }
   });
 
   it('is locked once QS has the parcel, whatever the status', () => {
-    for (const s of ['pending', 'wfd', 'dip'] as const) {
-      expect(finalPriceLock(s, true)).toMatch(/QS/);
+    for (const s of ['pending', 'wfd'] as const) {
+      expect(finalPriceLock('drop_shipping', s, true)).toMatch(/QS/);
     }
+  });
+});
+
+describe('the products', () => {
+  it('stay open on confirmed, except on a call-center order', () => {
+    for (const t of ['drop_shipping', 'full_operation'] as const) {
+      expect(basketLock(t, 'confirmed', false)).toBeNull();
+    }
+    expect(basketLock('call_center', 'confirmed', false)).toMatch(/Reset/);
+  });
+
+  it('are locked from WFD on, and open again after a Reset', () => {
+    for (const s of ['wfd', 'dip', 'delivered', 'returned', 'cancelled', 'duplicated'] as const) {
+      expect(basketLock('full_operation', s, false)).toMatch(/Reset/);
+    }
+    expect(basketLock('full_operation', 'pending', false)).toBeNull();
+  });
+
+  it('stay locked after a Reset when QS already has the parcel', () => {
+    expect(basketLock('full_operation', 'pending', true)).toMatch(/QS/);
   });
 });
 

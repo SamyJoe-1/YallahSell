@@ -96,6 +96,8 @@ export function ProductsCard({
 }) {
   const { t } = useI18n();
   const editable = order.can.editItems;
+  // A Reset does not reopen an order QS already has the parcel of.
+  const canReopen = order.can.resetOrder && !order.qsAwb;
 
   // The dialog-based picker: primary and free-gift are order-level (no source
   // row); cross-sell carries the ROW it was opened from, because cross-sell is
@@ -164,11 +166,9 @@ export function ProductsCard({
           ) : (
             <Pill
               tone="warning"
-              title={
-                order.can.resetOrder ? t("orders.itemsLockedHint") : undefined
-              }
+              title={canReopen ? t("orders.itemsLockedHint") : undefined}
             >
-              {order.can.resetOrder
+              {canReopen
                 ? t("orders.itemsLocked")
                 : t("orders.itemsLockedPlain")}
             </Pill>
