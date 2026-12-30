@@ -500,8 +500,14 @@ export class OrdersResolver {
     @Args('id', { type: () => ID }) id: string,
     @CurrentUser() me: AuthContextUser,
     @Args('cold', { type: () => Boolean, nullable: true }) cold?: boolean,
+    @Args('skipHidden', { type: () => Boolean, nullable: true })
+    skipHidden?: boolean,
   ): Promise<OrderNeighborsModel> {
-    return this.orders.neighbors(await this.queueViewer(me, cold), BigInt(id));
+    return this.orders.neighbors(
+      await this.queueViewer(me, cold),
+      BigInt(id),
+      !!skipHidden,
+    );
   }
 
   @Query(() => [OrderActivityModel], {
@@ -776,6 +782,21 @@ export class OrdersResolver {
       me.id,
       input.orderIds.map((id) => BigInt(id)),
       input.agentId ? BigInt(input.agentId) : null,
+    );
+  }
+
+  @Mutation(() => Int, {
+    description:
+      'Hide up to 200 orders from the Merchants Orders pages. Changes nothing else about them. Returns rows changed.',
+  })
+  @Permissions('orders.viewAll')
+  async bulkHideOrders(
+    @Args('input') input: BulkOrderIdsInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.mutations.hide(
+      input.orderIds.map((id) => BigInt(id)),
+      me.id,
     );
   }
 

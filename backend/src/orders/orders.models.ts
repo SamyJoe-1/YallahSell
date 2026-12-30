@@ -1236,6 +1236,14 @@ export class OrderListArgs extends AdminListArgs {
   @IsBoolean()
   cold?: boolean;
 
+  @Field(() => Boolean, {
+    nullable: true,
+    description: 'Leave out hidden orders. Only the Merchants Orders pages send it.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  skipHidden?: boolean;
+
   /** Filters (by name) that exclude what they match instead of selecting it. */
   @Field(() => [String], { nullable: true })
   @IsOptional()

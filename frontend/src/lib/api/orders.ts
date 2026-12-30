@@ -557,12 +557,12 @@ const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $finished: Boolean, $finishedOnly: Boolean, $type: OrderType, $types: [OrderType!], " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, $merchantIds: [ID!], $agencyId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], $traderId: Int, " +
-  "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $failedShipping: Boolean";
+  "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $skipHidden: Boolean, $failedShipping: Boolean";
 const ORDER_FILTER_ARGS =
   "status: $status, statuses: $statuses, finished: $finished, finishedOnly: $finishedOnly, type: $type, types: $types, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, traderId: $traderId, " +
-  "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, failedShipping: $failedShipping";
+  "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, skipHidden: $skipHidden, failedShipping: $failedShipping";
 
 const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
@@ -661,6 +661,8 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     payment: q.get("payment") || undefined,
     // Cold Orders (`/orders/cold`): the page injects this; it is never typed in.
     cold: q.get("cold") === "1" ? true : undefined,
+    // Merchants Orders (`/orders/merchants`) only: hidden orders are left out.
+    skipHidden: q.get("skipHidden") === "1" ? true : undefined,
     // The Failed Shipping view (`?view=failed`) — injected by the page too.
     failedShipping: q.get("failedShipping") === "1" ? true : undefined,
     // A status card + "Finished" / "Not Finished": both must hold. Injected by
@@ -714,13 +716,13 @@ const COUNT_VARS =
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$type: OrderType, $types: [OrderType!], $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
   "$merchantId: ID, $merchantIds: [ID!], $agencyId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$traderId: Int, $callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
+  "$traderId: Int, $callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean, $skipHidden: Boolean";
 const COUNT_ARGS =
   "status: $status, statuses: $statuses, finished: $finished, finishedOnly: $finishedOnly, " +
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "type: $type, types: $types, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
   "merchantId: $merchantId, merchantIds: $merchantIds, agencyId: $agencyId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "traderId: $traderId, callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
+  "traderId: $traderId, callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold, skipHidden: $skipHidden";
 
 /**
  * Per-status counts for the strip above the queue.
@@ -833,6 +835,7 @@ function countVars(
     payment: v.payment,
     dateField: v.dateField,
     cold: v.cold,
+    skipHidden: v.skipHidden,
   };
 }
 
@@ -979,12 +982,13 @@ export interface OrderNeighbors {
 export function fetchOrderNeighbors(
   id: string,
   cold = false,
+  skipHidden = false,
 ): Promise<OrderNeighbors> {
   return gql<{ orderNeighbors: OrderNeighbors }>(
-    `query OrderNeighbors($id: ID!, $cold: Boolean) {
-       orderNeighbors(id: $id, cold: $cold) { prevId nextId }
+    `query OrderNeighbors($id: ID!, $cold: Boolean, $skipHidden: Boolean) {
+       orderNeighbors(id: $id, cold: $cold, skipHidden: $skipHidden) { prevId nextId }
      }`,
-    { id, cold: cold || undefined },
+    { id, cold: cold || undefined, skipHidden: skipHidden || undefined },
     { auth: true },
   ).then((r) => r.orderNeighbors);
 }
@@ -1099,6 +1103,17 @@ export function assignOrders(
     { input: { orderIds, agentId } },
     { auth: true },
   ).then((r) => r.assignOrders);
+}
+
+/** Hide orders from the Merchants Orders pages. Returns how many changed. */
+export function bulkHideOrders(orderIds: string[]): Promise<number> {
+  return gql<{ bulkHideOrders: number }>(
+    `mutation BulkHideOrders($input: BulkOrderIdsInput!) {
+       bulkHideOrders(input: $input)
+     }`,
+    { input: { orderIds } },
+    { auth: true },
+  ).then((r) => r.bulkHideOrders);
 }
 
 /** One "kept but hidden" child count for the Delete confirmation. */

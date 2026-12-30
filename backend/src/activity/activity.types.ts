@@ -89,6 +89,8 @@ export type ActivityAction =
   // verb because the order view reads it to answer "why is this in my queue?"
   // and an agent's "My Orders" is defined entirely by this field.
   | 'order.assigned'
+  // Hidden from the Merchants Orders pages (`orders.hidden`).
+  | 'order.hidden'
   // `order.dispatch_changed` — the dispatch sub-stage under `wfd` moved
   // (label_created → preparing → ready). Its own verb, not `order.status_changed`:
   // no stock or money moved, and the logistics timeline reads it apart from the

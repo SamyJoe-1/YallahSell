@@ -36,6 +36,7 @@ import {
   searchOrderProducts,
   searchOrderSkus,
   assignOrders,
+  bulkHideOrders,
   formatMoney,
   STATUS_KEY,
   TYPE_LABEL,
@@ -56,6 +57,7 @@ import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { ShipFailMark } from "@/components/orders/ShipFailMark";
 import { AssignOrderDialog } from "./AssignOrderDialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { BulkStatusDialog } from "./BulkStatusDialog";
 import {
   BulkOrdersActionDialog,
@@ -376,6 +378,24 @@ function BoxIcon() {
   );
 }
 
+function HideIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 10.5 7 10.5 7a13.16 13.16 0 0 1-2.16 3.19M6.6 6.6C3.3 8.5 1.5 12 1.5 12s3.5 7 10.5 7a10.9 10.9 0 0 0 5.4-1.4M2 2l20 20" />
+    </svg>
+  );
+}
+
 function StatusSwapIcon() {
   return (
     <svg
@@ -445,6 +465,7 @@ export default function OrdersPage() {
     action: BulkOrdersAction;
     ids: string[];
   } | null>(null);
+  const [hideFor, setHideFor] = React.useState<string[] | null>(null);
   const [viewFor, setViewFor] = React.useState<string | null>(null);
   // `?search=<id>&open=1` (navbar quick-search for a merchant) opens that
   // order's quick-look popup once on arrival. Only a numeric id qualifies.
@@ -562,10 +583,11 @@ export default function OrdersPage() {
       if (view === "mine" && meId) q.set("agentId", meId);
       if (view === "unassigned") q.set("unassigned", "1");
       if (cold) q.set("cold", "1");
+      if (merchants) q.set("skipHidden", "1");
       if (view === "failed") q.set("failedShipping", "1");
       return fetchOrders(q, exclude);
     },
-    [view, cardKey, meId, cold, exclude],
+    [view, cardKey, meId, cold, merchants, exclude],
   );
 
   // Export args — the SAME projection `load` sends, minus the page/date bits
@@ -617,10 +639,11 @@ export default function OrdersPage() {
       }
       if (view === "unassigned") args.unassigned = true;
       if (cold) args.cold = true;
+      if (merchants) args.skipHidden = true;
       if (exclude) args.exclude = exclude;
       return args;
     },
-    [view, cardKey, meId, cold, exclude],
+    [view, cardKey, meId, cold, merchants, exclude],
   );
 
   const copyReference = React.useCallback(
@@ -1542,6 +1565,18 @@ export default function OrdersPage() {
       onSelect: unassignSelected,
       permission: "orders.viewAll",
     },
+    // Merchants Orders only: the flag is read nowhere else.
+    ...(merchants
+      ? [
+          {
+            key: "hide",
+            label: t("orders.hide"),
+            icon: <HideIcon />,
+            onSelect: (rows: OrderRow[]) => setHideFor(rows.map((r) => r.id)),
+            permission: "orders.viewAll",
+          },
+        ]
+      : []),
     // Set as paid is BULK ONLY by the owner's rule: COD cash is confirmed in
     // batches from the queue, never order-by-order. Reset has a per-order twin on
     // the view page; this is the same unwind over a selection.
@@ -1752,6 +1787,20 @@ export default function OrdersPage() {
         orderIds={bulkActionFor?.ids ?? []}
         onClose={() => setBulkActionFor(null)}
         onDone={refresh}
+      />
+
+      <ConfirmDialog
+        open={hideFor !== null}
+        onClose={() => setHideFor(null)}
+        title={t("orders.hideTitle", { n: hideFor?.length ?? 0 })}
+        body={t("orders.hideBody")}
+        confirmLabel={t("orders.hide")}
+        t={t}
+        onConfirm={async () => {
+          const n = await bulkHideOrders(hideFor ?? []);
+          notify.success(t("orders.hideDone", { n }));
+          refresh();
+        }}
       />
 
       <OrderQuickView

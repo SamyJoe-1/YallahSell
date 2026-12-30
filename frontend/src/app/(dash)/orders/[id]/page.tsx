@@ -82,7 +82,7 @@ export default function OrderViewPage() {
   const router = useAppRouter();
   const id = params?.id;
   // /orders/cold/<id> walks the in-house partition; /orders/<id> the normal one.
-  const { cold, base } = useOrdersScope();
+  const { cold, merchants, base } = useOrdersScope();
 
   // THE FULL ORDER PAGE IS STAFF-ONLY. A merchant reaches an order through the
   // read-only quick-look popup on the list and nothing else — this route is the
@@ -112,7 +112,7 @@ export default function OrderViewPage() {
         fetchOrderActivity(id),
         // The pager set moves as orders are worked, so it refreshes on the same
         // path as everything else rather than once on mount.
-        fetchOrderNeighbors(id, cold),
+        fetchOrderNeighbors(id, cold, merchants),
       ]);
       setOrder(o);
       setActivity(a);
@@ -126,7 +126,7 @@ export default function OrderViewPage() {
       if (order) notify.error(message);
       setFailed(message);
     }
-  }, [id, order, isMerchant, cold]);
+  }, [id, order, isMerchant, cold, merchants]);
 
   React.useEffect(() => {
     void reload();

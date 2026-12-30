@@ -105,6 +105,7 @@ const SPECIAL_ACTIONS = [
   "order.contacted",
   "order.items_changed",
   "order.assigned",
+  "order.hidden",
   "order.dispatch_changed",
   "order.awb_changed",
   "order.client_updated",

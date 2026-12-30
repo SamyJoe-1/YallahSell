@@ -3806,6 +3806,11 @@ type Mutation {
   backToPending(orderId: ID!): Boolean!
   blockPhone(input: BlockPhoneInput!): Boolean!
   bulkActionRun(input: BulkActionRunInput!): BulkActionResult!
+
+  """
+  Hide up to 200 orders from the Merchants Orders pages. Changes nothing else about them. Returns rows changed.
+  """
+  bulkHideOrders(input: BulkOrderIdsInput!): Int!
   bulkPurchaseOrders(input: BulkPurchaseOrdersInput!): PurchaseBulkResult!
 
   """
@@ -4058,6 +4063,9 @@ type Mutation {
     perPage: Int! = 25
     productIds: [Int!]
     search: String
+
+    """Leave out hidden orders. Only the Merchants Orders pages send it."""
+    skipHidden: Boolean
     skuIds: [ID!]
     sort: String
     status: OrderStatus
@@ -7038,6 +7046,9 @@ type Query {
     perPage: Int! = 25
     productIds: [Int!]
     search: String
+
+    """Leave out hidden orders. Only the Merchants Orders pages send it."""
+    skipHidden: Boolean
     skuIds: [ID!]
     sort: String
     status: OrderStatus
@@ -7053,7 +7064,7 @@ type Query {
   """
   Prev/Next targets for the order-view pager: the caller's pending/processing queue, ordered by id, no wrap. null at the ends.
   """
-  orderNeighbors(cold: Boolean, id: ID!): OrderNeighbors!
+  orderNeighbors(cold: Boolean, id: ID!, skipHidden: Boolean): OrderNeighbors!
 
   """
   The product picker behind Add Primary / Free-Gift / Up-sell / Cross-sell. Scoped to THIS order’s country and stock pool; every row it returns is one addOrderItem will accept.
@@ -7119,6 +7130,9 @@ type Query {
     perPage: Int! = 25
     productIds: [Int!]
     search: String
+
+    """Leave out hidden orders. Only the Merchants Orders pages send it."""
+    skipHidden: Boolean
     skuIds: [ID!]
     sort: String
     status: OrderStatus
@@ -7178,6 +7192,9 @@ type Query {
     perPage: Int! = 25
     productIds: [Int!]
     search: String
+
+    """Leave out hidden orders. Only the Merchants Orders pages send it."""
+    skipHidden: Boolean
     skuIds: [ID!]
     sort: String
     status: OrderStatus

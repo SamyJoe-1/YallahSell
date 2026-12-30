@@ -396,6 +396,8 @@ export interface OrderListFilter {
   dir?: SortDir | 'asc' | 'desc' | null;
   /** Only WFD orders whose LATEST WFD → DIP attempt failed (Failed Shipping). */
   failedShipping?: boolean | null;
+  /** Leave out `hidden` orders (151). Sent by the Merchants Orders pages only. */
+  skipHidden?: boolean | null;
   /** Which timestamp `datePreset` / `dateFrom` / `dateTo` filter on. */
   dateField?: OrderDateField | null;
   datePreset?: DatePreset | null;
@@ -616,6 +618,7 @@ export class OrdersService {
     if (viewer.agency) and.unshift({ merchantId: { in: viewer.agency.ids } });
     return {
       deletedAt: null,
+      ...(f.skipHidden ? { hidden: false } : {}),
       ...(viewer.agency ? {} : this.scopeFor(viewer)),
       ...(and.length ? { AND: and } : {}),
       ...(picked ? { id: { in: picked.map((n) => BigInt(n)) } } : {}),
@@ -1143,6 +1146,7 @@ export class OrdersService {
       ...(f.finished != null ? [`fin.${f.finished}`] : []),
       ...(f.finishedOnly != null ? [`finonly.${f.finishedOnly}`] : []),
       ...(f.traderId ? [`tr.${f.traderId}`] : []),
+      ...(f.skipHidden ? ['nohidden'] : []),
       f.callCount ?? '-',
       f.payment ?? '-',
       f.failedShipping ? 'shipfail' : '-',
@@ -1848,6 +1852,7 @@ export class OrdersService {
     const typeSet = mergeOrderTypes(f.type, f.types);
     if (
       f.exclude?.length ||
+      f.skipHidden ||
       f.finished != null ||
       f.finishedOnly != null ||
       f.search?.trim() ||
@@ -2128,9 +2133,11 @@ export class OrdersService {
   async neighbors(
     viewer: Viewer,
     id: bigint,
+    skipHidden = false,
   ): Promise<{ prevId: string | null; nextId: string | null }> {
     const base: Prisma.OrderWhereInput = {
       deletedAt: null,
+      ...(skipHidden ? { hidden: false } : {}),
       // `delayed` is a live call-center engagement — same status-machine phase
       // as `processing` (see order-status.ts) — so it stays in the queue
       // navigation exactly like `processing` does. Otherwise a delayed order

@@ -2295,6 +2295,8 @@ model Order {
   feeFree               Boolean             @default(false) @map("fee_free")
   /// 130 — who is CHARGED the per-order fees. NULL = the merchant. Frozen at creation.
   feePayerId            BigInt?             @map("fee_payer_id")
+  /// 151. Left out of the Merchants Orders pages ONLY. Nothing else reads it.
+  hidden                Boolean             @default(false)
   /// The reset counter. Scopes every derived row, so a re-confirm after Reset
   /// writes under epoch N+1 and CANNOT collide with epoch N.
   epoch                 Int                 @default(1) @db.UnsignedInt

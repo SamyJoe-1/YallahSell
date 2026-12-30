@@ -18,7 +18,7 @@ import {
   type OrderStatus,
   type OrderTone,
 } from "@/lib/api/orders";
-import { isColdPath } from "@/lib/orders-scope";
+import { isColdPath, isMerchantsPath } from "@/lib/orders-scope";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 
 /**
@@ -625,12 +625,14 @@ export function OrderStatusStrip({
   // table's baseline preset so the strip counts the SAME rows the table lists.
   // Mounted under /orders/cold the cards count the in-house accounts' orders.
   const cold = isColdPath(pathname);
+  const merchants = isMerchantsPath(pathname);
   const qs = React.useMemo(() => {
     const p = new URLSearchParams(params.toString());
     if (!p.get("date") && defaultDatePreset) p.set("date", defaultDatePreset);
     if (cold) p.set("cold", "1");
+    if (merchants) p.set("skipHidden", "1");
     return p.toString();
-  }, [params, defaultDatePreset, cold]);
+  }, [params, defaultDatePreset, cold, merchants]);
 
   // A clicked status TAB narrows the three money cards to its statuses; a clicked
   // MONEY card does not (the three must stay comparable and clickable).

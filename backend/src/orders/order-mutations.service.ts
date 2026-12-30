@@ -1397,6 +1397,42 @@ export class OrderMutationsService {
     return affected.count;
   }
 
+  /**
+   * Hide orders from the Merchants Orders pages (`orders.hidden`, 151).
+   *
+   * One idempotent UPDATE; a repeat changes nothing. Raw SQL so `updated_at`
+   * stays put: Prisma would move it, and lists and the public API filter on it.
+   * Cache: only the queue pages and their cards read the flag, so only those two
+   * namespaces are bumped.
+   */
+  async hide(orderIds: bigint[], actorId: bigint): Promise<number> {
+    const targets = await this.db.order.findMany({
+      where: { id: { in: orderIds }, deletedAt: null, hidden: false },
+      select: { id: true },
+    });
+    if (!targets.length) return 0;
+    const ids = targets.map((o) => o.id);
+    const affected = await this.db.$executeRaw`
+      UPDATE orders SET hidden = 1, updated_at = updated_at
+       WHERE id IN (${Prisma.join(ids)}) AND hidden = 0`;
+    await bumpOrderViews(this.cache);
+
+    const actorLabel = await this.actorLabels.labelFor(actorId);
+    for (const id of ids) {
+      this.activity.record({
+        action: 'order.hidden',
+        entityType: 'order',
+        entityId: id,
+        entityLabel: id.toString(),
+        summary: 'Hidden from Merchants Orders',
+        diff: { hidden: [false, true] },
+        actorId,
+        actorLabel,
+      });
+    }
+    return affected;
+  }
+
   // ───────────────────────────────────────────────────────────────────────────
   // The call flow
   // ───────────────────────────────────────────────────────────────────────────
