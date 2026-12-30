@@ -768,7 +768,7 @@ export class PurchasePapers {
         { label: '#', width: 5 },
         { label: 'Product' },
         ...(cartons ? [c('No. of Cartons', 14)] : []),
-        c('Required', 15),
+        c('Shipping', 15),
         c('Received', 15),
         c('Receiving Date', 16),
       ],

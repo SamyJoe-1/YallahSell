@@ -214,7 +214,7 @@ export class AdminAgentsService {
       const s = byId.get(String(id));
       if (sort === 'orders48h') {
         if (window || allTime) return s?.orders ?? 0;
-        return (args.period === '48h' ? s?.orders48h : s?.orders24h) ?? 0;
+        return (args.period === '48h' ? s?.orders48h : s?.ordersToday) ?? 0;
       }
       return s && s.shipDenom > 0 ? s.delivered / s.shipDenom : null;
     };

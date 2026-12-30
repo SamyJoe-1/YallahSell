@@ -90,11 +90,11 @@ const fullName = (u: AgentRow): string =>
   `${u.firstName} ${u.lastName}`.trim() || u.username;
 
 /** What the orders / calls column counts. A date filter wins over Period. */
-type Span = "24h" | "48h" | "all" | "dated";
+type Span = "today" | "48h" | "all" | "dated";
 const spanOf = (q: { get(key: string): string | null }): Span => {
   if (hasDateWindow(q)) return "dated";
   const period = q.get("period");
-  return period === "all" || period === "48h" ? period : "24h";
+  return period === "all" || period === "48h" ? period : "today";
 };
 
 type Row = AgentRow & { stats?: MerchantStats; span: Span; query: URLSearchParams };
@@ -205,13 +205,13 @@ export default function AgentsPage() {
       {
         key: "orders48h",
         sortable: true,
-        label: t(total ? "col.ordersCallsAll" : span === "48h" ? "col.ordersCalls48h" : "col.ordersCalls24h"),
+        label: t(total ? "col.ordersCallsAll" : span === "48h" ? "col.ordersCalls48h" : "col.ordersCallsToday"),
         // Two lines in one cell: assigned orders, then the calls logged, each
         // against its own 30-day daily average.
         render: (u) => {
           const s = u.stats;
           if (!s) return "—";
-          const day = u.span === "24h";
+          const day = u.span === "today";
           const orders = {
             tone: "info" as const,
             icon: (
@@ -241,14 +241,14 @@ export default function AgentsPage() {
                     stats={s}
                     t={t}
                     widget={orders}
-                    {...(day && { days: 1, recent: s.orders24h ?? 0 })}
+                    {...(day && { days: 1, recent: s.ordersToday ?? 0, hint: "cell.ordersPaceToday" as const })}
                   />
                   <OrdersPaceCell
                     stats={{ orders48h: s.calls48h ?? 0, orders30d: s.calls30d ?? 0 }}
                     t={t}
-                    hint="cell.callsPace"
+                    hint={day ? "cell.callsPaceToday" : "cell.callsPace"}
                     widget={calls}
-                    {...(day && { days: 1, recent: s.calls24h ?? 0 })}
+                    {...(day && { days: 1, recent: s.callsToday ?? 0 })}
                   />
                 </>
               )}
@@ -320,7 +320,7 @@ export default function AgentsPage() {
         ],
       },
       {
-        // Unset = the last 24h (rates: 30 days). A date range wins over it.
+        // Unset = today (rates: 30 days). A date range wins over it.
         key: "period",
         label: t("filter.period"),
         kind: "select",

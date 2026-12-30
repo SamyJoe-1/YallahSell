@@ -28,8 +28,8 @@ export interface MerchantStats {
   delivered: number;
   returned: number;
   /** The default column on the Agents page. Agents only. */
-  orders24h?: number;
-  calls24h?: number;
+  ordersToday?: number;
+  callsToday?: number;
   /** Phone calls the agent logged: last 48h, 30 days, rate window. Agents only. */
   calls48h?: number;
   calls30d?: number;
@@ -45,7 +45,7 @@ export interface MerchantStats {
 
 interface CallRow {
   agent_id: bigint;
-  calls24h: unknown;
+  callsToday: unknown;
   calls48h: unknown;
   calls30d: unknown;
   calls: unknown;
@@ -53,7 +53,7 @@ interface CallRow {
 
 interface Row {
   merchant_id: bigint;
-  orders24h?: unknown;
+  ordersToday?: unknown;
   orders48h: unknown;
   orders30d: unknown;
   orders: unknown;
@@ -405,7 +405,13 @@ export class AdminMerchantStatsService {
     allTime: boolean,
     by: StatsOwner,
   ): Promise<MerchantStats[]> {
-    const since24h = new Date(now - 24 * HOUR);
+    // The same "today" as `taskOf`; the hourly cache key moves it at midnight.
+    const today = resolveDateWindow(
+      DatePreset.today,
+      undefined,
+      undefined,
+      new Date(now),
+    ).gte!;
     const since48h = new Date(now - 48 * HOUR);
     // The same calendar days as the Analytics page's "Last 30 days" (UTC: today
     // and the 29 before it), so the row and the report it opens agree.
@@ -416,7 +422,7 @@ export class AdminMerchantStatsService {
     const rows = await this.db.$queryRaw<Row[]>(Prisma.sql`
       SELECT
         ${id} AS merchant_id,
-        ${by === 'agent' ? Prisma.sql`SUM(${at} >= ${since24h}) AS orders24h,` : Prisma.empty}
+        ${by === 'agent' ? Prisma.sql`SUM(${at} >= ${today}) AS ordersToday,` : Prisma.empty}
         SUM(${at} >= ${since48h}) AS orders48h,
         SUM(${at} >= ${since30d}) AS orders30d,
         ${FIGURES}
@@ -433,7 +439,7 @@ export class AdminMerchantStatsService {
       by === 'agent'
         ? await this.calls(
             ids,
-            since24h,
+            today,
             since48h,
             allTime ? null : since30d,
             since30d,
@@ -450,8 +456,8 @@ export class AdminMerchantStatsService {
         orders48h: Number(r?.orders48h ?? 0),
         orders30d: Number(r?.orders30d ?? 0),
         ...figuresOf(r),
-        orders24h: Number(r?.orders24h ?? 0),
-        calls24h: Number(calls.get(id)?.calls24h ?? 0),
+        ordersToday: Number(r?.ordersToday ?? 0),
+        callsToday: Number(calls.get(id)?.callsToday ?? 0),
         calls48h: Number(calls.get(id)?.calls48h ?? 0),
         calls30d: Number(calls.get(id)?.calls30d ?? 0),
         calls: Number(calls.get(id)?.calls ?? 0),
@@ -551,7 +557,7 @@ export class AdminMerchantStatsService {
   /** Served by idx_contacts_agent. `from` = null counts every call. */
   private async calls(
     ids: string[] | null,
-    since24h: Date,
+    today: Date,
     since48h: Date,
     from: Date | null,
     since30d: Date,
@@ -559,7 +565,7 @@ export class AdminMerchantStatsService {
     const rows = await this.db.$queryRaw<CallRow[]>(Prisma.sql`
       SELECT
         c.agent_id                          AS agent_id,
-        SUM(c.occurred_at >= ${since24h})   AS calls24h,
+        SUM(c.occurred_at >= ${today})      AS callsToday,
         SUM(c.occurred_at >= ${since48h})   AS calls48h,
         SUM(c.occurred_at >= ${since30d})   AS calls30d,
         COUNT(*)                            AS calls

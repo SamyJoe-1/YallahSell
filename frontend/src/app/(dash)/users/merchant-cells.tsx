@@ -47,7 +47,7 @@ export function OrdersPaceCell({
   recent?: number;
   t: T;
   /** Tooltip, with `{n}`, `{h}` and `{avg}`. */
-  hint?: "cell.ordersPace" | "cell.callsPace";
+  hint?: "cell.ordersPace" | "cell.callsPace" | "cell.ordersPaceToday" | "cell.callsPaceToday";
   /** Put the count in a coloured widget, with an optional icon. */
   widget?: CountWidgetProps;
 }) {

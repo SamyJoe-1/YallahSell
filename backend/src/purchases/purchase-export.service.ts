@@ -783,14 +783,14 @@ export class PurchaseExportService {
     const d = await this.ordersSvc.detail(BigInt(input.orderId), caps);
     const items = new Map(d.items.map((i) => [i.id, i]));
     const rows = input.lines
-      .filter((l) => l.qty > 0)
+      .filter((l) => l.qty > 0 || (l.received ?? 0) > 0)
       .map((l) => {
         const i = items.get(l.itemId);
         if (!i)
           throw AppException.conflict(
             'The products of this order changed. Reload.',
           );
-        if (l.qty > i.qty)
+        if (Math.max(l.qty, l.received ?? 0) > i.qty)
           throw AppException.validation(
             `${i.skuCode}: the order has ${i.qty} units.`,
           );
@@ -807,8 +807,7 @@ export class PurchaseExportService {
             : i.productName,
           cartons: l.cartons ?? null,
           qty: l.qty,
-          // Never more than what really arrived, nor than what is being sent.
-          received: Math.min(l.received ?? 0, i.receivedQty, l.qty),
+          received: l.received ?? 0,
           receivedAt: last ?? null,
         };
       });

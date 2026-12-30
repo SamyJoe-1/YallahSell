@@ -92,6 +92,15 @@ describe('AdminMerchantStatsService', () => {
     expect(sql).not.toContain('o.merchant_id');
   });
 
+  it("counts an agent's orders and calls from the start of today", async () => {
+    queries.length = 0;
+    await service.stats(['7'], false, 'agent');
+    const [orders, calls] = queries;
+    const midnight = new Date(2026, 11, 12);
+    expect(orders).toContainEqual(midnight);
+    expect(calls).toContainEqual(midnight);
+  });
+
   describe('agents under the date filter', () => {
     const gte = new Date('2026-12-11T00:00:00Z');
     const lt = new Date('2026-12-12T00:00:00Z');

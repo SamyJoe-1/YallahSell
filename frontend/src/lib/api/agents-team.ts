@@ -87,7 +87,7 @@ export async function fetchAgentStats(ids: string[], q: URLSearchParams): Promis
                            $dateFrom: String, $dateTo: String, $dateField: OrderDateField) {
        adminAgentStats(ids: $ids, allTime: $allTime, datePreset: $datePreset,
                        dateFrom: $dateFrom, dateTo: $dateTo, dateField: $dateField) {
-         merchantId orders24h calls24h orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
+         merchantId ordersToday callsToday orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
          worked waiting coldWorked coldWaiting
        }
      }`,

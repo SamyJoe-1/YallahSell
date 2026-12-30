@@ -121,7 +121,7 @@ export class AdminAgentDayOrdersArgs extends AgentOrderDateArgs {
 
 @ArgsType()
 export class AdminAgentsArgs extends AdminListArgs {
-  /** Orders sort window: unset = 24h. A date filter wins over it. */
+  /** Orders sort window: unset = today. A date filter wins over it. */
   @Field({ nullable: true })
   @IsOptional()
   @IsIn(['48h', 'all'])

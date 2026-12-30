@@ -1223,6 +1223,7 @@ function ResetPanel({ detail, apply, onClose }: PanelProps & { onClose: () => vo
 
 const MANIFEST_COLUMNS = ["qty", "cartons", "received"] as const;
 type ManifestColumn = (typeof MANIFEST_COLUMNS)[number];
+const MANIFEST_LABEL = { qty: "pur.shipping", cartons: "pur.cartons", received: "pur.received" } as const;
 
 function ManifestPanel({ detail }: PanelProps) {
   const { t } = useI18n();
@@ -1235,11 +1236,8 @@ function ManifestPanel({ detail }: PanelProps) {
   });
   const [rows, setRows] = React.useState(() =>
     Object.fromEntries(
-      detail.items.map((i) => {
-        // What is still to come, or all of it once nothing is left.
-        const qty = i.qty > i.receivedQty ? i.qty - i.receivedQty : i.qty;
-        return [i.id, { qty: String(qty), cartons: "", received: String(Math.min(i.receivedQty, qty) || "") }];
-      }),
+      // Only a start, every box can be changed: what is still to come, and what arrived.
+      detail.items.map((i) => [i.id, { qty: String(Math.max(0, i.qty - i.receivedQty)), cartons: "", received: String(i.receivedQty) }]),
     ),
   );
   const put = (id: string, k: ManifestColumn, v: string): void =>
@@ -1266,7 +1264,7 @@ function ManifestPanel({ detail }: PanelProps) {
             <tr>
               <th className={TH}>{t("pur.product")}</th>
               {MANIFEST_COLUMNS.map((k) => (
-                <th key={k} className={TH}>{t(`pur.${k}`)}</th>
+                <th key={k} className={TH}>{t(MANIFEST_LABEL[k])}</th>
               ))}
             </tr>
           </thead>
@@ -1278,7 +1276,7 @@ function ManifestPanel({ detail }: PanelProps) {
                 </td>
                 {MANIFEST_COLUMNS.map((k) => (
                   <td key={k} className={TD}>
-                    <input className={box} inputMode="numeric" aria-label={`${t(`pur.${k}`)} ${i.skuCode}`} value={rows[i.id]?.[k] ?? ""} onChange={(e) => put(i.id, k, e.target.value)} />
+                    <input className={box} inputMode="numeric" aria-label={`${t(MANIFEST_LABEL[k])} ${i.skuCode}`} value={rows[i.id]?.[k] ?? ""} onChange={(e) => put(i.id, k, e.target.value)} />
                   </td>
                 ))}
               </tr>

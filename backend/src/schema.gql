@@ -316,9 +316,9 @@ type AdminMerchantOption {
 
 type AdminMerchantStats {
   calls: Int
-  calls24h: Int
   calls30d: Int
   calls48h: Int
+  callsToday: Int
   cancelled: Int!
   coldWaiting: Int
   coldWorked: Int
@@ -327,9 +327,9 @@ type AdminMerchantStats {
   delivered: Int!
   merchantId: String!
   orders: Int!
-  orders24h: Int
   orders30d: Int!
   orders48h: Int!
+  ordersToday: Int
   returned: Int!
   shipDenom: Int!
   waiting: Int

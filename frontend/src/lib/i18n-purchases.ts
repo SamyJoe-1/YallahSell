@@ -249,6 +249,7 @@ const M = {
   "pur.manifest": ["Shipping manifest", "بيان الشحن"],
   "pur.client": ["Client", "العميل"],
   "pur.station": ["Arrival station", "محطة الوصول"],
+  "pur.shipping": ["Shipping", "قيد الشحن"],
   "pur.cartons": ["Cartons", "الكراتين"],
   "pur.download": ["Download PDF", "تنزيل PDF"],
 
