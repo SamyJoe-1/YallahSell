@@ -81,6 +81,7 @@
     "orders:scrub-reference": "ts-node -r tsconfig-paths/register src/cli/scrub-order-reference.ts",
     "media:localize": "node dist/src/cli/localize-product-media.js",
     "media:localize:dev": "ts-node -r tsconfig-paths/register src/cli/localize-product-media.ts",
+    "purchases:demo": "ts-node -r tsconfig-paths/register scripts/purchases-demo-seed.ts",
     "sku:seed": "node dist/src/cli/sku-seeder.js",
     "orders:resync-cards": "node dist/src/cli/resync-order-cards.js",
     "orders:resync-cards:dev": "ts-node -r tsconfig-paths/register src/cli/resync-order-cards.ts",
