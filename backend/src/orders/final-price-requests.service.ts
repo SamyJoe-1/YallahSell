@@ -5,6 +5,7 @@ import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { ActorLabelService } from './actor-label.service';
 import { OrderItemsService } from './order-items.service';
+import type { OrderStatus } from './order-status';
 import { bumpOrderViews } from './orders.cache';
 import { CacheService } from '../cache/cache.service';
 
@@ -73,18 +74,18 @@ export class FinalPriceRequestsService {
         where: { id: orderId, deletedAt: null },
         select: {
           id: true,
-          closedAt: true,
+          status: true,
           primaryTotal: true,
           grandTotal: true,
           finalTotal: true,
         },
       });
       if (!order) throw AppException.notFound('Order not found');
-      if (order.closedAt) {
-        throw AppException.validation(
-          'This order is closed — its final price can no longer change',
-        );
-      }
+      await this.items.assertFinalPriceOpen(
+        tx,
+        order.id,
+        order.status as OrderStatus,
+      );
       if (value.lessThan(order.primaryTotal)) {
         throw AppException.validation(
           `The final price cannot be below the order total (${order.primaryTotal.toFixed(2)})`,

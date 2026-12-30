@@ -1,7 +1,10 @@
 import { ArgsType, Field, ID, InputType, ObjectType } from '@nestjs/graphql';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEmail,
+  IsEnum,
   IsIn,
   IsNotEmpty,
   IsOptional,
@@ -10,7 +13,8 @@ import {
   MaxLength,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { AdminListArgs } from './admin.args';
+import { AdminListArgs, DatePreset } from './admin.args';
+import { OrderDateFieldGql } from '../orders/orders.models';
 import { PageInfoModel } from './admin.models';
 import { AGENT_TEAM_ROLE_KEYS } from '../authz/agent-team';
 
@@ -31,6 +35,9 @@ const PASSWORD_MESSAGE =
 
 /** `+` then 6-20 digits. Stored as typed by the form (`+<code><number>`). */
 const PHONE_RULE = /^\+\d{6,20}$/;
+
+/** Same shape as `AdminListArgs.dateFrom`. */
+const DATE_RULE = /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/;
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -64,13 +71,67 @@ export class AdminAgentPageModel {
   @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 
+/**
+ * The page's date filter, the same control as the Orders page: it dates the
+ * agents' ORDERS, never the agent accounts.
+ */
 @ArgsType()
-export class AdminAgentsArgs extends AdminListArgs {
-  /** Order sorts and figures over all time instead of 48h / 30d. */
+export class AgentOrderDateArgs {
+  @Field(() => DatePreset, { nullable: true })
+  @IsOptional()
+  @IsEnum(DatePreset)
+  datePreset?: DatePreset;
+
   @Field({ nullable: true })
   @IsOptional()
-  @IsIn(['all'])
+  @Matches(DATE_RULE)
+  dateFrom?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(DATE_RULE)
+  dateTo?: string;
+
+  @Field(() => OrderDateFieldGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(OrderDateFieldGql)
+  dateField?: OrderDateFieldGql;
+}
+
+@ArgsType()
+export class AdminAgentStatsArgs extends AgentOrderDateArgs {
+  @Field(() => [ID])
+  @IsArray()
+  @ArrayMaxSize(200)
+  @Matches(/^\d{1,18}$/, { each: true })
+  ids!: string[];
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  allTime?: boolean;
+}
+
+@ArgsType()
+export class AdminAgentDayOrdersArgs extends AgentOrderDateArgs {
+  @Field(() => ID) @Matches(/^\d{1,18}$/) id!: string;
+  @Field() @IsBoolean() worked!: boolean;
+  @Field() @IsBoolean() cold!: boolean;
+}
+
+@ArgsType()
+export class AdminAgentsArgs extends AdminListArgs {
+  /** Orders sort window: unset = 24h. A date filter wins over it. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['48h', 'all'])
   period?: string;
+
+  /** Which order date the window applies to; see `AgentOrderDateArgs`. */
+  @Field(() => OrderDateFieldGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(OrderDateFieldGql)
+  dateField?: OrderDateFieldGql;
 
   @Field({ nullable: true })
   @IsOptional()

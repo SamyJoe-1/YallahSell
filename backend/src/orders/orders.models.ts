@@ -135,6 +135,8 @@ export enum OrderDateFieldGql {
   assigned = 'assigned',
   delivered = 'delivered',
   cancelled = 'cancelled',
+  /** Orders with at least one call (any channel) in the window. */
+  calls = 'calls',
 }
 registerEnumType(OrderDateFieldGql, {
   name: 'OrderDateField',

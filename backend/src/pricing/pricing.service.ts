@@ -581,7 +581,6 @@ export class PricingService {
         merchantKey,
         active: true,
         deletedAt: null,
-        traderPrice: { not: null },
         // ▲ SAME COUNTRY, and it is not negotiable.
         countryId: source.countryId,
         id: onlySelected
@@ -632,10 +631,11 @@ export class PricingService {
         };
         byProduct.set(sku.productId, card);
       }
-      const bounds = platform
+      // No product price: still listed, just no suggested price or minimum.
+      const bounds = platform && sku.traderPrice
         ? SellRulesService.derive(
             rules[sku.countryId] as SellRuleRow | undefined,
-            sku.traderPrice ?? new Prisma.Decimal(0),
+            sku.traderPrice,
           )
         : { floor: null, autoFill: null };
 
@@ -723,10 +723,10 @@ export class PricingService {
       if (price === null) {
         throw AppException.validation(`${sku.skuList.code}: a selected cross-sell needs a price.`);
       }
-      if (platform) {
+      if (platform && sku.traderPrice) {
         const { floor } = SellRulesService.derive(
           rules[sku.countryId] as SellRuleRow | undefined,
-          sku.traderPrice ?? new Prisma.Decimal(0),
+          sku.traderPrice,
         );
         if (floor === null) {
           throw AppException.validation(

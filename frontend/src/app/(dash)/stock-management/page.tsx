@@ -454,6 +454,8 @@ const STATUS_LABEL: Record<string, string> = {
   PENDING: "Pending",
   ARCHIVED: "Archived",
   MANUAL: "Manual",
+  PURCHASE: "Purchase",
+  DECLINED_PURCHASE: "Declined Purchase",
 };
 const STATUS_TONE: Record<string, string> = {
   WFD: "bg-sky-500/12 text-sky-700 dark:text-sky-300",
@@ -461,6 +463,8 @@ const STATUS_TONE: Record<string, string> = {
   PENDING: "bg-zinc-500/12 text-zinc-600 dark:text-zinc-300",
   ARCHIVED: "bg-zinc-500/12 text-zinc-600 dark:text-zinc-300",
   MANUAL: "bg-fuchsia-500/12 text-fuchsia-700 dark:text-fuchsia-300",
+  PURCHASE: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  DECLINED_PURCHASE: "bg-red-500/12 text-red-700 dark:text-red-300",
 };
 
 const BAND_TONE: Record<StockBand, string> = {
@@ -590,6 +594,7 @@ const movementColumns: Array<StockColumn<StockMovementRow>> = [
         )}
       >
         {STATUS_LABEL[r.statusAtMove] ?? r.statusAtMove}
+        {r.purchaseRef ? ` ${r.purchaseRef}` : null}
       </span>
     ),
   },

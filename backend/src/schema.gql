@@ -52,6 +52,16 @@ input AddOrderItemInput {
   unitPrice: String
 }
 
+input AddPurchasePaymentInput {
+  amount: String!
+  files: [PurchaseFileInput!]
+  idemKey: String!
+  note: String
+  orderId: ID!
+  paidAt: DateTime
+  reference: String
+}
+
 input AdditionalInfoInput {
   dropshippingExperience: String
   mainConcern: String
@@ -306,6 +316,7 @@ type AdminMerchantOption {
 
 type AdminMerchantStats {
   calls: Int
+  calls24h: Int
   calls30d: Int
   calls48h: Int
   cancelled: Int!
@@ -316,6 +327,7 @@ type AdminMerchantStats {
   delivered: Int!
   merchantId: String!
   orders: Int!
+  orders24h: Int
   orders30d: Int!
   orders48h: Int!
   returned: Int!
@@ -1634,6 +1646,17 @@ type BulkProductsResultModel {
   skipped: [BulkSkippedProductModel!]!
 }
 
+input BulkPurchaseOrdersInput {
+  action: String!
+  deadline: String
+  idemKey: String!
+  ids: [ID!]!
+  resetType: String
+  status: PurchaseOrderStatus
+  supplierId: Int
+  totals: String
+}
+
 type BulkSkippedProductModel {
   id: Int!
   reason: String!
@@ -2168,6 +2191,20 @@ input CreateOrderInputGql {
   Frozen at creation. It decides where the order starts, which stock pool it may draw from, and whether we hold its goods and money.
   """
   type: OrderType!
+}
+
+input CreatePurchaseOrderInput {
+  codes: [String!]
+  currencyCode: String
+  deadline: String
+  fromCity: String
+  fromCountryId: Int
+  idemKey: String!
+  items: [PurchaseLineInput!]
+  note: String
+  supplierId: Int
+  toCountryId: Int
+  transport: PurchaseTransport
 }
 
 type CreatedOrder {
@@ -3658,6 +3695,7 @@ type Money {
 
 type Mutation {
   addOrderItem(input: AddOrderItemInput!): Boolean!
+  addPurchasePayment(input: AddPurchasePaymentInput!): PurchaseOrderDetail!
   adminAdjustSkuStock(input: SkuStockInput!, productId: Int!): AdminStockSku!
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
@@ -3768,6 +3806,7 @@ type Mutation {
   backToPending(orderId: ID!): Boolean!
   blockPhone(input: BlockPhoneInput!): Boolean!
   bulkActionRun(input: BulkActionRunInput!): BulkActionResult!
+  bulkPurchaseOrders(input: BulkPurchaseOrdersInput!): PurchaseBulkResult!
 
   """
   "Refund" — BULK ONLY. For delivered, PAID orders: posts a negative `refund` wallet transaction mirroring the payout (the payout itself is untouched), moves the order to `returned` and puts its stock back — one transaction per order, all or nothing. Per-order: `moved` (refunded), `skipped` (not delivered / not paid / already refunded), `failed`.
@@ -3801,6 +3840,7 @@ type Mutation {
   closeAgencySubscription(id: ID!, note: String): Boolean!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
   confirmMyEmail(input: ConfirmMyEmailInput!): OkResult!
+  confirmPurchaseStock(lines: [PurchaseStockLineInput!]!): [ID!]!
 
   """
   Finish a Lightfunnels install: creates the connection and registers the order webhook with Lightfunnels. Returns the integration id.
@@ -3837,6 +3877,7 @@ type Mutation {
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
   """
   createOrder(input: CreateOrderInputGql!): CreatedOrder!
+  createPurchaseOrder(input: CreatePurchaseOrderInput!): ID!
   customPlatformDelete(platformId: Int!): Boolean!
   customPlatformPushProductsNow(platformId: Int!): Boolean!
   customPlatformSave(input: CustomPlatformInput!): CustomPlatform!
@@ -3870,6 +3911,13 @@ type Mutation {
   deleteMarginProfile(id: ID!): Boolean!
   deleteMerchantBankAccount(id: ID!): Boolean!
   deleteProfileFee(id: ID!): Boolean!
+  deletePurchaseItem(id: ID!, totals: String): PurchaseOrderDetail!
+  deletePurchaseOrder(id: ID!, totals: String): Boolean!
+
+  """
+  `deleted`, or `archived` when only deleted orders point to it. Refused while it has orders.
+  """
+  deletePurchaseSupplier(id: Int!): String!
   deleteStore(merchantId: String, storeId: String): Boolean!
 
   """
@@ -3909,6 +3957,13 @@ type Mutation {
   editInvoicePayment(input: EditInvoicePaymentInput!): InvoicePaymentModel!
   enableAgency(userId: ID!): AgencyProfileModel!
   enableIntegration(id: ID!): Boolean!
+  exportPurchaseAnalytics(countryId: Int, currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, format: String!, ids: [ID!], page: Int! = 1, perPage: Int! = 25, productId: Int, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int): ExportJob!
+  exportPurchaseManifest(input: PurchaseManifestInput!): ExportJob!
+  exportPurchaseOrder(format: String!, id: ID!): ExportJob!
+  exportPurchaseOrders(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, format: String!, fromCountryId: Int, ids: [ID!], notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, wallet: Boolean): ExportJob!
+  exportPurchaseProducts(categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, format: String!, ids: [ID!], inStock: Boolean, page: Int! = 1, perPage: Int! = 25, priced: Boolean, search: String, sort: String, supplierId: Int, type: PurchaseSkuKind): ExportJob!
+  exportPurchaseSuppliers(archived: Boolean, countryId: Int, currency: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, format: String!, ids: [ID!], owed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
+  exportPurchaseWallet(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, format: String!, fromCountryId: Int, ids: [ID!], notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, showIn: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, wallet: Boolean): ExportJob!
   fetchIntegrationSheet(id: ID!): SheetFetchResult!
 
   """
@@ -4050,6 +4105,7 @@ type Mutation {
   qsStockSyncRow(skuId: ID!): [QsStockSyncOutcome!]!
   qsSyncNow: QsSyncResult!
   qsTestAccount(id: Int!): QsTestResult!
+  receivePurchaseGoods(input: ReceivePurchaseGoodsInput!): PurchaseOrderDetail!
   recordClientError(input: RecordClientErrorInput!): String!
 
   """
@@ -4099,6 +4155,7 @@ type Mutation {
   """
   resetOrder(orderId: ID!): Boolean!
   resetPassword(input: ResetPasswordInput!): OkResult!
+  resetPurchaseOrder(id: ID!, type: String!): PurchaseOrderDetail!
 
   """
   052 — zero ONE merchant's wallet (both directions) and its pending bucket, leaving a public transaction line. Irreversible. Returns false when the wallet was already zero. Same grant as the fleet-wide reset.
@@ -4109,6 +4166,7 @@ type Mutation {
   052 — zero every merchant wallet (both directions) and its pending bucket, leaving each a public transaction line. Irreversible. Returns the number of wallets affected.
   """
   resetWallets: Int!
+  restorePurchaseSupplier(id: Int!): Boolean!
   retryIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
   retryIntegrationSheetRows(id: ID!): SheetRetryResult!
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
@@ -4134,6 +4192,9 @@ type Mutation {
   saveProductPricing(input: SaveProductPricingInput!): Int!
   saveProductTraderDues(input: SaveProductTraderDuesInput!): Boolean!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
+  savePurchaseItem(input: SavePurchaseItemInput!): PurchaseOrderDetail!
+  savePurchasePricing(input: SavePurchasePricingInput!): Boolean!
+  savePurchaseSupplier(input: SavePurchaseSupplierInput!): PurchaseSupplier!
   saveStore(input: SaveStoreInput!): StoreSettings!
   sendMyEmailVerification: OkResult!
   setBlogPostStatus(input: BlogPostStatusInput!): BlogAdminPostModel!
@@ -4167,6 +4228,10 @@ type Mutation {
   """
   setOrderPrimaryTotal(input: SetPrimaryTotalInput!): Boolean!
   setPrimaryBankAccount(id: ID!): Boolean!
+  setPurchaseComplaint(id: ID!, text: String): PurchaseOrderDetail!
+  setPurchaseCredit(id: ID!): PurchaseOrderDetail!
+  setPurchaseStatus(id: ID!, status: PurchaseOrderStatus!): PurchaseOrderDetail!
+  setPurchaseTotals(input: SetPurchaseTotalsInput!): PurchaseOrderDetail!
   setStoreActive(active: Boolean!, merchantId: String!, storeId: String): Boolean!
   setStoreCategories(input: StoreCategoriesInput!): Boolean!
   setStorePages(input: StorePagesInput!): Boolean!
@@ -4233,15 +4298,18 @@ type Mutation {
   """
   updateOrderClient(input: UpdateOrderClientInput!): Boolean!
   updateOrderItem(input: UpdateOrderItemInput!): Boolean!
+  updatePurchaseOrder(input: UpdatePurchaseOrderInput!): PurchaseOrderDetail!
   uploadAgencyLogo(input: UploadAgencyLogoInput!): UploadedMediaModel!
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
   uploadBanner(input: UploadBannerInput!): UploadedMediaModel!
   uploadInvoiceProof(input: UploadInvoiceProofInput!): UploadedMediaModel!
   uploadInvoiceProofBundle(input: UploadInvoiceProofBundleInput!): UploadedMediaModel!
   uploadMedia(input: UploadMediaInput!): UploadedMediaModel!
+  uploadPurchaseFile(input: UploadInvoiceProofInput!): UploadedMediaModel!
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
   verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
+  voidPurchasePayment(id: ID!, reason: String): PurchaseOrderDetail!
   walletStartStatement(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): ExportJob!
 }
 
@@ -4513,6 +4581,7 @@ Which order timestamp the date window applies to. Defaults to `created`.
 """
 enum OrderDateField {
   assigned
+  calls
   cancelled
   confirmed
   created
@@ -5732,6 +5801,567 @@ input ProfileSocialInput {
   url: String!
 }
 
+type PurchaseAnalytics {
+  avgDays: String
+  buying: String
+  byMonth: [PurchaseMonth!]!
+  byStatus: [PurchaseStatusCount!]!
+  converted: Boolean!
+  credit: String
+  currencyCode: String!
+  margin: String
+  ordersCount: Int!
+  overdue: Int!
+  paid: String
+  receivedFully: Int!
+  receivedNone: Int!
+  receivedPartly: Int!
+  selling: String
+  topProducts: [PurchaseTopProduct!]!
+  topSuppliers: [PurchaseTopSupplier!]!
+  total: String
+  unitCosts: [PurchaseUnitCost!]!
+  unitsOrdered: Int!
+  unitsReceived: Int!
+  unitsReceiving: Int!
+  unitsStocked: Int!
+}
+
+type PurchaseBank {
+  accountName: String
+  accountNumber: String
+  bankName: String
+  iban: String
+  swift: String
+}
+
+input PurchaseBankInput {
+  accountName: String
+  accountNumber: String
+  bankName: String
+  iban: String
+  swift: String
+}
+
+type PurchaseBulkResult {
+  done: [ID!]!
+  skipped: [PurchaseBulkSkip!]!
+}
+
+type PurchaseBulkSkip {
+  id: ID!
+  reason: String!
+  ref: String!
+}
+
+type PurchaseCountry {
+  code: String!
+  id: Int!
+  nameAr: String!
+  nameEn: String!
+}
+
+type PurchaseDelivery {
+  by: String
+  id: ID!
+  lines: [PurchaseDeliveryLine!]!
+  note: String
+  receivedAt: String!
+}
+
+type PurchaseDeliveryLine {
+  productName: String!
+  qty: Int!
+  skuCode: String!
+}
+
+type PurchaseFile {
+  name: String!
+  url: String!
+}
+
+input PurchaseFileInput {
+  name: String!
+  url: String!
+}
+
+type PurchaseFormOptions {
+  countries: [PurchaseCountry!]!
+  currencies: [String!]!
+  rates: [PurchaseRate!]!
+  suppliers: [PurchaseSupplierOption!]!
+}
+
+input PurchaseLineInput {
+  buying: String!
+  buyingCurrency: String!
+  qty: Int!
+  selling: String!
+  sellingCurrency: String!
+  skuId: ID!
+  taxPercent: String! = "0"
+}
+
+type PurchaseLog {
+  action: String!
+  by: String
+  createdAt: String!
+  data: String
+  id: ID!
+}
+
+input PurchaseManifestInput {
+  client: String
+  codes: [String!]
+  courier: String
+  lines: [PurchaseManifestLineInput!]!
+  orderId: ID!
+}
+
+input PurchaseManifestLineInput {
+  cartons: Int
+  itemId: ID!
+  qty: Int!
+  received: Int
+}
+
+type PurchaseMonth {
+  buying: String
+  month: String!
+  orders: Int!
+  paid: String
+}
+
+type PurchaseOffer {
+  id: Int!
+  minQty: Int!
+  selling: String!
+  sellingCurrency: String!
+}
+
+input PurchaseOfferInput {
+  id: Int
+  minQty: Int!
+  selling: String!
+  sellingCurrency: String!
+}
+
+type PurchaseOrderDetail {
+  deliveries: [PurchaseDelivery!]!
+  items: [PurchaseOrderItem!]!
+  logs: [PurchaseLog!]!
+  nextStatuses: [PurchaseOrderStatus!]!
+  order: PurchaseOrderRow!
+  payments: [PurchasePayment!]!
+  stockMoves: [PurchaseStockMove!]!
+  supplier: PurchaseSupplier
+}
+
+type PurchaseOrderItem {
+  addedQty: Int!
+  buying: String
+  buyingCurrency: String!
+  buyingRate: String!
+  buyingTotal: String
+  handledQty: Int!
+  id: ID!
+  margin: String
+  productId: Int!
+  productImage: String
+  productName: String!
+  qty: Int!
+  receivedQty: Int!
+  selling: String!
+  sellingCurrency: String!
+  sellingRate: String!
+  sellingTotal: String!
+  skuCode: String!
+  skuCountry: String!
+  skuId: ID!
+  skuKind: PurchaseSkuKind!
+  skuOwner: String
+  skuVariant: String
+  taxPercent: String
+  taxTotal: String
+}
+
+type PurchaseOrderPage {
+  pageInfo: AdminPageInfo!
+  rows: [PurchaseOrderRow!]!
+}
+
+type PurchaseOrderRow {
+  buyingTotal: String
+  buyingTyped: Boolean!
+  codes: [String!]!
+  complaint: String
+  counted: Boolean!
+  createdAt: String!
+  createdBy: String
+  currencyCode: String!
+  deadline: String
+  deleted: Boolean!
+  deliveryFees: String
+  exchangeRate: String!
+  finishedAt: String
+  firstImage: String
+  firstProduct: String
+  firstSku: String
+  fromCity: String
+  fromCountryId: Int
+  id: ID!
+  margin: String
+  note: String
+  orderedQty: Int!
+  owed: String
+  paid: String
+  paymentState: PurchasePaymentState!
+  productsCount: Int!
+  receivedAt: String
+  receivedQty: Int!
+  ref: String!
+  remaining: String
+  sellingTotal: String!
+  sellingTyped: Boolean!
+  status: PurchaseOrderStatus!
+  statusAt: String!
+  statusBy: String
+  supplierId: Int
+  supplierLogo: String
+  supplierName: String
+  taxTotal: String
+  taxTyped: Boolean!
+  toCountryId: Int
+  transport: PurchaseTransport
+  unhandledQty: Int!
+  updatedAt: String!
+}
+
+enum PurchaseOrderStatus {
+  cancelled
+  finished
+  payment_approval
+  pending
+  processing
+}
+
+type PurchaseOrdersSummary {
+  buying: String
+  byStatus: [PurchaseStatusCount!]!
+  credit: String
+  currencyCode: String!
+  margin: String
+  paid: String
+  pieces: Int!
+  piecesReceived: Int!
+  piecesReceiving: Int!
+  receiving: Int!
+  selling: String!
+  total: String
+  totalOrders: Int!
+}
+
+type PurchasePayment {
+  amount: String!
+  by: String
+  currencyCode: String!
+  files: [PurchaseFile!]!
+  id: ID!
+  kind: PurchasePaymentKind!
+  note: String
+  orderId: ID!
+  orderRef: String!
+  paidAt: String!
+  reference: String
+  supplierName: String
+  voidReason: String
+  voidedAt: String
+  voidedBy: String
+}
+
+enum PurchasePaymentKind {
+  credit
+  paid
+}
+
+type PurchasePaymentPage {
+  pageInfo: AdminPageInfo!
+  rows: [PurchasePayment!]!
+}
+
+enum PurchasePaymentState {
+  credit
+  paid
+  unset
+}
+
+type PurchasePrice {
+  buying: String
+  buyingCurrency: String!
+  id: Int!
+  productId: Int!
+  selling: String
+  sellingCurrency: String!
+  supplierId: Int
+  supplierName: String
+}
+
+input PurchasePriceInput {
+  buying: String
+  buyingCurrency: String!
+  id: Int
+  selling: String
+  sellingCurrency: String!
+  supplierId: Int
+}
+
+type PurchaseProductBreakdown {
+  orders: [PurchaseProductOrder!]!
+  suppliers: [PurchaseProductSupplierPrice!]!
+}
+
+type PurchaseProductHealth {
+  buying: String!
+  categoryAr: String
+  categoryEn: String
+  currencyCode: String!
+  image: String
+  margin: String!
+  marginPercent: String!
+  name: String!
+  orders: Int!
+  productId: Int!
+  selling: String!
+  suppliers: [String!]!
+}
+
+type PurchaseProductHealthPage {
+  pageInfo: AdminPageInfo!
+  rows: [PurchaseProductHealth!]!
+}
+
+type PurchaseProductOrder {
+  buying: String!
+  currencyCode: String!
+  marginPercent: String!
+  orderId: ID!
+  ref: String!
+  selling: String!
+  status: PurchaseOrderStatus!
+}
+
+type PurchaseProductPage {
+  pageInfo: AdminPageInfo!
+  rows: [PurchaseProductRow!]!
+}
+
+type PurchaseProductRow {
+  availability: Boolean!
+  categoryName: String
+  id: Int!
+  kinds: [PurchaseSkuKind!]!
+  markets: [PurchaseCountry!]!
+  price: PurchasePrice
+  pricesCount: Int!
+  skuCode: String
+  skuStock: Int!
+  slug: String!
+  thumbnail: String
+  title: String!
+  titleAr: String
+}
+
+type PurchaseProductSupplierPrice {
+  buying: String!
+  currencyCode: String!
+  selling: String!
+  supplier: String!
+}
+
+type PurchaseRate {
+  currency: String!
+  perUsd: String!
+}
+
+input PurchaseReceiveLineInput {
+  itemId: ID!
+  qty: Int!
+}
+
+type PurchaseSkuChoice {
+  code: String!
+  countryCode: String!
+  kind: PurchaseSkuKind!
+  owner: String
+  skuId: ID!
+  stock: Int!
+  variant: String
+}
+
+"""
+Whose units: our own (dropshipping), a merchant (service), or a YallahSell Merchant (cold).
+"""
+enum PurchaseSkuKind {
+  cold
+  dropshipping
+  service
+}
+
+type PurchaseStatusCount {
+  orders: Int!
+  status: PurchaseOrderStatus!
+}
+
+input PurchaseStockLineInput {
+  itemId: ID!
+  pendingSeen: Int!
+}
+
+type PurchaseStockMove {
+  by: String
+  createdAt: String!
+  id: ID!
+  kind: PurchaseStockMoveKind!
+  qty: Int!
+  received: Int!
+  skuCode: String!
+  stockAfter: Int!
+  stockBefore: Int!
+}
+
+enum PurchaseStockMoveKind {
+  add
+  take_back
+}
+
+type PurchaseStockPreview {
+  rows: [PurchaseStockRow!]!
+  skipped: [PurchaseBulkSkip!]!
+}
+
+type PurchaseStockRow {
+  currentStock: Int!
+  itemId: ID!
+  orderId: ID!
+  orderRef: String!
+  pending: Int!
+  productImage: String
+  productName: String!
+  qty: Int!
+  receivedQty: Int!
+  skuCode: String!
+  skuCountry: String!
+  skuId: ID!
+  skuKind: PurchaseSkuKind!
+  skuOwner: String
+  skuVariant: String
+}
+
+type PurchaseSupplier {
+  archived: Boolean!
+  bank: PurchaseBank!
+  countries: [PurchaseCountry!]!
+  createdAt: String!
+  currencyCode: String!
+  email: String
+  id: Int!
+  logo: String
+  name: String!
+  phone: String
+  updatedAt: String!
+}
+
+type PurchaseSupplierOption {
+  currencyCode: String!
+  id: Int!
+  logo: String
+  name: String!
+}
+
+type PurchaseSupplierPage {
+  pageInfo: AdminPageInfo!
+  rows: [PurchaseSupplierRow!]!
+}
+
+type PurchaseSupplierProduct {
+  prices: [PurchasePrice!]!
+  productId: Int!
+  thumbnail: String
+  title: String!
+}
+
+type PurchaseSupplierRow {
+  archived: Boolean!
+  balanceCurrency: String!
+  bank: PurchaseBank!
+  countries: [PurchaseCountry!]!
+  createdAt: String!
+  credit: String
+  currencyCode: String!
+  email: String
+  id: Int!
+  logo: String
+  name: String!
+  ordersCount: Int!
+  paid: String
+  phone: String
+  productsFinished: Int!
+  productsProcessing: Int!
+  productsTotal: Int!
+  total: String
+  updatedAt: String!
+}
+
+type PurchaseTopProduct {
+  buying: String
+  converted: Boolean!
+  currencyCode: String!
+  image: String
+  margin: String
+  name: String!
+  orders: Int!
+  productId: Int!
+  selling: String!
+  units: Int!
+}
+
+type PurchaseTopSupplier {
+  credit: String
+  margin: String
+  marginPercent: String
+  name: String!
+  orders: Int!
+  paid: String
+  products: Int!
+  supplierId: Int!
+  total: String
+}
+
+enum PurchaseTransport {
+  air
+  land
+  sea
+}
+
+type PurchaseUnitCost {
+  avg: String!
+  max: String!
+  min: String!
+  product: String!
+  productId: Int!
+  supplier: String!
+  units: Int!
+}
+
+type PurchaseWallet {
+  converted: Boolean!
+  credit: String!
+  currencyCode: String!
+  ordersCount: Int!
+  paid: String!
+  total: String!
+}
+
 type PurgeBlockerModel {
   column: String!
   count: Int!
@@ -5974,9 +6604,9 @@ type Query {
   adminActivityActors(search: String): [AdminActivityActor!]!
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
   adminAgent(id: ID!): AdminAgentRow!
-  adminAgentDayOrders(cold: Boolean!, id: ID!, worked: Boolean!): [AdminAgentDayOrder!]!
-  adminAgentStats(allTime: Boolean, ids: [ID!]!): [AdminMerchantStats!]!
-  adminAgents(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, period: String, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
+  adminAgentDayOrders(cold: Boolean!, dateField: OrderDateField, dateFrom: String, datePreset: DatePreset, dateTo: String, id: ID!, worked: Boolean!): [AdminAgentDayOrder!]!
+  adminAgentStats(allTime: Boolean, dateField: OrderDateField, dateFrom: String, datePreset: DatePreset, dateTo: String, ids: [ID!]!): [AdminMerchantStats!]!
+  adminAgents(active: Boolean, dateField: OrderDateField, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, period: String, roleKey: String, search: String, sort: String, status: String): AdminAgentPage!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
   adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
   adminAreas(active: Boolean, cityId: ID, countryId: Int, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminAreaPage!
@@ -6573,6 +7203,23 @@ type Query {
   profileFee(id: ID!): ProfileFee!
   profileFeeOptions: [FeeOption!]!
   profileFees(countryId: Int, includeAgency: Boolean, operation: ProfileOperation, operations: [ProfileOperation!], public: Boolean, search: String): [ProfileFee!]!
+  purchaseAnalytics(countryId: Int, currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, productId: Int, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int): PurchaseAnalytics!
+  purchaseFormOptions: PurchaseFormOptions!
+  purchaseOffers(productId: Int!): [PurchaseOffer!]!
+  purchaseOrder(id: ID!): PurchaseOrderDetail!
+  purchaseOrderSummary(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, fromCountryId: Int, ids: [ID!], notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, wallet: Boolean): PurchaseOrdersSummary!
+  purchaseOrders(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, fromCountryId: Int, ids: [ID!], notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, wallet: Boolean): PurchaseOrderPage!
+  purchasePayments(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, fromCountryId: Int, ids: [ID!], kind: PurchasePaymentKind, notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, voided: Boolean, wallet: Boolean): PurchasePaymentPage!
+  purchasePrices(productId: Int!, supplierId: Int): [PurchasePrice!]!
+  purchaseProductBreakdown(countryId: Int, currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, productId: Int, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int): PurchaseProductBreakdown!
+  purchaseProducts(categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, page: Int! = 1, perPage: Int! = 25, priced: Boolean, search: String, sort: String, supplierId: Int, type: PurchaseSkuKind): PurchaseProductPage!
+  purchaseProductsHealth(categoryId: Int, countryId: Int, currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], maxMargin: Float, page: Int! = 1, perPage: Int! = 25, productId: Int, productSearch: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int): PurchaseProductHealthPage!
+  purchaseSkuChoices(productId: Int!): [PurchaseSkuChoice!]!
+  purchaseStockPreview(orderIds: [ID!]!): PurchaseStockPreview!
+  purchaseSupplier(id: Int!): PurchaseSupplier!
+  purchaseSupplierProducts(search: String, supplierId: Int!): [PurchaseSupplierProduct!]!
+  purchaseSuppliers(archived: Boolean, countryId: Int, currency: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], owed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): PurchaseSupplierPage!
+  purchaseWallet(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, fromCountryId: Int, ids: [ID!], notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, showIn: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, wallet: Boolean): PurchaseWallet!
   qsAccounts: [QsAccount!]!
   qsAttempts(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsAttemptPage!
   qsCallLog(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsCallLogPage!
@@ -6715,6 +7362,14 @@ type QuickSearchProduct {
   thumbnail: String
   titleAr: String!
   titleEn: String!
+}
+
+input ReceivePurchaseGoodsInput {
+  idemKey: String!
+  lines: [PurchaseReceiveLineInput!]
+  note: String
+  orderId: ID!
+  receivedAt: DateTime
 }
 
 input RecordClientErrorInput {
@@ -7085,6 +7740,40 @@ input SaveProfileInput {
   username: String
 }
 
+input SavePurchaseItemInput {
+  buying: String!
+  buyingCurrency: String!
+  id: ID
+  orderId: ID!
+  qty: Int!
+  receivedQty: Int
+  selling: String!
+  sellingCurrency: String!
+  skuId: ID!
+  taxPercent: String! = "0"
+  totals: String
+}
+
+input SavePurchasePricingInput {
+  offers: [PurchaseOfferInput!]!
+  prices: [PurchasePriceInput!]!
+  productId: Int!
+  removedOffers: [Int!]!
+  removedPrices: [Int!]!
+}
+
+input SavePurchaseSupplierInput {
+  bank: PurchaseBankInput
+  countryIds: [Int!]!
+  currencyCode: String!
+  email: String
+  id: Int
+  logo: String
+  name: String!
+  phone: String
+  sameName: Boolean
+}
+
 input SaveStoreInput {
   about: String
   bannerUrl: String
@@ -7194,6 +7883,15 @@ input SetPrimaryTotalInput {
 
   """Decimal string."""
   total: String!
+}
+
+input SetPurchaseTotalsInput {
+  buying: String
+  deliveryFees: String
+  orderId: ID!
+  selling: String
+  tax: String
+  totals: String
 }
 
 input SetStorePlanInput {
@@ -7451,8 +8149,10 @@ enum StockMoveSortField {
 
 enum StockMoveStatus {
   ARCHIVED
+  DECLINED_PURCHASE
   MANUAL
   PENDING
+  PURCHASE
   RETURNED
   WFD
 }
@@ -7485,6 +8185,7 @@ type StockMovementRowModel {
   ownership: StockOwnership!
   productId: ID!
   productTitle: String!
+  purchaseRef: String
   qty: Int!
   skuCode: String!
   skuId: ID!
@@ -8295,6 +8996,20 @@ input UpdateOrderItemInput {
   itemId: ID!
   qty: Int
   unitPrice: String
+}
+
+input UpdatePurchaseOrderInput {
+  codes: [String!]
+  currencyCode: String
+  deadline: String
+  fromCity: String
+  fromCountryId: Int
+  id: ID!
+  note: String
+  supplierId: Int
+  toCountryId: Int
+  totals: String
+  transport: PurchaseTransport
 }
 
 input UpdateUserTimezoneInput {

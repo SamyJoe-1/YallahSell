@@ -66,6 +66,8 @@ export enum StockMoveStatus {
   PENDING = 'PENDING',
   ARCHIVED = 'ARCHIVED',
   MANUAL = 'MANUAL',
+  PURCHASE = 'PURCHASE',
+  DECLINED_PURCHASE = 'DECLINED_PURCHASE',
 }
 registerEnumType(StockMoveStatus, { name: 'StockMoveStatus' });
 
@@ -251,6 +253,8 @@ export class StockMovementRowModel {
   /** The person who made the move ("System" when automatic). Null for merchants. */
   @Field({ nullable: true }) byName?: string;
   @Field(() => StockMoveStatus) statusAtMove!: StockMoveStatus;
+  /** 145: `YS-12` on a purchase move. Staff only, never sent to a merchant or agency. */
+  @Field({ nullable: true }) purchaseRef?: string;
 
   @Field(() => StockChangeKind) changeKind!: StockChangeKind;
   /** SIGNED: negative = units left the shelf, positive = returned. */

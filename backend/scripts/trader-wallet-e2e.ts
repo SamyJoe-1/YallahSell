@@ -9,6 +9,7 @@
  * Countries: Saudi (SAR 3.75), Kuwait (KWD 0.307), UAE (AED 3.6725), Egypt
  * (EGP 48.5), USA. The UAE due amount is set in SAR on purpose.
  */
+import './test-redis';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import { CatalogPrismaService } from '../src/prisma/catalog-prisma.service';

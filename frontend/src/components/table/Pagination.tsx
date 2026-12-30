@@ -69,6 +69,8 @@ interface Props {
   perPageOptions?: number[];
   /** ≤727px: window of 5, no summary, no jump-to, no page-size select. */
   mobile?: boolean;
+  /** With `mobile`: small buttons, for a list inside a block. */
+  compact?: boolean;
 }
 
 /**
@@ -86,6 +88,7 @@ export function Pagination({
   t,
   perPageOptions = [10, 25, 50, 100],
   mobile = false,
+  compact = false,
 }: Props) {
   const { page, totalPages, total, from, to } = info;
   const items = React.useMemo(
@@ -102,11 +105,12 @@ export function Pagination({
     "transition-colors disabled:opacity-40 disabled:pointer-events-none";
 
   if (mobile) {
-    const mBtn =
-      "inline-flex h-10 min-w-10 items-center justify-center rounded-[var(--radius-md)] text-sm " +
-      "transition-colors disabled:opacity-40 disabled:pointer-events-none";
+    const mBtn = cn(
+      "inline-flex items-center justify-center transition-colors disabled:opacity-40 disabled:pointer-events-none",
+      compact ? "h-7 min-w-7 rounded-[var(--radius-sm)] text-xs" : "h-10 min-w-10 rounded-[var(--radius-md)] text-sm",
+    );
     return (
-      <div className="flex items-center justify-center gap-1.5 border-t border-[var(--border)] px-3 py-3">
+      <div className={cn("flex items-center justify-center border-t border-[var(--border)]", compact ? "gap-1 pt-2" : "gap-1.5 px-3 py-3")}>
         <button
           type="button"
           className={cn(mBtn, "px-3 active:bg-[var(--surface-muted)]")}

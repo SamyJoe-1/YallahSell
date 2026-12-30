@@ -2570,6 +2570,7 @@ model OrderContact {
   @@index([orderId, createdAt], map: "idx_contacts_order")
   @@index([agentId, createdAt], map: "idx_contacts_agent")
   @@index([orderId, occurredAt], map: "idx_contacts_when")
+  @@index([occurredAt, orderId], map: "idx_contacts_occurred")
   @@map("order_contacts")
 }
 
@@ -4208,4 +4209,305 @@ enum StockBatchSource {
 enum StockBatchClosedReason {
   expired
   reset
+}
+
+// ── 145: Order Purchases — stock we buy from suppliers. No relation to any model
+// above, on purpose (see 145_order_purchases.sql).
+
+model PurchaseSupplier {
+  id           Int                       @id @default(autoincrement()) @db.UnsignedInt
+  name         String                    @db.VarChar(160)
+  phone        String?                   @unique(map: "uq_psup_phone") @db.VarChar(32)
+  email        String?                   @unique(map: "uq_psup_email") @db.VarChar(190)
+  logo         String?                   @db.VarChar(500)
+  currencyCode String                    @default("SAR") @map("currency_code") @db.Char(3)
+  /// {bankName, accountName, accountNumber, swift, iban}, hidden like the phone.
+  bankDetails  Json?                     @map("bank_details")
+  createdBy    BigInt?                   @map("created_by")
+  createdAt    DateTime                  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime                  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  archivedAt   DateTime?                 @map("archived_at") @db.Timestamp(0)
+  countries    PurchaseSupplierCountry[]
+  prices       PurchasePrice[]
+  orders       PurchaseOrder[]
+
+  @@index([archivedAt, createdAt], map: "idx_psup_list")
+  @@index([name], map: "idx_psup_name")
+  @@map("purchase_suppliers")
+}
+
+model PurchaseSupplierCountry {
+  supplierId Int              @map("supplier_id") @db.UnsignedInt
+  countryId  Int              @map("country_id") @db.UnsignedInt
+  supplier   PurchaseSupplier @relation(fields: [supplierId], references: [id], onDelete: Cascade, map: "fk_psupc_supplier")
+
+  @@id([supplierId, countryId])
+  @@index([countryId], map: "idx_psupc_country")
+  @@map("purchase_supplier_countries")
+}
+
+/// Suggested prices. `supplierId` NULL = for any supplier.
+model PurchasePrice {
+  id              Int               @id @default(autoincrement()) @db.UnsignedInt
+  productId       Int               @map("product_id") @db.UnsignedInt
+  supplierId      Int?              @map("supplier_id") @db.UnsignedInt
+  buying          Decimal?          @db.Decimal(12, 2)
+  buyingCurrency  String            @default("SAR") @map("buying_currency") @db.Char(3)
+  selling         Decimal?          @db.Decimal(12, 2)
+  sellingCurrency String            @default("SAR") @map("selling_currency") @db.Char(3)
+  updatedBy       BigInt?           @map("updated_by")
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  supplier        PurchaseSupplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade, map: "fk_pprice_supplier")
+
+  @@index([productId, supplierId], map: "idx_pprice_product")
+  @@index([supplierId], map: "idx_pprice_supplier")
+  @@map("purchase_prices")
+}
+
+/// From `minQty` pieces up, one piece sells for `selling`. For any supplier.
+model PurchaseOffer {
+  id              Int      @id @default(autoincrement()) @db.UnsignedInt
+  productId       Int      @map("product_id") @db.UnsignedInt
+  minQty          Int      @map("min_qty") @db.UnsignedInt
+  selling         Decimal  @db.Decimal(12, 2)
+  sellingCurrency String   @default("SAR") @map("selling_currency") @db.Char(3)
+  updatedBy       BigInt?  @map("updated_by")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@unique([productId, minQty], map: "uq_poffer_qty")
+  @@map("purchase_offers")
+}
+
+model PurchaseOrder {
+  id            BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  supplierId    Int?                 @map("supplier_id") @db.UnsignedInt
+  status        PurchaseOrderStatus  @default(pending)
+  statusAt      DateTime             @default(now()) @map("status_at") @db.Timestamp(0)
+  statusBy      BigInt?              @map("status_by")
+  paymentState  PurchasePaymentState @default(unset) @map("payment_state")
+  currencyCode  String               @default("SAR") @map("currency_code") @db.Char(3)
+  /// Units of `currencyCode` per 1 USD, frozen.
+  exchangeRate  Decimal              @map("exchange_rate") @db.Decimal(16, 6)
+  fromCountryId Int?                 @map("from_country_id") @db.UnsignedInt
+  fromCity      String?              @map("from_city") @db.VarChar(120)
+  toCountryId   Int?                 @map("to_country_id") @db.UnsignedInt
+  transport     PurchaseTransport?
+  deadline      DateTime?            @db.Date
+  codes         Json?
+  note          String?              @db.VarChar(1000)
+  complaint     String?              @db.VarChar(2000)
+  deliveryFees  Decimal              @default(0) @map("delivery_fees") @db.Decimal(14, 2)
+  /// Typed over the automatic total; NULL = automatic.
+  buyingTyped   Decimal?             @map("buying_typed") @db.Decimal(14, 2)
+  sellingTyped  Decimal?             @map("selling_typed") @db.Decimal(14, 2)
+  taxTyped      Decimal?             @map("tax_typed") @db.Decimal(14, 2)
+  /// Everything down to receivedAt is derived: only `recalc()` writes it.
+  buyingTotal   Decimal              @default(0) @map("buying_total") @db.Decimal(14, 2)
+  sellingTotal  Decimal              @default(0) @map("selling_total") @db.Decimal(14, 2)
+  taxTotal      Decimal              @default(0) @map("tax_total") @db.Decimal(14, 2)
+  paidTotal     Decimal              @default(0) @map("paid_total") @db.Decimal(14, 2)
+  orderedQty    Int                  @default(0) @map("ordered_qty") @db.UnsignedInt
+  receivedQty   Int                  @default(0) @map("received_qty") @db.UnsignedInt
+  unhandledQty  Int                  @default(0) @map("unhandled_qty") @db.UnsignedInt
+  receivedAt    DateTime?            @map("received_at") @db.Timestamp(0)
+  finishedAt    DateTime?            @map("finished_at") @db.Timestamp(0)
+  idemKey       String?              @unique(map: "uq_po_idem") @map("idem_key") @db.VarChar(64)
+  createdBy     BigInt?              @map("created_by")
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt     DateTime?            @map("deleted_at") @db.Timestamp(0)
+  /// Deleted, but its money still counts in the wallets.
+  financeKept   Boolean              @default(false) @map("finance_kept")
+  supplier      PurchaseSupplier?    @relation(fields: [supplierId], references: [id], onDelete: Restrict, map: "fk_po_supplier")
+  items         PurchaseOrderItem[]
+  deliveries    PurchaseDelivery[]
+  payments      PurchasePayment[]
+  stockMoves    PurchaseStockMove[]
+  logs          PurchaseOrderLog[]
+
+  @@index([deletedAt, status, createdAt], map: "idx_po_list")
+  @@index([deletedAt, createdAt], map: "idx_po_created")
+  @@index([supplierId, deletedAt, status], map: "idx_po_supplier")
+  @@index([finishedAt], map: "idx_po_finished")
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId         BigInt          @map("order_id") @db.UnsignedBigInt
+  productId       Int             @map("product_id") @db.UnsignedInt
+  /// The exact product_skus row finishing will stock.
+  skuId           BigInt          @map("sku_id") @db.UnsignedBigInt
+  skuListId       BigInt          @map("sku_list_id") @db.UnsignedBigInt
+  productName     String          @map("product_name") @db.VarChar(255)
+  productImage    String?         @map("product_image") @db.VarChar(500)
+  skuCode         String          @map("sku_code") @db.VarChar(64)
+  skuVariant      String?         @map("sku_variant") @db.VarChar(190)
+  skuCountry      String          @map("sku_country") @db.Char(2)
+  skuKind         PurchaseSkuKind @map("sku_kind")
+  skuOwner        String?         @map("sku_owner") @db.VarChar(160)
+  qty             Int             @db.UnsignedInt
+  buying          Decimal         @db.Decimal(12, 2)
+  buyingCurrency  String          @map("buying_currency") @db.Char(3)
+  /// Units of the ORDER's currency per 1 unit of `buyingCurrency`, frozen.
+  buyingRate      Decimal         @default(1) @map("buying_rate") @db.Decimal(18, 8)
+  taxPercent      Decimal         @default(0) @map("tax_percent") @db.Decimal(5, 2)
+  selling         Decimal         @db.Decimal(12, 2)
+  sellingCurrency String          @map("selling_currency") @db.Char(3)
+  sellingRate     Decimal         @default(1) @map("selling_rate") @db.Decimal(18, 8)
+  receivedQty     Int             @default(0) @map("received_qty") @db.UnsignedInt
+  /// Received units already decided on: added to stock, or written off.
+  handledQty      Int             @default(0) @map("handled_qty") @db.UnsignedInt
+  addedQty        Int             @default(0) @map("added_qty") @db.UnsignedInt
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  order           PurchaseOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade, map: "fk_poi_order")
+
+  @@index([orderId, id], map: "idx_poi_order")
+  @@index([productId, orderId], map: "idx_poi_product")
+  @@index([skuId], map: "idx_poi_sku")
+  @@index([skuCode], map: "idx_poi_code")
+  @@map("purchase_order_items")
+}
+
+model PurchaseDelivery {
+  id         BigInt                 @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId    BigInt                 @map("order_id") @db.UnsignedBigInt
+  receivedAt DateTime               @default(now()) @map("received_at") @db.Timestamp(0)
+  note       String?                @db.VarChar(255)
+  idemKey    String?                @unique(map: "uq_pd_idem") @map("idem_key") @db.VarChar(64)
+  createdBy  BigInt?                @map("created_by")
+  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamp(0)
+  voidedAt   DateTime?              @map("voided_at") @db.Timestamp(0)
+  order      PurchaseOrder          @relation(fields: [orderId], references: [id], onDelete: Cascade, map: "fk_pd_order")
+  lines      PurchaseDeliveryLine[]
+
+  @@index([orderId, receivedAt], map: "idx_pd_order")
+  @@index([receivedAt], map: "idx_pd_date")
+  @@map("purchase_deliveries")
+}
+
+model PurchaseDeliveryLine {
+  deliveryId  BigInt           @map("delivery_id") @db.UnsignedBigInt
+  itemId      BigInt           @map("item_id") @db.UnsignedBigInt
+  productName String           @map("product_name") @db.VarChar(255)
+  skuCode     String           @map("sku_code") @db.VarChar(64)
+  qty         Int              @db.UnsignedInt
+  delivery    PurchaseDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade, map: "fk_pdl_delivery")
+
+  @@id([deliveryId, itemId])
+  @@map("purchase_delivery_lines")
+}
+
+model PurchasePayment {
+  id         BigInt                @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId    BigInt                @map("order_id") @db.UnsignedBigInt
+  kind       PurchasePaymentKind
+  amount     Decimal               @db.Decimal(14, 2)
+  /// The order's currency at that moment.
+  currencyCode String              @map("currency_code") @db.Char(3)
+  paidAt     DateTime              @default(now()) @map("paid_at") @db.Timestamp(0)
+  /// The bank's or the supplier's own number.
+  reference  String?               @db.VarChar(100)
+  note       String?               @db.VarChar(255)
+  idemKey    String?               @unique(map: "uq_pp_idem") @map("idem_key") @db.VarChar(64)
+  createdBy  BigInt?               @map("created_by")
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamp(0)
+  voidedAt   DateTime?             @map("voided_at") @db.Timestamp(0)
+  voidedBy   BigInt?               @map("voided_by")
+  voidReason String?               @map("void_reason") @db.VarChar(255)
+  order      PurchaseOrder         @relation(fields: [orderId], references: [id], onDelete: Cascade, map: "fk_pp_order")
+  files      PurchasePaymentFile[]
+
+  @@index([orderId, voidedAt, kind, amount], map: "idx_pp_order")
+  @@index([voidedAt, kind, paidAt], map: "idx_pp_date")
+  @@map("purchase_payments")
+}
+
+model PurchasePaymentFile {
+  id        BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  paymentId BigInt          @map("payment_id") @db.UnsignedBigInt
+  path      String          @db.VarChar(500)
+  name      String          @db.VarChar(255)
+  payment   PurchasePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade, map: "fk_ppf_payment")
+
+  @@index([paymentId], map: "idx_ppf_payment")
+  @@map("purchase_payment_files")
+}
+
+/// Every unit this section put into stock (`add`) or took out again (`take_back`).
+model PurchaseStockMove {
+  id          BigInt                @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId     BigInt                @map("order_id") @db.UnsignedBigInt
+  itemId      BigInt                @map("item_id") @db.UnsignedBigInt
+  productId   Int                   @map("product_id") @db.UnsignedInt
+  skuId       BigInt                @map("sku_id") @db.UnsignedBigInt
+  skuListId   BigInt                @map("sku_list_id") @db.UnsignedBigInt
+  skuCode     String                @map("sku_code") @db.VarChar(64)
+  kind        PurchaseStockMoveKind
+  /// Signed: positive on add, negative on take_back.
+  qty         Int
+  /// Units received that this confirmation decided on (qty can be lower).
+  received    Int                   @default(0) @db.UnsignedInt
+  stockBefore Int                   @map("stock_before")
+  stockAfter  Int                   @map("stock_after")
+  reversesId  BigInt?               @unique(map: "uq_psm_reverses") @map("reverses_id") @db.UnsignedBigInt
+  createdBy   BigInt?               @map("created_by")
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamp(0)
+  order       PurchaseOrder         @relation(fields: [orderId], references: [id], onDelete: Restrict, map: "fk_psm_order")
+
+  @@index([orderId, kind], map: "idx_psm_order")
+  @@index([skuId, createdAt], map: "idx_psm_sku")
+  @@map("purchase_stock_moves")
+}
+
+model PurchaseOrderLog {
+  id        BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId   BigInt        @map("order_id") @db.UnsignedBigInt
+  action    String        @db.VarChar(48)
+  data      Json?
+  actorId   BigInt?       @map("actor_id")
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  order     PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade, map: "fk_pol_order")
+
+  @@index([orderId, id], map: "idx_pol_order")
+  @@map("purchase_order_log")
+}
+
+enum PurchaseOrderStatus {
+  pending
+  payment_approval
+  processing
+  finished
+  cancelled
+}
+
+enum PurchasePaymentState {
+  unset
+  credit
+  paid
+}
+
+enum PurchaseTransport {
+  air
+  sea
+  land
+}
+
+enum PurchaseSkuKind {
+  dropshipping
+  service
+  cold
+}
+
+enum PurchasePaymentKind {
+  credit
+  paid
+}
+
+enum PurchaseStockMoveKind {
+  add
+  take_back
 }

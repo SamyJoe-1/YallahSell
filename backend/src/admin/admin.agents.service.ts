@@ -18,16 +18,31 @@ import { AdminCrudService } from './admin.crud.service';
 import {
   AdminMerchantStatsService,
   MerchantStats,
+  StatsWindow,
 } from './admin.merchant-stats';
 import { AuthzService } from '../authz/authz.service';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
+import { DatePreset } from './admin.args';
 import {
+  AdminAgentDayOrdersArgs,
   AdminAgentPageModel,
   AdminAgentRowModel,
+  AdminAgentStatsArgs,
   AdminAgentsArgs,
+  AgentOrderDateArgs,
   CreateAgentInput,
   UpdateAgentInput,
 } from './admin.agents.dto';
+
+/** The page's date filter, or null while none is set. */
+function orderWindow(a: AgentOrderDateArgs): StatsWindow | null {
+  const { gte, lt } = resolveDateWindow(
+    a.datePreset ?? DatePreset.all,
+    a.dateFrom,
+    a.dateTo,
+  );
+  return gte || lt ? { gte, lt, field: a.dateField ?? 'created' } : null;
+}
 
 /** Egypt — the defaults a brand-new agent account is created with. */
 const DEFAULT_COUNTRY = 'EG';
@@ -157,7 +172,8 @@ export class AdminAgentsService {
         page: args.page,
         perPage: args.perPage,
         // Order writes do not bump the admin namespace.
-        stats: sort ? await this.stats.stamp() : undefined,
+        stats: sort ? await this.stats.stamp('agent') : undefined,
+        window: sort ? orderWindow(args) : undefined,
       },
       [],
       async () => {
@@ -184,17 +200,21 @@ export class AdminAgentsService {
     where: Prisma.UserWhereInput,
     sort: string,
   ): Promise<AdminAgentPageModel> {
+    const window = orderWindow(args);
     const allTime = args.period === 'all';
     const [found, activity] = await Promise.all([
       this.prisma.user.findMany({ where, select: { id: true } }),
-      this.stats.all(allTime, 'agent'),
+      window
+        ? this.stats.agentsInWindow(null, window)
+        : this.stats.all(allTime, 'agent'),
     ]);
     const byId = new Map(activity.map((s) => [s.merchantId, s]));
     // Nothing shipped has no delivery rate, and sorts last either way.
     const key = (id: bigint): number | null => {
       const s = byId.get(String(id));
       if (sort === 'orders48h') {
-        return (allTime ? s?.orders : s?.orders48h) ?? 0;
+        if (window || allTime) return s?.orders ?? 0;
+        return (args.period === '48h' ? s?.orders48h : s?.orders24h) ?? 0;
       }
       return s && s.shipDenom > 0 ? s.delivered / s.shipDenom : null;
     };
@@ -225,30 +245,33 @@ export class AdminAgentsService {
   }
 
   /** Order figures for agents on one page; ids outside the team are dropped. */
-  async orderStats(ids: string[], allTime: boolean): Promise<MerchantStats[]> {
+  async orderStats(args: AdminAgentStatsArgs): Promise<MerchantStats[]> {
     const team = await this.prisma.user.findMany({
-      where: { id: { in: ids.map((i) => BigInt(i)) }, ...agentTeamWhere() },
+      where: { id: { in: args.ids.map((i) => BigInt(i)) }, ...agentTeamWhere() },
       select: { id: true },
     });
-    return this.stats.stats(
-      team.map((u) => String(u.id)),
-      allTime,
-      'agent',
-    );
+    const ids = team.map((u) => String(u.id));
+    const window = orderWindow(args);
+    return window
+      ? this.stats.agentsInWindow(ids, window)
+      : this.stats.stats(ids, args.allTime ?? false, 'agent');
   }
 
-  /** An agent's orders behind today's worked / waiting counts. */
+  /** An agent's orders behind the worked / waiting counts. */
   async dayOrders(
-    agentId: string,
-    worked: boolean,
-    cold: boolean,
+    args: AdminAgentDayOrdersArgs,
   ): Promise<Array<{ id: string; status: string }>> {
     const member = await this.prisma.user.findFirst({
-      where: { id: BigInt(agentId), ...agentTeamWhere() },
+      where: { id: BigInt(args.id), ...agentTeamWhere() },
       select: { id: true },
     });
     if (!member) throw AppException.notFound('That account does not exist.');
-    return this.stats.dayOrders(agentId, worked, cold);
+    return this.stats.dayOrders(
+      args.id,
+      args.worked,
+      args.cold,
+      orderWindow(args),
+    );
   }
 
   async one(id: bigint, viewerId: bigint): Promise<AdminAgentRowModel> {
@@ -475,10 +498,6 @@ export class AdminAgentsService {
 
   private buildWhere(args: AdminAgentsArgs): Prisma.UserWhereInput {
     const where: Prisma.UserWhereInput = { ...agentTeamWhere() };
-    const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
-    if (w.gte || w.lt) {
-      where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
-    }
     const found = searchWhere<Prisma.UserWhereInput>(
       args.search,
       (q) => [

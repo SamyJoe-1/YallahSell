@@ -14,6 +14,11 @@
         "include": "prisma/blog/generated/**/*",
         "outDir": "dist/src",
         "watchAssets": true
+      },
+      {
+        "include": "purchases/paper/assets/**/*",
+        "outDir": "dist/src",
+        "watchAssets": true
       }
     ]
   }

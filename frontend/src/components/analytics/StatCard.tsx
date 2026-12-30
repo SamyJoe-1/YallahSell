@@ -12,7 +12,7 @@ export type Tone = "brand" | "success" | "amber" | "violet" | "sky" | "danger";
  * delta INLINE beside it, and the whole freed bottom of the card is an
  * interactive trend chart whose buckets sum to that number.
  */
-const TONES: Record<Tone, { tile: string; text: string; stroke: string }> = {
+export const TONES: Record<Tone, { tile: string; text: string; stroke: string }> = {
   brand: { tile: "bg-primary-50 dark:bg-primary-500/10", text: "text-primary-700 dark:text-primary-300", stroke: "#2563ff" },
   success: { tile: "bg-emerald-50 dark:bg-emerald-500/10", text: "text-emerald-700 dark:text-emerald-300", stroke: "#16a34a" },
   amber: { tile: "bg-amber-50 dark:bg-amber-500/10", text: "text-amber-700 dark:text-amber-300", stroke: "#fa9c1b" },
@@ -44,6 +44,8 @@ export interface StatCardProps {
    * numbers, not sentences); the mock sibling pages still pass their "so what".
    */
   footnote?: string;
+  /** Small muted text on the value's own line. */
+  beside?: string;
   /** The lift line shown directly under the value (revenue cards). */
   lift?: React.ReactNode;
 }
@@ -60,6 +62,7 @@ export function StatCard({
   trendLabels,
   format = (n) => n.toLocaleString("en-US"),
   footnote,
+  beside,
   lift,
 }: StatCardProps) {
   const t = TONES[tone];
@@ -99,6 +102,7 @@ export function StatCard({
         >
           {value}
         </span>
+        {beside && <span className="min-w-0 flex-1 text-[11px] leading-tight text-[var(--text-muted)]">{beside}</span>}
         {hasDelta && delta != null && (
           <span
             className={cn(

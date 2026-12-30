@@ -147,6 +147,9 @@ export interface MerchantStats {
   shipDenom: number;
   delivered: number;
   returned: number;
+  /** The Agents page's default window. */
+  orders24h?: number;
+  calls24h?: number;
   /** Phone calls logged. Agents only. */
   calls48h?: number;
   calls30d?: number;

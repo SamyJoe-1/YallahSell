@@ -46,7 +46,7 @@ export interface OrderCardGroup {
 }
 
 /** Order tones plus a strip-only violet so WFD never reads like DIP (sky). */
-type CardTone = OrderTone | "violet";
+export type CardTone = OrderTone | "violet";
 
 /** The eight cards, in the order the owner specified. */
 export const ORDER_CARD_GROUPS: OrderCardGroup[] = [
@@ -121,7 +121,7 @@ export function cardGroupStatuses(key: string | null): OrderStatus[] {
  * strip size. Every tone carries an explicit light AND dark value so the wash
  * survives a theme flip instead of vanishing into the surface.
  */
-const TONE_SKIN: Record<CardTone, { box: string; text: string }> = {
+export const TONE_SKIN: Record<CardTone, { box: string; text: string }> = {
   violet: {
     box: "bg-violet-50 dark:bg-violet-500/10",
     text: "text-violet-700 dark:text-violet-300",
@@ -156,7 +156,7 @@ const ICON_ATTRS = {
   "aria-hidden": true,
 } as const;
 
-const CARD_ICON: Record<string, React.ReactNode> = {
+export const CARD_ICON: Record<string, React.ReactNode> = {
   all: (
     <svg {...ICON_ATTRS}>
       <path d="M4 5h16M4 12h16M4 19h16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
@@ -233,7 +233,7 @@ interface Props {
   refreshKey?: number;
 }
 
-function Card({
+export function Card({
   label,
   count,
   skin,
@@ -309,7 +309,7 @@ export const DARK_CARD =
   "rounded-[var(--radius-md)] bg-gradient-to-br from-primary-500/[0.16] to-primary-500/[0.05] p-3 max-[399px]:p-1.5 ring-1 ring-inset ring-primary-500/25 dark:from-primary-900 dark:via-primary-950 dark:to-[#0a1229] dark:shadow-sm dark:ring-white/10";
 
 /** Value colours that stay legible on the navy surface. */
-const DARK_VALUE: Record<CardTone, string> = {
+export const DARK_VALUE: Record<CardTone, string> = {
   violet: "text-violet-600 dark:text-violet-400",
   neutral: "text-slate-600 dark:text-slate-200",
   info: "text-sky-600 dark:text-sky-400",
@@ -404,7 +404,7 @@ const SHORT_LABEL: Record<MoneyKey, MessageKey> = {
   returns: "orders.money.returnsShort",
 };
 
-const MONEY_CARDS: MoneyDef[] = [
+export const MONEY_CARDS: MoneyDef[] = [
   {
     key: "revenue",
     tone: "warning",
@@ -530,13 +530,50 @@ function MoneyCard({
     );
 
   return (
+    <MoneyTile
+      gradient={def.gradient}
+      icon={def.icon}
+      label={label}
+      main={lines ? lines.main : "…"}
+      approx={lines?.approx}
+      sub={sub}
+      active={active}
+      onClick={onClick}
+      compact={compact}
+    />
+  );
+}
+
+/** The money card's face, also used above the purchase orders. */
+export function MoneyTile({
+  gradient,
+  icon,
+  label,
+  main,
+  approx,
+  sub,
+  active,
+  onClick,
+  compact = false,
+}: {
+  gradient: string;
+  icon: React.ReactNode;
+  label: string;
+  main: string;
+  approx?: string | null;
+  sub: React.ReactNode;
+  active: boolean;
+  onClick: () => void;
+  compact?: boolean;
+}) {
+  return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
       className={cn(
         "relative flex min-w-0 items-center gap-3 overflow-hidden rounded-[var(--radius-md)] text-start text-white shadow-sm transition",
-        def.gradient,
+        gradient,
         compact ? "px-3 py-2.5" : "px-4 py-3",
         active
           ? "ring-2 ring-offset-2 ring-offset-[var(--surface)] ring-primary-500"
@@ -544,7 +581,7 @@ function MoneyCard({
       )}
     >
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/20 p-2">
-        {def.icon}
+        {icon}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[10.5px] font-bold uppercase leading-tight tracking-wide text-white/85">
@@ -552,11 +589,11 @@ function MoneyCard({
         </span>
         <span className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <span className="font-display text-[18px] font-[800] leading-tight tabular-nums">
-            {lines ? lines.main : "…"}
+            {main}
           </span>
-          {lines?.approx && (
+          {approx && (
             <span className="text-[11px] font-semibold text-white/80 tabular-nums">
-              {lines.approx}
+              {approx}
             </span>
           )}
         </span>

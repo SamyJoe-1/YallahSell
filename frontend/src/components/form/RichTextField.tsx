@@ -146,7 +146,9 @@ const LocaleEditable = React.forwardRef<
       dir={locale === "ar" ? "rtl" : "ltr"}
       suppressContentEditableWarning
       onInput={(e) => onInput(e.currentTarget.innerHTML)}
-      className={`min-h-24 px-3 py-2 text-sm text-[var(--text-strong)] outline-none ${
+      // Pasted HTML keeps its own `<pre>` / `white-space: nowrap`, which would
+      // run the text out of the box, so wrapping is forced on every child.
+      className={`min-h-24 px-3 py-2 text-sm text-[var(--text-strong)] outline-none [overflow-wrap:anywhere] [&_*]:max-w-full [&_*]:whitespace-pre-wrap! ${
         visible ? "" : "hidden"
       }`}
     />

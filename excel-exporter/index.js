@@ -399,13 +399,14 @@ async function injectLogo(buf, anchors) {
       );
     }
 
-    let xml = await zip.file(sheetPath).async('string');
+    // Byte for byte: as text, one Arabic letter doubles the memory of the sheet.
+    let xml = (await zip.file(sheetPath).async('nodebuffer')).toString('latin1');
     if (!/xmlns:r=/.test(xml)) {
       xml = xml.replace('<worksheet ', `<worksheet xmlns:r="${R}" `);
     }
     // <drawing> must follow the page setup elements and precede tableParts.
     xml = xml.replace(/(<tableParts|<legacyDrawing|<\/worksheet>)/, '<drawing r:id="rIdLogo"/>$1');
-    zip.file(sheetPath, xml);
+    zip.file(sheetPath, Buffer.from(xml, 'latin1'));
 
     types = types.replace(
       '</Types>',

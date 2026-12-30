@@ -33,6 +33,25 @@ const ACTION_LABELS: Record<string, string> = {
   skus: "Manage SKUs for",
   pricing: "Manage pricing for",
   stock: "Manage stock for",
+  // Order Purchases (145): "… purchases"
+  "purchases.analytics.view": "View the analytics of",
+  "purchases.wallet.view": "View the wallet of",
+  "suppliers.view": "View the suppliers of",
+  "suppliers.manage": "Manage the suppliers of",
+  "suppliers.contact": "View supplier phone and email in",
+  "prices.manage": "Manage suggested prices in",
+  "costs.view": "View buying prices and margin in",
+  "orders.view": "View the orders of",
+  "orders.create": "Create orders in",
+  "orders.edit": "Edit orders in",
+  "orders.delete": "Delete orders in",
+  "orders.approve": "Approve orders in",
+  "orders.receive": "Receive goods in",
+  "orders.finish": "Finish orders and add stock in",
+  "orders.reset": "Reset orders in",
+  "payments.view": "View supplier payments in",
+  "payments.manage": "Add supplier payments in",
+  "payments.void": "Remove supplier payments in",
 };
 
 function capitalize(word: string): string {
@@ -55,6 +74,6 @@ export function permissionLabel(p: PermissionLike): string {
   if (p.description?.trim()) return p.description;
 
   const action = p.key.includes(".") ? p.key.slice(p.key.indexOf(".") + 1) : p.key;
-  const verb = ACTION_LABELS[action] ?? capitalize(action);
+  const verb = ACTION_LABELS[p.key] ?? ACTION_LABELS[action] ?? capitalize(action);
   return `${verb} ${humanizeGroup(p.group).toLowerCase()}`;
 }

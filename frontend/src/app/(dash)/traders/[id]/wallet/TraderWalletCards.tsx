@@ -60,7 +60,8 @@ function Pills({
   );
 }
 
-function Card({
+/** Also used by the purchase orders' cards. */
+export function Card({
   label,
   sub,
   value,
@@ -71,7 +72,7 @@ function Card({
   children,
 }: {
   label: string;
-  sub: string;
+  sub?: string;
   value: string;
   unit: string;
   /** The USD figure, only when the headline is in another currency. */
@@ -89,7 +90,7 @@ function Card({
     >
       <p className={cn("text-xs font-semibold", text)}>
         {label}
-        <span className="font-normal text-[var(--text-muted)]"> • {sub}</span>
+        {sub && <span className="font-normal text-[var(--text-muted)]"> • {sub}</span>}
       </p>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
         <span className={cn("text-3xl font-extrabold leading-none tabular-nums", text)}>

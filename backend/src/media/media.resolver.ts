@@ -162,6 +162,8 @@ const BANNER_TYPES = AVATAR_TYPES;
  */
 const INVOICE_PROOF_FOLDER = 'invoice-proofs';
 const INVOICE_PROOF_MAX_BYTES = 8 * 1024 * 1024;
+/** 145: payment proofs and supplier logos of Order Purchases. */
+const PURCHASE_FILE_FOLDER = 'purchase-files';
 const INVOICE_PROOF_TYPES = [
   'image/jpeg',
   'image/png',
@@ -581,6 +583,20 @@ export class MediaResolver {
     ]);
     if (!ok) throw AppException.forbidden();
     return this.store(input, INVOICE_PROOF_FOLDER, INVOICE_PROOF_MAX_BYTES, me);
+  }
+
+  /** 145: one file for Order Purchases, with the same checks as an invoice proof. */
+  @Mutation(() => UploadedMediaModel)
+  async uploadPurchaseFile(
+    @Args('input') input: UploadInvoiceProofInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    const ok = await this.authz.hasAny(me.id, [
+      'purchases.payments.manage',
+      'purchases.suppliers.manage',
+    ]);
+    if (!ok) throw AppException.forbidden();
+    return this.store(input, PURCHASE_FILE_FOLDER, INVOICE_PROOF_MAX_BYTES, me);
   }
 
   /**

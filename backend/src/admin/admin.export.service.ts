@@ -320,6 +320,26 @@ export class AdminExportService {
     }
   }
 
+  /** Several tables, one worksheet each, in the shared look of every export. */
+  async encodeTables(
+    tables: Array<ExportSheet & { rows: object[] }>,
+  ): Promise<Buffer> {
+    const [first, ...extraSheets] = tables;
+    const res = await fetch(`${this.serviceUrl}/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sheetName: first.name,
+        columns: first.columns,
+        rows: first.rows,
+        extraSheets,
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!res.ok) throw new Error(`exporter responded ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
   /** Header on row 1 and nothing else: a file another platform can import. */
   async encodePlain(
     columns: readonly string[],

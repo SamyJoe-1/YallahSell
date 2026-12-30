@@ -4,6 +4,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AGENT_PERF_CACHE_NS, REPORTS_CACHE_NS } from '../orders/orders.cache';
+import type { OrderDateField } from '../orders/orders.service';
 import {
   CONFIRMATION_ELIGIBLE,
   DENOM_IN,
@@ -26,13 +27,16 @@ export interface MerchantStats {
   shipDenom: number;
   delivered: number;
   returned: number;
+  /** The default column on the Agents page. Agents only. */
+  orders24h?: number;
+  calls24h?: number;
   /** Phone calls the agent logged: last 48h, 30 days, rate window. Agents only. */
   calls48h?: number;
   calls30d?: number;
   calls?: number;
-  /** Agents on a page: orders they phoned today. */
+  /** Agents on a page: orders they phoned today (or see `StatsWindow`). */
   worked?: number;
-  /** Assigned orders still open that they have not phoned today. */
+  /** Assigned orders still open that they have not phoned. */
   waiting?: number;
   /** The same two for Cold Orders (the company's own accounts' orders). */
   coldWorked?: number;
@@ -41,6 +45,7 @@ export interface MerchantStats {
 
 interface CallRow {
   agent_id: bigint;
+  calls24h: unknown;
   calls48h: unknown;
   calls30d: unknown;
   calls: unknown;
@@ -48,6 +53,7 @@ interface CallRow {
 
 interface Row {
   merchant_id: bigint;
+  orders24h?: unknown;
   orders48h: unknown;
   orders30d: unknown;
   orders: unknown;
@@ -81,22 +87,137 @@ const OWNER = {
   },
 } as const;
 
-/**
- * The two order sets behind an agent's daily "!", as conditions on `o`.
- * "Called" means a phone call this agent logged since `today`.
- *   worked  — they called it, whoever holds it and whatever its status now.
- *   waiting — assigned to them, still unconfirmed, and not called by them.
- */
+interface Range {
+  gte?: Date;
+  lt?: Date;
+}
+
+/** The Agents page's date filter: the Orders page's window and date type. */
+export interface StatsWindow extends Range {
+  field: OrderDateField;
+}
+
+/** Date type → column. `calls` is not a column: it is the calls themselves. */
+const DATE_COLUMN: Record<Exclude<OrderDateField, 'calls'>, Prisma.Sql> = {
+  created: Prisma.raw('o.created_at'),
+  updated: Prisma.raw('o.updated_at'),
+  confirmed: Prisma.raw('o.confirmed_at'),
+  assigned: Prisma.raw('o.assigned_at'),
+  delivered: Prisma.raw('o.delivered_at'),
+  cancelled: Prisma.raw('o.cancelled_at'),
+};
+
+/** `AND col >= … AND col < …`, or nothing for an open range. */
+const within = (col: Prisma.Sql, r: Range): Prisma.Sql =>
+  Prisma.sql`${r.gte ? Prisma.sql`AND ${col} >= ${r.gte}` : Prisma.empty} ${
+    r.lt ? Prisma.sql`AND ${col} < ${r.lt}` : Prisma.empty
+  }`;
+
+const CALLED_AT = Prisma.raw('c.occurred_at');
 const calledBy = (
   agent: Prisma.Sql,
-  today: Date,
+  when: Range,
 ): Prisma.Sql => Prisma.sql`EXISTS (
   SELECT 1 FROM order_contacts c
   WHERE c.order_id = o.id AND c.channel = 'phone'
-    AND c.agent_id = ${agent} AND c.occurred_at >= ${today}
+    AND c.agent_id = ${agent} ${within(CALLED_AT, when)}
 )`;
 const OPEN = Prisma.sql`o.status IN ('pending','processing','no_answer')`;
-const startOfToday = (): Date => resolveDateWindow(DatePreset.today).gte!;
+
+/**
+ * The two order sets behind an agent's "!", as conditions on `o`. "Called" is a
+ * phone call this agent logged inside `calls`.
+ *   worked  — they called it, and `worked` holds.
+ *   waiting — assigned to them, `waiting` holds, and they did not call it.
+ */
+interface Task {
+  calls: Range;
+  worked: (agent: Prisma.Sql) => Prisma.Sql;
+  waiting: Prisma.Sql;
+}
+
+function taskOf(w: StatsWindow | null): Task {
+  const none = () => Prisma.empty;
+  if (!w) {
+    const today = resolveDateWindow(DatePreset.today).gte;
+    return {
+      calls: { gte: today },
+      worked: none,
+      waiting: Prisma.sql`AND ${OPEN}`,
+    };
+  }
+  if (w.field === 'calls') {
+    // The day's own to-do list: theirs before it ended and still open at that
+    // point, even if it was confirmed or cancelled since. Not kept in history:
+    // who held an order before a reassignment, and when one became `delayed`
+    // or `duplicated` (those count as closed).
+    return {
+      calls: { gte: w.gte, lt: w.lt },
+      worked: none,
+      waiting: w.lt
+        ? Prisma.sql`AND COALESCE(o.assigned_at, o.created_at) < ${w.lt}
+            AND (${OPEN} OR COALESCE(o.confirmed_at, o.cancelled_at) >= ${w.lt})`
+        : Prisma.sql`AND ${OPEN}`,
+    };
+  }
+  // Any other date picks the orders; a call at any time then counts.
+  const picked = within(DATE_COLUMN[w.field], w);
+  return {
+    calls: {},
+    worked: (agent) => Prisma.sql`AND o.agent_id = ${agent} ${picked}`,
+    waiting: Prisma.sql`AND ${OPEN} ${picked}`,
+  };
+}
+
+const windowKey = (w: StatsWindow): string =>
+  `${w.field}:${w.gte?.getTime() ?? ''}-${w.lt?.getTime() ?? ''}`;
+
+const NO_FIGURES = {
+  orders: 0,
+  confirmDenom: 0,
+  confirmed: 0,
+  cancelled: 0,
+  shipDenom: 0,
+  delivered: 0,
+  returned: 0,
+  calls: 0,
+};
+type Figures = typeof NO_FIGURES &
+  Pick<MerchantStats, 'worked' | 'waiting' | 'coldWorked' | 'coldWaiting'>;
+
+/** The rate populations, shared by the recent and the date-filtered figures. */
+const FIGURES = Prisma.sql`
+        COUNT(*)                                   AS orders,
+        SUM(${CONFIRMATION_ELIGIBLE})              AS confirm_denom,
+        SUM(${DENOM_IN})                           AS confirmed,
+        SUM(o.status IN ('cancelled','duplicated')) AS cancelled,
+        SUM(${SHIPPED_IN})                         AS ship_denom,
+        SUM(o.status = 'delivered')                AS delivered,
+        SUM(o.status = 'returned')                 AS returned`;
+
+interface DayCounts {
+  worked: Map<string, number>;
+  waiting: Map<string, number>;
+  coldWorked: Map<string, number>;
+  coldWaiting: Map<string, number>;
+}
+
+const dailyOf = (daily: DayCounts | null, id: string) => ({
+  worked: daily?.worked.get(id) ?? 0,
+  waiting: daily?.waiting.get(id) ?? 0,
+  coldWorked: daily?.coldWorked.get(id) ?? 0,
+  coldWaiting: daily?.coldWaiting.get(id) ?? 0,
+});
+
+const figuresOf = (r?: Row) => ({
+  orders: Number(r?.orders ?? 0),
+  confirmDenom: Number(r?.confirm_denom ?? 0),
+  confirmed: Number(r?.confirmed ?? 0),
+  cancelled: Number(r?.cancelled ?? 0),
+  shipDenom: Number(r?.ship_denom ?? 0),
+  delivered: Number(r?.delivered ?? 0),
+  returned: Number(r?.returned ?? 0),
+});
 
 /**
  * Per-merchant order activity for the Merchants page: a rolling 48h and the last
@@ -161,6 +282,106 @@ export class AdminMerchantStatsService {
     );
   }
 
+  /**
+   * Agents' figures under the page's date filter: `orders`, the rates, `calls`
+   * and worked / waiting follow the window; the rolling counts stay as they are.
+   * Date type "calls" credits an order to whoever phoned it, the others to its
+   * assignee. `ids` = null → every agent with an order (no worked / waiting).
+   * CACHE: as `stats`, plus the window. TTL 1h.
+   */
+  async agentsInWindow(
+    ids: string[] | null,
+    w: StatsWindow,
+  ): Promise<MerchantStats[]> {
+    const wanted = ids && [...new Set(ids)].sort();
+    if (wanted?.length === 0) return [];
+    const version = await this.version('agent');
+    const digest = wanted
+      ? createHash('sha1')
+          .update(wanted.join(','))
+          .digest('base64url')
+          .slice(0, 22)
+      : 'all';
+    const [recent, dated] = await Promise.all([
+      wanted ? this.stats(wanted, false, 'agent') : this.all(false, 'agent'),
+      this.cache.getOrLoad(
+        `rpt:v${version}:ast:win:${windowKey(w)}:${digest}`,
+        3600,
+        () => this.loadWindow(wanted, w),
+      ),
+    ]);
+    const base = new Map(recent.map((s) => [s.merchantId, s]));
+    const every = wanted ?? [
+      ...new Set([...base.keys(), ...Object.keys(dated)]),
+    ];
+    return every.map((id) => ({
+      merchantId: id,
+      orders48h: 0,
+      orders30d: 0,
+      ...base.get(id),
+      ...(dated[id] ?? NO_FIGURES),
+    }));
+  }
+
+  /** Plain object, not a Map: it is stored in Redis as JSON. */
+  private async loadWindow(
+    ids: string[] | null,
+    w: StatsWindow,
+  ): Promise<Record<string, Figures>> {
+    const mine = (col: Prisma.Sql) =>
+      ids
+        ? Prisma.sql`${col} IN (${Prisma.join(ids.map((i) => BigInt(i)))})`
+        : Prisma.sql`${col} IS NOT NULL`;
+    const caller = Prisma.raw('c.agent_id');
+    const holder = Prisma.raw('o.agent_id');
+    const byCall = w.field === 'calls';
+    const picked =
+      w.field === 'calls' ? Prisma.empty : within(DATE_COLUMN[w.field], w);
+
+    const rows = await this.db.$queryRaw<Row[]>(
+      byCall
+        ? Prisma.sql`
+      SELECT p.agent_id AS merchant_id, ${FIGURES}
+      FROM (
+        SELECT DISTINCT c.agent_id, c.order_id
+        FROM order_contacts c
+        WHERE c.channel = 'phone' AND ${mine(caller)} ${within(CALLED_AT, w)}
+      ) p
+      JOIN orders o ON o.id = p.order_id AND o.deleted_at IS NULL
+      GROUP BY p.agent_id`
+        : Prisma.sql`
+      SELECT o.agent_id AS merchant_id, ${FIGURES}
+      FROM orders o
+      WHERE o.deleted_at IS NULL AND ${mine(holder)} ${picked}
+      GROUP BY o.agent_id`,
+    );
+    const calls = await this.db.$queryRaw<
+      Array<{ agent_id: bigint; calls: unknown }>
+    >(Prisma.sql`
+      SELECT c.agent_id AS agent_id, COUNT(*) AS calls
+      FROM order_contacts c
+      JOIN orders o ON o.id = c.order_id AND o.deleted_at IS NULL
+      WHERE c.channel = 'phone' AND ${mine(caller)}
+        ${byCall ? within(CALLED_AT, w) : Prisma.sql`AND o.agent_id = c.agent_id ${picked}`}
+      GROUP BY c.agent_id
+    `);
+    const daily = ids ? await this.dayCounts(ids, w) : null;
+
+    const found = new Map(rows.map((r) => [String(r.merchant_id), r]));
+    const called = new Map(calls.map((c) => [String(c.agent_id), c.calls]));
+    const every = ids ?? [...new Set([...found.keys(), ...called.keys()])];
+    return Object.fromEntries(
+      every.map((id) => [
+        id,
+        {
+          ...figuresOf(found.get(id)),
+          calls: Number(called.get(id) ?? 0),
+          ...(daily && dailyOf(daily, id)),
+        },
+      ]),
+    );
+  }
+
   /** A logged call bumps only the agent-performance namespace, not reports. */
   private async version(by: StatsOwner): Promise<string> {
     const reports = await this.cache.version(REPORTS_CACHE_NS);
@@ -169,8 +390,8 @@ export class AdminMerchantStatsService {
   }
 
   /** Changes whenever the numbers can, for callers that cache what they derive. */
-  async stamp(): Promise<string> {
-    const version = await this.cache.version(REPORTS_CACHE_NS);
+  async stamp(by: StatsOwner = 'merchant'): Promise<string> {
+    const version = await this.version(by);
     return `${version}:${Math.floor(Date.now() / HOUR)}`;
   }
 
@@ -184,6 +405,7 @@ export class AdminMerchantStatsService {
     allTime: boolean,
     by: StatsOwner,
   ): Promise<MerchantStats[]> {
+    const since24h = new Date(now - 24 * HOUR);
     const since48h = new Date(now - 48 * HOUR);
     // The same calendar days as the Analytics page's "Last 30 days" (UTC: today
     // and the 29 before it), so the row and the report it opens agree.
@@ -194,15 +416,10 @@ export class AdminMerchantStatsService {
     const rows = await this.db.$queryRaw<Row[]>(Prisma.sql`
       SELECT
         ${id} AS merchant_id,
+        ${by === 'agent' ? Prisma.sql`SUM(${at} >= ${since24h}) AS orders24h,` : Prisma.empty}
         SUM(${at} >= ${since48h}) AS orders48h,
         SUM(${at} >= ${since30d}) AS orders30d,
-        COUNT(*)                                   AS orders,
-        SUM(${CONFIRMATION_ELIGIBLE})              AS confirm_denom,
-        SUM(${DENOM_IN})                           AS confirmed,
-        SUM(o.status IN ('cancelled','duplicated')) AS cancelled,
-        SUM(${SHIPPED_IN})                         AS ship_denom,
-        SUM(o.status = 'delivered')                AS delivered,
-        SUM(o.status = 'returned')                 AS returned
+        ${FIGURES}
       FROM orders o
       WHERE o.deleted_at IS NULL
         AND ${id} IS NOT NULL
@@ -214,9 +431,16 @@ export class AdminMerchantStatsService {
     const found = new Map(rows.map((r) => [String(r.merchant_id), r]));
     const calls =
       by === 'agent'
-        ? await this.calls(ids, since48h, allTime ? null : since30d, since30d)
+        ? await this.calls(
+            ids,
+            since24h,
+            since48h,
+            allTime ? null : since30d,
+            since30d,
+          )
         : new Map<string, CallRow>();
-    const daily = by === 'agent' && ids ? await this.dayCounts(ids) : null;
+    const daily =
+      by === 'agent' && ids ? await this.dayCounts(ids, null) : null;
     // An agent can have called without holding an order in the window.
     const every = [...new Set([...found.keys(), ...calls.keys()])];
     return (ids ?? every).map((id) => {
@@ -225,27 +449,23 @@ export class AdminMerchantStatsService {
         merchantId: id,
         orders48h: Number(r?.orders48h ?? 0),
         orders30d: Number(r?.orders30d ?? 0),
-        orders: Number(r?.orders ?? 0),
-        confirmDenom: Number(r?.confirm_denom ?? 0),
-        confirmed: Number(r?.confirmed ?? 0),
-        cancelled: Number(r?.cancelled ?? 0),
-        shipDenom: Number(r?.ship_denom ?? 0),
-        delivered: Number(r?.delivered ?? 0),
-        returned: Number(r?.returned ?? 0),
+        ...figuresOf(r),
+        orders24h: Number(r?.orders24h ?? 0),
+        calls24h: Number(calls.get(id)?.calls24h ?? 0),
         calls48h: Number(calls.get(id)?.calls48h ?? 0),
         calls30d: Number(calls.get(id)?.calls30d ?? 0),
         calls: Number(calls.get(id)?.calls ?? 0),
-        worked: daily?.worked.get(id) ?? 0,
-        waiting: daily?.waiting.get(id) ?? 0,
-        coldWorked: daily?.coldWorked.get(id) ?? 0,
-        coldWaiting: daily?.coldWaiting.get(id) ?? 0,
+        ...dailyOf(daily, id),
       };
     });
   }
 
-  /** Today's worked / waiting per agent, normal and cold orders apart. */
-  private async dayCounts(ids: string[]) {
-    const today = startOfToday();
+  /** Worked / waiting per agent, today or in `w`; normal and cold apart. */
+  private async dayCounts(
+    ids: string[],
+    w: StatsWindow | null,
+  ): Promise<DayCounts> {
+    const task = taskOf(w);
     const cold = await this.coldOrder();
     const list = Prisma.join(ids.map((i) => BigInt(i)));
     type Count = Array<{ agent_id: bigint; orders: unknown; cold: unknown }>;
@@ -258,7 +478,8 @@ export class AdminMerchantStatsService {
       JOIN orders o ON o.id = c.order_id AND o.deleted_at IS NULL
       WHERE c.channel = 'phone'
         AND c.agent_id IN (${list})
-        AND c.occurred_at >= ${today}
+        ${within(CALLED_AT, task.calls)}
+        ${task.worked(Prisma.raw('c.agent_id'))}
       GROUP BY c.agent_id
     `);
     const waiting = await this.db.$queryRaw<Count>(Prisma.sql`
@@ -266,8 +487,8 @@ export class AdminMerchantStatsService {
       FROM orders o
       WHERE o.deleted_at IS NULL
         AND o.agent_id IN (${list})
-        AND ${OPEN}
-        AND NOT ${calledBy(Prisma.raw('o.agent_id'), today)}
+        ${task.waiting}
+        AND NOT ${calledBy(Prisma.raw('o.agent_id'), task.calls)}
       GROUP BY o.agent_id
     `);
     const split = (rows: Count) => ({
@@ -279,35 +500,38 @@ export class AdminMerchantStatsService {
       ),
       cold: new Map(rows.map((r) => [String(r.agent_id), Number(r.cold ?? 0)])),
     });
-    const w = split(worked);
-    const p = split(waiting);
+    const done = split(worked);
+    const left = split(waiting);
     return {
-      worked: w.normal,
-      coldWorked: w.cold,
-      waiting: p.normal,
-      coldWaiting: p.cold,
+      worked: done.normal,
+      coldWorked: done.cold,
+      waiting: left.normal,
+      coldWaiting: left.cold,
     };
   }
 
   /**
    * The orders behind one of those counts, newest first, at most 200.
-   * CACHE: as `stats` (reports + agent-performance versions) plus the day.
+   * CACHE: as `stats` (reports + agent-performance versions) plus the day or
+   * the window.
    */
   async dayOrders(
     agentId: string,
     worked: boolean,
     cold: boolean,
+    w: StatsWindow | null = null,
   ): Promise<Array<{ id: string; status: string }>> {
-    const today = startOfToday();
+    const task = taskOf(w);
+    const day = w ? windowKey(w) : String(task.calls.gte?.getTime());
     const version = await this.version('agent');
     return this.cache.getOrLoad(
-      `rpt:v${version}:ast:day:${today.getTime()}:${agentId}:${worked ? 'w' : 'p'}${cold ? 'c' : ''}`,
+      `rpt:v${version}:ast:day:${day}:${agentId}:${worked ? 'w' : 'p'}${cold ? 'c' : ''}`,
       3600,
       async () => {
         const agent = Prisma.sql`${BigInt(agentId)}`;
         const which = worked
-          ? calledBy(agent, today)
-          : Prisma.sql`o.agent_id = ${agent} AND ${OPEN} AND NOT ${calledBy(agent, today)}`;
+          ? Prisma.sql`${calledBy(agent, task.calls)} ${task.worked(agent)}`
+          : Prisma.sql`o.agent_id = ${agent} ${task.waiting} AND NOT ${calledBy(agent, task.calls)}`;
         const isCold = await this.coldOrder();
         const side = cold ? isCold : Prisma.sql`NOT (${isCold})`;
         const rows = await this.db.$queryRaw<
@@ -327,6 +551,7 @@ export class AdminMerchantStatsService {
   /** Served by idx_contacts_agent. `from` = null counts every call. */
   private async calls(
     ids: string[] | null,
+    since24h: Date,
     since48h: Date,
     from: Date | null,
     since30d: Date,
@@ -334,6 +559,7 @@ export class AdminMerchantStatsService {
     const rows = await this.db.$queryRaw<CallRow[]>(Prisma.sql`
       SELECT
         c.agent_id                          AS agent_id,
+        SUM(c.occurred_at >= ${since24h})   AS calls24h,
         SUM(c.occurred_at >= ${since48h})   AS calls48h,
         SUM(c.occurred_at >= ${since30d})   AS calls30d,
         COUNT(*)                            AS calls

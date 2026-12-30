@@ -63,6 +63,10 @@ export interface MediaInputProps {
    */
   mode?: "drop" | "url";
   onModeChange?: (m: "drop" | "url") => void;
+  /** A section with its own upload door (e.g. purchase files). Answers the stored URL. */
+  upload?: (file: File) => Promise<string>;
+  /** Shown in the empty dropzone in place of the add-image icon. */
+  icon?: React.ReactNode;
 }
 
 const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|m4v|avi|mkv)(\?|#|$)/i;
@@ -182,6 +186,8 @@ export function MediaInput({
   mode: modeProp,
   onModeChange,
   items,
+  upload,
+  icon,
 }: MediaInputProps) {
   const modeControlled = onModeChange !== undefined;
   const [modeState, setModeState] = React.useState<"drop" | "url">("drop");
@@ -208,8 +214,9 @@ export function MediaInput({
     () => accept.split(",").map((t) => t.trim()).filter(Boolean),
     [accept],
   );
-  const supportedLabel =
-    accept === MEDIA_ANY_ACCEPT
+  const supportedLabel = upload
+    ? allowedTypes.map((a) => a.split("/")[1].toUpperCase()).join(", ")
+    : accept === MEDIA_ANY_ACCEPT
       ? MEDIA_ANY_LABEL
       : accept === MEDIA_VIDEO_ACCEPT
         ? "MP4, WebM"
@@ -257,10 +264,14 @@ export function MediaInput({
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        const url = await uploadMediaWithProgress(file, folder, {
-          onProgress: setProgress,
-          signal: controller.signal,
-        });
+        const url = upload
+          ? await upload(file)
+          : await uploadMediaWithProgress(file, folder, {
+              onProgress: setProgress,
+              signal: controller.signal,
+            });
+        // A custom door cannot be aborted midway: drop its answer instead.
+        if (controller.signal.aborted) return;
         onChange(url);
       } catch (e) {
         // A user-initiated cancel leaves the field exactly as it was — no
@@ -274,7 +285,7 @@ export function MediaInput({
         setProgress(0);
       }
     },
-    [folder, onChange, allowedTypes, supportedLabel, failed],
+    [folder, upload, onChange, allowedTypes, supportedLabel, failed],
   );
 
   const cancel = React.useCallback(() => {
@@ -445,7 +456,7 @@ export function MediaInput({
               </div>
             ) : (
               <span className="flex flex-1 flex-col items-center justify-center gap-1.5">
-                <DropzoneIcon />
+                {icon ?? <DropzoneIcon />}
                 {/* Icon, then the supported types + size, then the one prompt. */}
                 <span className="text-[11px] text-[var(--text-muted)]">
                   {supportedLabel} · up to{" "}

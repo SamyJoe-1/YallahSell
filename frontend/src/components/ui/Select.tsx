@@ -19,13 +19,15 @@ interface SelectProps extends Omit<RSProps<SelectOption, false>, "classNames" | 
   error?: string;
   /** Flag the control red. Defaults to "there is an error". */
   invalid?: boolean;
+  /** Small on phones, the normal size from `sm` up. */
+  compact?: boolean;
 }
 
 /**
  * External component (react-select) themed to the YallahSell guidelines — same
  * field height, radius, border and focus ring as our text inputs, light + dark.
  */
-export function Select({ label, error, invalid, id, ...props }: SelectProps) {
+export function Select({ label, error, invalid, id, compact, ...props }: SelectProps) {
   const autoId = React.useId();
   const selId = id ?? autoId;
   const flagged = invalid ?? Boolean(error);
@@ -56,6 +58,7 @@ export function Select({ label, error, invalid, id, ...props }: SelectProps) {
           control: ({ isFocused }) =>
             cn(
               "min-h-11 rounded-[var(--radius-md)] border bg-[var(--surface)] px-2 text-sm text-[var(--text)] transition-colors",
+              compact && "max-sm:min-h-8! max-sm:rounded-[var(--radius-sm)] max-sm:px-1 max-sm:text-xs",
               // Invalid outranks focus: focusing the control the form just
               // flagged must not erase the flag while the user reads it.
               flagged
@@ -72,8 +75,8 @@ export function Select({ label, error, invalid, id, ...props }: SelectProps) {
           singleValue: () => "text-[var(--text)]",
           input: () => "text-[var(--text)]",
           indicatorsContainer: () => "text-[var(--text-muted)]",
-          indicatorSeparator: () => "bg-[var(--border)]",
-          dropdownIndicator: () => "px-1.5",
+          indicatorSeparator: () => cn("bg-[var(--border)]", compact && "max-sm:hidden"),
+          dropdownIndicator: () => cn("px-1.5", compact && "max-sm:px-0.5 max-sm:[&_svg]:size-4"),
           menu: () =>
             "mt-1.5 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-lg",
           menuList: () => "p-1 max-h-64",

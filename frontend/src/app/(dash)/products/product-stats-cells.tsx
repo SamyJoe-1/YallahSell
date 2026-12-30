@@ -95,6 +95,15 @@ export function ProductPriceCell({
   );
 }
 
+/**
+ * Two DB columns collapse to three labels: not yet admin-approved → "Pending";
+ * approved and listed → "Live"; approved but unlisted → "Hidden".
+ */
+export function ProductListedCell({ status, availability, t }: { status: string; availability: boolean; t: T }) {
+  if (status !== "accepted_admin") return <Pill tone="warning">{t("status.pending")}</Pill>;
+  return availability ? <Pill tone="success">{t("status.live")}</Pill> : <Pill tone="neutral">{t("status.hidden")}</Pill>;
+}
+
 /** Not admin-approved → Pending; otherwise whether anything ordered it in 48h. */
 export function ProductActivityStatusCell({ row, t }: { row: ProductStatsRow; t: T }) {
   if (row.status !== "accepted_admin") return <Pill tone="warning">{t("status.pending")}</Pill>;

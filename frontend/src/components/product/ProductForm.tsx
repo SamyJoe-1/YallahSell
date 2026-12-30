@@ -29,6 +29,7 @@ import { RichTextField } from "@/components/form/RichTextField";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { VarietyEditor } from "./VarietyEditor";
 import {
+  dropEmptyMarkets,
   Cell,
   hydratePricing,
   makeOfferDraft,
@@ -565,7 +566,7 @@ export function ProductForm({ productId }: { productId?: number }) {
       ],
     });
     if (choice === "delete") {
-      setOffers((prev) => prev.map((o) => ({ ...o, skus: o.skus.filter((s) => !isType(s)) })));
+      setOffers((prev) => dropEmptyMarkets(prev.map((o) => ({ ...o, skus: o.skus.filter((s) => !isType(s)) }))));
     }
   };
 
@@ -577,7 +578,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     varietyKey: string,
   ): void => {
     setOffers((prev) =>
-      prev.map((o) =>
+      dropEmptyMarkets(prev.map((o) =>
         o.countryId !== countryId
           ? o
           : {
@@ -592,7 +593,7 @@ export function ProductForm({ productId }: { productId?: number }) {
                   ),
               ),
             },
-      ),
+      )),
     );
   };
 
@@ -686,7 +687,7 @@ export function ProductForm({ productId }: { productId?: number }) {
 
   const removeMerchant = (countryId: number, merchantId: string): void => {
     setOffers((prev) =>
-      prev.map((o) =>
+      dropEmptyMarkets(prev.map((o) =>
         o.countryId !== countryId
           ? o
           : {
@@ -695,7 +696,7 @@ export function ProductForm({ productId }: { productId?: number }) {
                 (s) => !(s.saleType === "wholesale" && s.merchantId === merchantId),
               ),
             },
-      ),
+      )),
     );
   };
 

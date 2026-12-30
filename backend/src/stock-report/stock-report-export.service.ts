@@ -244,8 +244,8 @@ export class StockReportExportService {
             ? `Merchant${r.ownerName ? ` — ${r.ownerName}` : ''}`
             : 'Marketplace',
           r.byName ?? '—',
-          r.orderId ? `#${r.orderId}` : '—',
-          r.statusAtMove,
+          r.orderId ? `#${r.orderId}` : (r.purchaseRef ?? '—'),
+          r.statusAtMove.replace('_', ' '),
           r.qty > 0 ? `+${r.qty}` : String(r.qty),
           r.stockAfter,
         ]);

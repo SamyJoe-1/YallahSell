@@ -30,34 +30,39 @@ export function CountWidget({ tone, icon, count }: CountWidgetProps & { count: n
 }
 
 /**
- * Orders in the last 48h, and how that pace compares with the 30-day daily
- * average: (48h ÷ 2) against (30d ÷ 30), as a signed percentage.
+ * Orders in the last 48h (or `days`), and how that pace compares with the
+ * 30-day daily average: (48h ÷ 2) against (30d ÷ 30), as a signed percentage.
  */
 export function OrdersPaceCell({
   stats,
   t,
   hint = "cell.ordersPace",
   widget,
+  days = 2,
+  recent = stats?.orders48h ?? 0,
 }: {
   stats?: Pick<MerchantStats, "orders48h" | "orders30d">;
+  /** Another recent window: its length in days and its count. */
+  days?: number;
+  recent?: number;
   t: T;
-  /** Tooltip, with `{n}` and `{avg}`. */
+  /** Tooltip, with `{n}`, `{h}` and `{avg}`. */
   hint?: "cell.ordersPace" | "cell.callsPace";
   /** Put the count in a coloured widget, with an optional icon. */
   widget?: CountWidgetProps;
 }) {
   if (!stats) return dash;
   const daily = stats.orders30d / 30;
-  const change = daily > 0 ? Math.round((stats.orders48h / 2 / daily - 1) * 100) : null;
+  const change = daily > 0 ? Math.round((recent / days / daily - 1) * 100) : null;
   return (
     <span
       className="flex items-center gap-1.5 whitespace-nowrap"
-      title={t(hint, { n: stats.orders48h, avg: Math.round(daily * 10) / 10 })}
+      title={t(hint, { n: recent, h: days * 24, avg: Math.round(daily * 10) / 10 })}
     >
       {widget ? (
-        <CountWidget {...widget} count={stats.orders48h} />
+        <CountWidget {...widget} count={recent} />
       ) : (
-        <span className="text-sm font-semibold tabular-nums">{stats.orders48h}</span>
+        <span className="text-sm font-semibold tabular-nums">{recent}</span>
       )}
       {change !== null && (
         <Pill tone={change > 0 ? "success" : change < 0 ? "danger" : "neutral"}>

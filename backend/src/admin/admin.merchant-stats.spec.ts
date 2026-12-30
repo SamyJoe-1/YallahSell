@@ -91,4 +91,48 @@ describe('AdminMerchantStatsService', () => {
     expect(sql).toContain('o.assigned_at >=');
     expect(sql).not.toContain('o.merchant_id');
   });
+
+  describe('agents under the date filter', () => {
+    const gte = new Date('2026-12-11T00:00:00Z');
+    const lt = new Date('2026-12-12T00:00:00Z');
+    const run = async (field: 'calls' | 'created') => {
+      texts.length = 0;
+      queries.length = 0;
+      const [row] = await service.agentsInWindow(['7'], { gte, lt, field });
+      return row;
+    };
+    const windowed = () =>
+      texts.filter((_t, i) =>
+        queries[i].some((v) => v instanceof Date && +v === +lt),
+      );
+
+    it('"calls" follows the calls made in the window, by who made them', async () => {
+      const row = await run('calls');
+      const [figures, calls, worked, waiting] = windowed();
+      expect(figures).toContain('SELECT DISTINCT c.agent_id, c.order_id');
+      expect(figures).toContain('GROUP BY p.agent_id');
+      expect(calls).toContain('c.occurred_at <');
+      expect(worked).toContain('c.occurred_at <');
+      // Theirs before the day ended, and still open at that point.
+      expect(waiting).toContain('COALESCE(o.assigned_at, o.created_at) <');
+      expect(waiting).toContain('COALESCE(o.confirmed_at, o.cancelled_at) >=');
+      expect(waiting).toContain('c.occurred_at <');
+      // The rolling counts are untouched by the window.
+      expect(row).toMatchObject({ merchantId: '7', orders48h: 20 });
+    });
+
+    it('another date type picks the orders; any call on them counts', async () => {
+      await run('created');
+      const [figures, , worked, waiting] = windowed();
+      for (const sql of [figures, worked, waiting]) {
+        expect(sql).toContain('o.created_at >=');
+        expect(sql).toContain('o.created_at <');
+        expect(sql).not.toContain('c.occurred_at');
+      }
+      expect(figures).toContain('GROUP BY o.agent_id');
+      expect(waiting).toContain(
+        "o.status IN ('pending','processing','no_answer')",
+      );
+    });
+  });
 });

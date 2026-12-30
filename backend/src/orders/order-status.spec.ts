@@ -11,6 +11,7 @@ import {
   DISPATCH_STAGE_LABEL_KEY,
   dispatchStageApplies,
   dispatchStageOnEnter,
+  finalPriceLock,
   INITIAL_STATUS,
   isBillingPoint,
   itemsEditable,
@@ -114,6 +115,26 @@ describe('delayed — a pure clone of processing', () => {
     expect(transitionPermission('delayed')).toBe('orders.status.advance');
     expect(isBillingPoint('call_center', 'delayed')).toBe(false);
     expect(stockAppliesAt('call_center')).toBeNull();
+  });
+});
+
+describe('the final price', () => {
+  it('stays open until the order closes', () => {
+    for (const s of ['pending', 'processing', 'no_answer', 'delayed', 'confirmed', 'wfd', 'dip'] as const) {
+      expect(finalPriceLock(s, false)).toBeNull();
+    }
+  });
+
+  it('is locked on every closed status, duplicated included', () => {
+    for (const s of ['delivered', 'returned', 'cancelled', 'duplicated'] as const) {
+      expect(finalPriceLock(s, false)).toMatch(/closed/);
+    }
+  });
+
+  it('is locked once QS has the parcel, whatever the status', () => {
+    for (const s of ['pending', 'wfd', 'dip'] as const) {
+      expect(finalPriceLock(s, true)).toMatch(/QS/);
+    }
   });
 });
 

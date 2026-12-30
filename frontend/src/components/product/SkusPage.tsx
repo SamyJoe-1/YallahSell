@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/Modal";
 import { ProductNav } from "./ProductNav";
 import { VarietyEditor } from "./VarietyEditor";
 import {
+  dropEmptyMarkets,
   hydratePricing,
   makeOfferDraft,
   OfferEditor,
@@ -232,10 +233,10 @@ export function SkusPage({ productId }: { productId: number }) {
         // earlier — its SKUs are retired, not erased) is not part of the form:
         // sending it back would be refused ("… is not a declared value") and
         // would try to bring a retired SKU back to life.
-        const hydrated = p.offers.map((o) => {
+        const hydrated = dropEmptyMarkets(p.offers.map((o) => {
           const h = hydrateOffer(o, d);
           return { ...h, skus: h.skus.filter((sk) => sk.ownerSellerId || valid.has(sk.varietyKey)) };
-        });
+        }));
         setGroups(fillDefaultSkus(parsed, hydrated));
         setOffers(hydrated);
         loadedStock.current = new Map(
@@ -305,10 +306,10 @@ export function SkusPage({ productId }: { productId: number }) {
         await archiveManyEntities("sku", saved.slice(i, i + 20));
       }
       setOffers((prev) =>
-        prev.map((o) => ({
+        dropEmptyMarkets(prev.map((o) => ({
           ...o,
           skus: o.skus.filter((s) => s.ownerSellerId || (type === "wholesale") !== (s.saleType === "wholesale")),
-        })),
+        }))),
       );
       setPhysKey((k) => k + 1);
       notify.success(`${rows.length} ${label} SKU${rows.length === 1 ? "" : "s"} deleted`);
@@ -326,7 +327,7 @@ export function SkusPage({ productId }: { productId: number }) {
     varietyKey: string,
   ): void => {
     setOffers((prev) =>
-      prev.map((o) =>
+      dropEmptyMarkets(prev.map((o) =>
         o.countryId !== countryId
           ? o
           : {
@@ -341,7 +342,7 @@ export function SkusPage({ productId }: { productId: number }) {
                   ),
               ),
             },
-      ),
+      )),
     );
   };
 
@@ -543,7 +544,7 @@ export function SkusPage({ productId }: { productId: number }) {
    */
   const removeMerchant = (countryId: number, merchantId: string): void => {
     setOffers((prev) =>
-      prev.map((o) =>
+      dropEmptyMarkets(prev.map((o) =>
         o.countryId !== countryId
           ? o
           : {
@@ -552,7 +553,7 @@ export function SkusPage({ productId }: { productId: number }) {
                 (s) => !(s.saleType === "wholesale" && s.merchantId === merchantId),
               ),
             },
-      ),
+      )),
     );
   };
 

@@ -39,6 +39,7 @@ export class PrismaService
         // fails and surfaces only as a "pool timeout".
         allowPublicKeyRetrieval: true,
         connectionLimit: 10,
+        prepareCacheLength: config.get<number>('dbPrepareCache') ?? 0,
         acquireTimeout: 30000,
       }),
       // Emit query events for the perf log (SQL text + duration). Parameter

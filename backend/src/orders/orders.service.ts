@@ -241,10 +241,19 @@ function hydrateOrderDoc<
 
 /** Which timestamp the date window targets. Mirrors OrderDateFieldGql. */
 export type OrderDateField =
-  'created' | 'updated' | 'confirmed' | 'assigned' | 'delivered' | 'cancelled';
+  | 'created'
+  | 'updated'
+  | 'confirmed'
+  | 'assigned'
+  | 'delivered'
+  | 'cancelled'
+  | 'calls';
 
-/** Date field → the Prisma column it filters. */
-const DATE_COLUMN: Record<OrderDateField, keyof Prisma.OrderWhereInput> = {
+/** Date field → the Prisma column it filters. `calls` is not a column: see `dateClause`. */
+const DATE_COLUMN: Record<
+  Exclude<OrderDateField, 'calls'>,
+  keyof Prisma.OrderWhereInput
+> = {
   created: 'createdAt',
   updated: 'updatedAt',
   confirmed: 'confirmedAt',
@@ -1034,7 +1043,8 @@ export class OrdersService {
    * The shared date-window control, applied to whichever timestamp `dateField`
    * names (default `created_at`). `created`/`delivered`/`cancelled` each have a
    * `(deleted_at, <ts>, id)` index; the others are unindexed and lean on a
-   * companion filter, same as `callCount`.
+   * companion filter, same as `callCount`. `calls` means "at least one contact
+   * happened in the window" and rides `idx_contacts_occurred` (146).
    */
   private static dateClause(
     preset?: DatePreset | null,
@@ -1048,13 +1058,12 @@ export class OrdersService {
       to ?? undefined,
     );
     if (!w.gte && !w.lt) return {};
-    const col = DATE_COLUMN[field ?? 'created'];
-    return {
-      [col]: {
-        ...(w.gte ? { gte: w.gte } : {}),
-        ...(w.lt ? { lt: w.lt } : {}),
-      },
+    const range = {
+      ...(w.gte ? { gte: w.gte } : {}),
+      ...(w.lt ? { lt: w.lt } : {}),
     };
+    if (field === 'calls') return { contacts: { some: { occurredAt: range } } };
+    return { [DATE_COLUMN[field ?? 'created']]: range };
   }
 
   /**

@@ -130,6 +130,11 @@ export type ActivityAction =
   | 'trader_wallet.txn_corrected'
   | 'trader_wallet.withdrawn'
   | 'product.trader_due_changed'
+  // Order Purchases (145). The full story of an order is in its own log
+  // (purchase_order_log); these put the same acts in the platform-wide feed.
+  | 'purchase.order_changed'
+  | 'purchase.supplier_changed'
+  | 'purchase.price_changed'
   // Invoices (046). A merchant owes the platform; these four are the payment
   // trail. `.requested` and `.recorded` are distinct doors (merchant asks vs
   // admin books it directly); `.approved` / `.rejected` are the admin's

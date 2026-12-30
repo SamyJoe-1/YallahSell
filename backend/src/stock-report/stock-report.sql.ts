@@ -236,7 +236,15 @@ export const STATUS_AT_MOVE_EXPR = Prisma.raw(`CASE u.reason
   WHEN 'return'  THEN 'RETURNED'
   WHEN 'reset'   THEN 'PENDING'
   WHEN 'archive' THEN 'ARCHIVED'
+  WHEN 'purchase' THEN 'PURCHASE'
+  WHEN 'declined_purchase' THEN 'DECLINED_PURCHASE'
   ELSE 'MANUAL' END`);
+
+/** 145: a manual-style correction that a purchase order made, on alias `a`. */
+export const PURCHASE_REASON_EXPR = Prisma.raw(`CASE JSON_UNQUOTE(JSON_EXTRACT(a.diff_json,'$.purchase[0]'))
+  WHEN 'add'       THEN 'purchase'
+  WHEN 'take_back' THEN 'declined_purchase'
+  ELSE 'manual' END`);
 
 /** Whitelisted ORDER BY for the movement ledger. */
 export function moveOrderBy(field: string, dir: 'ASC' | 'DESC'): Prisma.Sql {

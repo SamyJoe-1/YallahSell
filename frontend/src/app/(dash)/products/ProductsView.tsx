@@ -19,6 +19,7 @@ import type { Column, HeaderAction, RowAction } from "@/components/table/types";
 import { fetchProductPrivateLink, fetchProducts, fetchProductStats, type AdminProductRow } from "@/lib/api/admin";
 import {
   ProductActivityStatusCell,
+  ProductListedCell,
   ProductOrdersCell,
   ProductPriceCell,
   ProductStockCell,
@@ -438,17 +439,7 @@ export function ProductsView({ stats = false }: { stats?: boolean }) {
         key: "listed",
         sortable: true,
         label: t("col.status"),
-        // Two DB columns collapse to three labels: not yet admin-approved →
-        // "Pending"; approved and listed → "Live"; approved but unlisted →
-        // "Hidden".
-        render: (p) =>
-          p.status !== "accepted_admin" ? (
-            <Pill tone="warning">{t("status.pending")}</Pill>
-          ) : p.availability ? (
-            <Pill tone="success">{t("status.live")}</Pill>
-          ) : (
-            <Pill tone="neutral">{t("status.hidden")}</Pill>
-          ),
+        render: (p) => <ProductListedCell status={p.status} availability={p.availability} t={t} />,
       },
       {
         key: "createdAt",

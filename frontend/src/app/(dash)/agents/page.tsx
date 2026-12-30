@@ -16,7 +16,13 @@ import type { Column, FilterDef } from "@/components/table/types";
 import type { MerchantStats } from "@/lib/api/admin";
 import { Avatar } from "@/components/profile/Avatar";
 import { CountryFlag } from "@/lib/flag";
-import { fetchAgents, fetchAgentStats, setAgentActive, type AgentRow } from "@/lib/api/agents-team";
+import {
+  fetchAgents,
+  fetchAgentStats,
+  hasDateWindow,
+  setAgentActive,
+  type AgentRow,
+} from "@/lib/api/agents-team";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -83,20 +89,29 @@ const SELF_MSG = "You cannot change access for your own account.";
 const fullName = (u: AgentRow): string =>
   `${u.firstName} ${u.lastName}`.trim() || u.username;
 
-type Row = AgentRow & { stats?: MerchantStats; allTime?: boolean };
+/** What the orders / calls column counts. A date filter wins over Period. */
+type Span = "24h" | "48h" | "all" | "dated";
+const spanOf = (q: { get(key: string): string | null }): Span => {
+  if (hasDateWindow(q)) return "dated";
+  const period = q.get("period");
+  return period === "all" || period === "48h" ? period : "24h";
+};
+
+type Row = AgentRow & { stats?: MerchantStats; span: Span; query: URLSearchParams };
 
 /** The page plus each agent's assigned-order figures. */
 async function loadAgents(q: URLSearchParams) {
   const page = await fetchAgents(q);
-  const all = q.get("period") === "all";
+  const span = spanOf(q);
   // Needs `agents.viewReports`; without it the list still works.
-  const stats = await fetchAgentStats(page.rows.map((r) => r.id), all).catch(() => []);
+  const stats = await fetchAgentStats(page.rows.map((r) => r.id), q).catch(() => []);
   const byId = new Map(stats.map((s) => [s.merchantId, s]));
-  return { ...page, rows: page.rows.map((r): Row => ({ ...r, stats: byId.get(r.id), allTime: all })) };
+  return { ...page, rows: page.rows.map((r): Row => ({ ...r, stats: byId.get(r.id), span, query: q })) };
 }
 
 export default function AgentsPage() {
-  const allTime = useSearchParams().get("period") === "all";
+  const span = spanOf(useSearchParams());
+  const total = span === "all" || span === "dated";
   const { t } = useI18n();
   const router = useAppRouter();
   const toggleAccess = useRowDialog<Row>();
@@ -125,11 +140,14 @@ export default function AgentsPage() {
                   {fullName(u)}
                   <span className="ms-1.5 inline-block align-middle">
                     <CallSpreadAlert
-                    agentId={u.id}
-                    worked={u.stats?.worked}
-                    waiting={u.stats?.waiting}
-                    name={fullName(u)}
-                  />
+                      // A new filter starts the pop-up afresh.
+                      key={u.query.toString()}
+                      agentId={u.id}
+                      worked={u.stats?.worked}
+                      waiting={u.stats?.waiting}
+                      name={fullName(u)}
+                      query={u.query}
+                    />
                   </span>
                   {u.isSelf && (
                     <span className="ms-1.5 rounded bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
@@ -187,12 +205,13 @@ export default function AgentsPage() {
       {
         key: "orders48h",
         sortable: true,
-        label: t(allTime ? "col.ordersCallsAll" : "col.ordersCalls48h"),
+        label: t(total ? "col.ordersCallsAll" : span === "48h" ? "col.ordersCalls48h" : "col.ordersCalls24h"),
         // Two lines in one cell: assigned orders, then the calls logged, each
         // against its own 30-day daily average.
         render: (u) => {
           const s = u.stats;
           if (!s) return "—";
+          const day = u.span === "24h";
           const orders = {
             tone: "info" as const,
             icon: (
@@ -210,20 +229,26 @@ export default function AgentsPage() {
             ),
           };
           return (
-            <span className="flex flex-col gap-1">
-              {u.allTime ? (
+            <span className="flex flex-col items-start gap-1">
+              {u.span === "all" || u.span === "dated" ? (
                 <>
                   <CountWidget {...orders} count={s.orders} />
                   <CountWidget {...calls} count={s.calls ?? 0} />
                 </>
               ) : (
                 <>
-                  <OrdersPaceCell stats={s} t={t} widget={orders} />
+                  <OrdersPaceCell
+                    stats={s}
+                    t={t}
+                    widget={orders}
+                    {...(day && { days: 1, recent: s.orders24h ?? 0 })}
+                  />
                   <OrdersPaceCell
                     stats={{ orders48h: s.calls48h ?? 0, orders30d: s.calls30d ?? 0 }}
                     t={t}
                     hint="cell.callsPace"
                     widget={calls}
+                    {...(day && { days: 1, recent: s.calls24h ?? 0 })}
                   />
                 </>
               )}
@@ -234,7 +259,7 @@ export default function AgentsPage() {
       {
         key: "stats30d",
         sortable: true,
-        label: t(allTime ? "col.statsAll" : "col.stats30d"),
+        label: t(total ? "col.statsAll" : "col.stats30d"),
         render: (u) => <RatesCell stats={u.stats} t={t} />,
       },
       {
@@ -255,12 +280,26 @@ export default function AgentsPage() {
         ),
       },
     ],
-    [t, allTime],
+    [t, span, total],
   );
 
   const filters: FilterDef[] = React.useMemo(
     () => [
       { key: "search", label: t("table.filters"), kind: "search", placeholder: "handle, name, email, phone…" },
+      {
+        // Beside the date range, as on Orders: it dates the agents' ORDERS.
+        key: "dateField",
+        label: t("orders.filter.dateField"),
+        kind: "select",
+        options: [
+          { value: "created", label: t("orders.dateField.created") },
+          { value: "updated", label: t("orders.dateField.updated") },
+          { value: "confirmed", label: t("orders.dateField.confirmed") },
+          { value: "delivered", label: t("orders.dateField.delivered") },
+          { value: "cancelled", label: t("orders.dateField.cancelled") },
+          { value: "calls", label: t("orders.dateField.calls") },
+        ],
+      },
       {
         key: "roleKey",
         label: t("col.agentAccount"),
@@ -281,12 +320,15 @@ export default function AgentsPage() {
         ],
       },
       {
-        // Unset = the recent windows (48h / 30d); "All time" switches them off.
+        // Unset = the last 24h (rates: 30 days). A date range wins over it.
         key: "period",
         label: t("filter.period"),
         kind: "select",
-        placeholder: t("filter.merchantWindows"),
-        options: [{ value: "all", label: t("filter.allTime") }],
+        placeholder: t("filter.agentWindows"),
+        options: [
+          { value: "48h", label: t("filter.merchantWindows") },
+          { value: "all", label: t("filter.allTime") },
+        ],
       },
       {
         key: "active",

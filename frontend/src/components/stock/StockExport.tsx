@@ -59,8 +59,8 @@ export async function movementSheet(filter: StockReportFilterInput): Promise<She
           ? `Merchant${r.ownerName ? ` — ${r.ownerName}` : ""}`
           : "Marketplace",
         r.byName ?? null,
-        r.orderId ? `#${r.orderId}` : null,
-        r.statusAtMove,
+        r.orderId ? `#${r.orderId}` : r.purchaseRef,
+        r.statusAtMove.replace("_", " "),
         r.qty,
         r.stockAfter,
       ]);

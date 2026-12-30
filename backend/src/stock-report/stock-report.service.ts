@@ -19,6 +19,7 @@ import {
   OWNERSHIP_EXPR,
   SKU_CODE_EXPR,
   STATUS_AT_MOVE_EXPR,
+  PURCHASE_REASON_EXPR,
   StockScope,
   moveOrderBy,
   skuOrderBy,
@@ -42,6 +43,7 @@ interface MoveSqlRow {
   ownership: string;
   owner_name: string | null;
   order_id: bigint | null;
+  purchase_id: string | null;
   by_name: string | null;
   status_at_move: string;
   qty: number | bigint;
@@ -177,7 +179,8 @@ export class StockReportService {
              m.order_id AS order_id,
              m.actor_id AS actor_id,
              o.merchant_id AS order_merchant_id,
-             ${moveScopeCol} AS in_scope
+             ${moveScopeCol} AS in_scope,
+             NULL AS purchase_id
         FROM order_stock_moves m
         JOIN orders o ON o.id = m.order_id
        WHERE m.sku_id IN (${idList}) AND m.created_at < ${to}
@@ -185,10 +188,11 @@ export class StockReportService {
       SELECT CAST(a.entity_id AS UNSIGNED) AS sku_id, a.occurred_at AS at, 1 AS src, a.id AS row_id,
              (CAST(JSON_EXTRACT(a.diff_json,'$.stock[1]') AS SIGNED)
               - CAST(JSON_EXTRACT(a.diff_json,'$.stock[0]') AS SIGNED)) AS qty,
-             'manual' AS reason, NULL AS order_id,
+             ${PURCHASE_REASON_EXPR} AS reason, NULL AS order_id,
              a.actor_id AS actor_id,
              NULL AS order_merchant_id,
-             ${manualScopeCol} AS in_scope
+             ${manualScopeCol} AS in_scope,
+             JSON_UNQUOTE(JSON_EXTRACT(a.diff_json,'$.purchase[1]')) AS purchase_id
         FROM activity_log a
        WHERE a.entity_type = 'sku' AND a.action = 'sku.stock_changed'
          AND a.occurred_at < ${to}
@@ -230,7 +234,7 @@ export class StockReportService {
           c.code AS country_code,
           (${OWNERSHIP_EXPR}) AS ownership,
           usr.username AS owner_name,
-          u.order_id AS order_id,
+          u.order_id AS order_id, u.purchase_id AS purchase_id,
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', act.first_name, act.last_name)), ''), act.username) AS by_name,
           (${STATUS_AT_MOVE_EXPR}) AS status_at_move,
           CAST(u.qty AS SIGNED) AS qty,
@@ -294,6 +298,12 @@ export class StockReportService {
           byName:
             scope.merchantId != null ? undefined : (r.by_name ?? 'System'),
           statusAtMove: toMoveStatus(r.status_at_move),
+          // 145: the purchase order's number is ours. A merchant's or agency's
+          // ledger (or staff looking through one) gets the word only.
+          purchaseRef:
+            r.purchase_id && scope.merchantId == null && !scope.agencyScope
+              ? `YS-${r.purchase_id}`
+              : undefined,
           changeKind: qty < 0 ? StockChangeKind.DEC : StockChangeKind.INC,
           qty,
           stockAfter: int(r.stock_after),
@@ -601,6 +611,10 @@ function toMoveStatus(v: string): StockMoveStatus {
       return StockMoveStatus.PENDING;
     case 'ARCHIVED':
       return StockMoveStatus.ARCHIVED;
+    case 'PURCHASE':
+      return StockMoveStatus.PURCHASE;
+    case 'DECLINED_PURCHASE':
+      return StockMoveStatus.DECLINED_PURCHASE;
     default:
       return StockMoveStatus.MANUAL;
   }

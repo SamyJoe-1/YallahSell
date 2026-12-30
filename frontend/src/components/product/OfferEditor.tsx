@@ -20,6 +20,15 @@ import { useSkuDelete } from "./useSkuDelete";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
+ * A market whose last SKU was deleted goes with it. Left behind, it fails
+ * validation ("X has no SKU") while the Services card has no row to remove it
+ * from. The save unlists any market it is not sent.
+ */
+export function dropEmptyMarkets(offers: ProductOfferForm[]): ProductOfferForm[] {
+  return offers.filter((o) => o.skus.length > 0);
+}
+
+/**
  * Markets, and the ONE buyable unit each of them starts with — now laid out
  * as the FLAT half of the two permanent sale-type cards (Drop-shipping,
  * Wholesale). The MATRIX half — per-combination scenario rows once variant

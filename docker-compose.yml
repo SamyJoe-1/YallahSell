@@ -62,6 +62,9 @@ services:
       # server's own MySQL; see .env.example for the dev (XAMPP) form.
       # ONE database — the catalog client shares it (see CatalogPrismaService).
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # Prepared statements kept open per DB connection. Leave unset here: it is
+      # for Windows dev (WSL relay). See dbPrepareCache in configuration.ts.
+      DB_PREPARE_CACHE: ${DB_PREPARE_CACHE:-}
 
       REDIS_URL: redis://redis:6379
 

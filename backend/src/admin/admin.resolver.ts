@@ -1625,6 +1625,7 @@ export class AdminResolver {
       { key: 'label', label: 'Label', width: 26 },
       { key: 'orderId', label: 'Order ID', type: 'int', width: 14 },
       { key: 'orderReference', label: 'Reference', width: 20 },
+      { key: 'product', label: 'Product', width: 34 },
       { key: 'epoch', label: 'Epoch', type: 'int', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
       {
@@ -2266,9 +2267,11 @@ export class AdminResolver {
                   timeZone: 'UTC',
                 });
           };
-          const { fees: byRow, orders: byOrder } = await this.wallet.feesByRow(
-            r.rows,
-          );
+          const [{ fees: byRow, orders: byOrder }, products] =
+            await Promise.all([
+              this.wallet.feesByRow(r.rows),
+              this.wallet.productsByOrder(r.rows),
+            ]);
           const known = new Set(FEE_OPTIONS.map((o) => o.key));
           closing ??= this.wallet.exportClosing(
             { id: me.id, canViewAll },
@@ -2284,6 +2287,10 @@ export class AdminResolver {
                   ? byRow.get(`${row.orderId}:${row.epoch}`)
                   : undefined;
               const extra: Record<string, string | null> = {
+                product:
+                  row.orderId != null
+                    ? (products.get(row.orderId) ?? null)
+                    : null,
                 detailsText: detailsText(row.details),
               };
               // Order-level money (not in order_fees): only on the order's own

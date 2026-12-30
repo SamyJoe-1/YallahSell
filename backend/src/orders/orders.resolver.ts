@@ -10,7 +10,7 @@ import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { cacheToken } from '../scope/merchant-scope';
 import { AppException } from '../common/errors/app.exception';
 import { OrdersService, type Viewer } from './orders.service';
-import type { OrderExcludeKey } from './order-status';
+import { finalPriceLock, type OrderExcludeKey } from './order-status';
 import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
@@ -247,6 +247,7 @@ export class OrdersResolver {
     perms: Set<string>,
     d: {
       itemsEditable: boolean;
+      finalPriceOpen: boolean;
       canBackToPending: boolean;
       nextStatuses: readonly string[];
       nextDispatchStages: readonly string[];
@@ -268,12 +269,14 @@ export class OrdersResolver {
       editPrimaryTotal: has('orders.primaryTotal.edit') && d.itemsEditable,
       editSellPrice: has('orders.sellPrice.edit') && d.itemsEditable,
       // NOT gated on itemsEditable: what the customer pays is still negotiable
-      // after confirmation, right up until the order closes. The service checks
-      // `closedAt`.
-      editFinalTotal: has('orders.finalTotal.edit'),
+      // after confirmation, until the order closes or QS has the parcel
+      // (`finalPriceLock`, which the service enforces too).
+      editFinalTotal: has('orders.finalTotal.edit') && d.finalPriceOpen,
       // A supervisor edits directly; the request path is for everyone else.
       requestFinalTotal:
-        has('orders.finalTotal.request') && !has('orders.finalTotal.edit'),
+        has('orders.finalTotal.request') &&
+        !has('orders.finalTotal.edit') &&
+        d.finalPriceOpen,
       advanceStatus: has('orders.status.advance') && d.nextStatuses.length > 0,
       cancelOrder:
         has('orders.status.cancel') && d.nextStatuses.includes('cancelled'),
@@ -438,8 +441,12 @@ export class OrdersResolver {
       this.orders.detail(await this.viewer(me), BigInt(id)),
       this.authz.getEffectivePermissions(me.id),
     ]);
+    const qs = (await this.orders.qsInfoFor([detail.order.id as bigint])).get(
+      String(detail.order.id),
+    );
     const can = this.capabilities(perms, {
       ...detail,
+      finalPriceOpen: finalPriceLock(detail.status, !!qs?.awb) === null,
       isOrderMerchant: (detail.order.merchantId as bigint) === me.id,
     });
     // The merchant identity is ALWAYS shown — two states only, app-wide: `#<id>`
@@ -450,9 +457,6 @@ export class OrdersResolver {
     const merchantLabel = await this.labels.merchantRefFor(
       detail.order.merchantId as bigint,
       perms.has('users.viewPii'),
-    );
-    const qs = (await this.orders.qsInfoFor([detail.order.id as bigint])).get(
-      String(detail.order.id),
     );
     const shipFail =
       detail.status === 'wfd' && perms.has(FAILED_SHIPPING)

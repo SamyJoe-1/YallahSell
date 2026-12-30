@@ -21,7 +21,9 @@ export type StockMoveStatus =
   | "RETURNED"
   | "PENDING"
   | "ARCHIVED"
-  | "MANUAL";
+  | "MANUAL"
+  | "PURCHASE"
+  | "DECLINED_PURCHASE";
 export type StockBand = "OUT" | "CRITICAL" | "LOW" | "OK";
 export type StockLevelFilter = "ALL" | "OUT" | "GT0" | "LT15" | "LT30" | "LT50" | "GT100";
 export type StockSaleTypeFilter = "DROPSHIPPING" | "SERVICES";
@@ -77,6 +79,8 @@ export interface StockMovementRow {
   /** Who made the move; "System" when automatic; null for merchants. */
   byName: string | null;
   statusAtMove: StockMoveStatus;
+  /** `YS-12` on a purchase move (145). Staff only; null for merchants. */
+  purchaseRef: string | null;
   changeKind: StockChangeKind;
   qty: number;
   stockAfter: number;
@@ -141,7 +145,7 @@ const MOVEMENT_FIELDS = `
     id at skuId skuCode variety countryCode
     productId productTitle
     ownership ownerName
-    orderId byName statusAtMove
+    orderId byName statusAtMove purchaseRef
     changeKind qty stockAfter
   }
   total page pageSize capped unitsIn unitsOut`;

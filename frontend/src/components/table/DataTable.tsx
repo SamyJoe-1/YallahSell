@@ -89,6 +89,10 @@ export interface DataTableProps<Row> {
    * `hideHeader` is set.
    */
   toolbarActions?: HeaderAction[];
+  /** Own controls on the filter row: right after "Filters", and at its end. */
+  toolbarStart?: React.ReactNode;
+  /** A function gets the ticked row ids, for a control that acts on them. */
+  toolbarEnd?: React.ReactNode | ((selectedIds: string[]) => React.ReactNode);
   columns: Array<Column<Row>>;
   filters: FilterDef[];
   headerActions?: HeaderAction[];
@@ -177,6 +181,8 @@ export function DataTable<Row>({
   exportColumns,
   exportExtra,
   toolbarActions = [],
+  toolbarStart,
+  toolbarEnd,
   columns,
   filters,
   headerActions = [],
@@ -309,6 +315,7 @@ export function DataTable<Row>({
     });
 
   const selectedRows = rows.filter((r) => selected.has(rowKey(r)));
+  const endNode = typeof toolbarEnd === "function" ? toolbarEnd([...selected]) : toolbarEnd;
 
   // Chips for what is currently narrowing the list, each individually
   // removable. Ten filters deep, "why is this list empty" must be answerable
@@ -473,6 +480,8 @@ export function DataTable<Row>({
             )}
           </Button>
 
+          {toolbarStart}
+
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {chips.map((c) => (
               <button
@@ -523,7 +532,17 @@ export function DataTable<Row>({
               {t("table.export")}
             </Button>
           )}
+
+          {endNode}
         </div>
+
+        {/* The row above is desktop only; these controls have no other home on a phone. */}
+        {(toolbarStart || toolbarEnd) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 min-[728px]:hidden">
+            <div className="flex flex-wrap items-center gap-2">{toolbarStart}</div>
+            <div className="flex flex-wrap items-center gap-2">{endNode}</div>
+          </div>
+        )}
 
         {/* Mobile-only bulk strip: selection lives at the top, as specified. */}
         {isMobile && someTicked && visibleBulkActions.length > 0 && (

@@ -486,6 +486,38 @@ export const PERMISSIONS = [
   //           money paid out to the trader
   ['traders.wallet.view', 'traders'],
   ['traders.wallet.manage', 'traders'],
+  // ── Order Purchases (145) — stock we buy from suppliers ────────────────────
+  // Staff only: no merchant, agent or agency role holds any of these.
+  //   view               see the section in the sidebar at all
+  //   suppliers.contact  read a supplier's phone and email; without it the API
+  //                      itself answers "******" everywhere in the section
+  //   costs.view         buying prices, tax, delivery fees and margin
+  //   orders.editLocked  change products and totals from Processing on, even on a
+  //                      finished order; without it they are locked
+  //   orders.approve     Payment Approval -> Processing, or reject
+  //   orders.finish      the ONE key that raises real stock
+  //   orders.reset       undo payments / arrivals / products, and take back stock
+  ['purchases.view', 'purchases'],
+  ['purchases.analytics.view', 'purchases'],
+  ['purchases.wallet.view', 'purchases'],
+  ['purchases.suppliers.view', 'purchases'],
+  ['purchases.suppliers.manage', 'purchases'],
+  ['purchases.suppliers.contact', 'purchases'],
+  ['purchases.prices.manage', 'purchases'],
+  ['purchases.costs.view', 'purchases'],
+  ['purchases.orders.view', 'purchases'],
+  ['purchases.orders.create', 'purchases'],
+  ['purchases.orders.edit', 'purchases'],
+  ['purchases.orders.editLocked', 'purchases'],
+  ['purchases.orders.delete', 'purchases'],
+  ['purchases.orders.approve', 'purchases'],
+  ['purchases.orders.receive', 'purchases'],
+  ['purchases.orders.finish', 'purchases'],
+  ['purchases.orders.reset', 'purchases'],
+  ['purchases.payments.view', 'purchases'],
+  ['purchases.payments.manage', 'purchases'],
+  ['purchases.payments.void', 'purchases'],
+  ['purchases.export', 'purchases'],
   // ── Blog (yallahsell.com/blog + its own dashboard) ─────────────────────────
   // One group, opened from the main sidebar's "Blog" entry in a new tab.
   //   access       see that entry / enter the blog dashboard at all

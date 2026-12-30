@@ -243,6 +243,26 @@ export function itemsEditable(status: OrderStatus): boolean {
 }
 
 /**
+ * Why the FINAL price can no longer change, or null while it still can.
+ *
+ * `atQs`: the COD is sent to QS once, when the parcel is created, and QS has no
+ * update call. A later edit would leave the driver collecting the old amount.
+ * It stays locked after a Reset too, because the same parcel is reused.
+ */
+export function finalPriceLock(
+  status: OrderStatus,
+  atQs: boolean,
+): string | null {
+  if (TERMINAL.has(status)) {
+    return 'This order is closed — its final price can no longer change';
+  }
+  if (atQs) {
+    return 'This order is already at QS — its final price can no longer change';
+  }
+  return null;
+}
+
+/**
  * "Back to Pending" is a call-center correction and must not be a way to walk
  * an order backwards out of logistics — that would unwind a shipment with a
  * button that never touched the stock ledger. Reset is the tool for that, and

@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { BLOG_NAV_SECTIONS, NAV_SECTIONS, isBlogAdminPath, visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
 import { Icon } from "./icons";
+import { NavSubToggler } from "./NavSubToggler";
 import { SantaHat } from "@/components/festive/decor";
 import { FESTIVE } from "@/lib/festive";
 import { ContactWidget } from "./ContactWidget";
@@ -564,6 +565,9 @@ function GroupEntry({
                 return (
                   <OrdersCountrySub key={c.key} child={c} activeHref={activeHref} onNavigate={onNavigate} />
                 );
+              }
+              if (c.sub) {
+                return <NavSubToggler key={c.key} child={c} active={c.href === activeHref} onNavigate={onNavigate} />;
               }
               const active = c.href === activeHref;
               return (

@@ -5,12 +5,13 @@ import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
 import { StatusPill } from "@/components/table/cells";
 import { Icon } from "@/components/shell/icons";
-import { fetchAgentDayOrders } from "@/lib/api/agents-team";
+import { fetchAgentDayOrders, hasDateWindow } from "@/lib/api/agents-team";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * "!" beside an agent holding open orders they have not phoned today. The pop-up
- * shows what they did work today (green) against what is waiting (yellow);
+ * "!" beside an agent holding open orders they have not phoned today, or in the
+ * page's date filter (`query`) when one is set. The pop-up shows what they did
+ * work (green) against what is waiting (yellow);
  * either number lists its orders. `cold` is the same for Cold Orders, opened by
  * a phone icon instead of the "!".
  */
@@ -19,12 +20,14 @@ export function CallSpreadAlert({
   worked = 0,
   waiting = 0,
   name,
+  query,
   cold = false,
 }: {
   agentId: string;
   worked?: number;
   waiting?: number;
   name: string;
+  query: URLSearchParams;
   cold?: boolean;
 }) {
   const { t } = useI18n();
@@ -35,14 +38,20 @@ export function CallSpreadAlert({
   // A slow answer for the other number must not overwrite this one.
   const wanted = React.useRef<boolean | null>(null);
   if (waiting === 0) return null;
-  const title = t(cold ? "calls.coldAlertTitle" : "calls.alertTitle");
+  const dated = hasDateWindow(query);
+  const title = t(dated ? "calls.datedTitle" : cold ? "calls.coldAlertTitle" : "calls.alertTitle");
+  const basis = t(dated ? "calls.datedBasis" : cold ? "calls.coldAlertBasis" : "calls.alertBasis");
+  const label = (done: boolean) =>
+    dated
+      ? t(done ? "calls.datedWorked" : "calls.datedWaiting")
+      : t(done ? "calls.worked" : "calls.waiting");
 
   const show = (done: boolean) => {
     wanted.current = done;
     setShown(done);
     setOrders(null);
     setFailed(false);
-    fetchAgentDayOrders(agentId, done, cold)
+    fetchAgentDayOrders(agentId, done, cold, query)
       .then((rows) => {
         if (wanted.current === done) setOrders(rows);
       })
@@ -62,7 +71,7 @@ export function CallSpreadAlert({
       }${shown === done ? " ring-2 ring-current" : ""}`}
     >
       <span className="text-2xl font-bold tabular-nums">{n}</span>
-      <span className="text-xs font-semibold">{t(done ? "calls.worked" : "calls.waiting")}</span>
+      <span className="text-xs font-semibold">{label(done)}</span>
     </button>
   );
 
@@ -88,7 +97,7 @@ export function CallSpreadAlert({
           </svg>
         )}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={name} description={t(cold ? "calls.coldAlertBasis" : "calls.alertBasis")}>
+      <Modal open={open} onClose={() => setOpen(false)} title={name} description={basis}>
         <div className="flex gap-3">
           {count(true, worked)}
           {count(false, waiting)}

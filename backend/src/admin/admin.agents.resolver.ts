@@ -8,8 +8,10 @@ import type { AuthContextUser } from '../auth/auth.types';
 import { AppException } from '../common/errors/app.exception';
 import { AdminAgentsService } from './admin.agents.service';
 import {
+  AdminAgentDayOrdersArgs,
   AdminAgentPageModel,
   AdminAgentRowModel,
+  AdminAgentStatsArgs,
   AdminAgentsArgs,
   CreateAgentInput,
   SetAgentPasswordInput,
@@ -50,27 +52,18 @@ export class AdminAgentsResolver {
   @Query(() => [AdminMerchantStatsModel])
   @Permissions('agents.view', 'agents.viewReports')
   adminAgentStats(
-    @Args('ids', { type: () => [ID] }) ids: string[],
-    @Args('allTime', { nullable: true }) allTime?: boolean,
+    @Args() args: AdminAgentStatsArgs,
   ): Promise<AdminMerchantStatsModel[]> {
-    if (ids.length > 200 || !ids.every((i) => /^\d{1,18}$/.test(i))) {
-      throw AppException.validation('Invalid agent ids.');
-    }
-    return this.agents.orderStats(ids, allTime ?? false);
+    return this.agents.orderStats(args);
   }
 
   /** The orders behind an agent's worked / waiting count. */
   @Query(() => [AdminAgentDayOrderModel])
   @Permissions('agents.view', 'agents.viewReports')
   adminAgentDayOrders(
-    @Args('id', { type: () => ID }) id: string,
-    @Args('worked') worked: boolean,
-    @Args('cold') cold: boolean,
+    @Args() args: AdminAgentDayOrdersArgs,
   ): Promise<AdminAgentDayOrderModel[]> {
-    if (!/^\d{1,18}$/.test(id)) {
-      throw AppException.validation('Invalid agent.');
-    }
-    return this.agents.dayOrders(id, worked, cold);
+    return this.agents.dayOrders(args);
   }
 
   @Query(() => AdminAgentRowModel)

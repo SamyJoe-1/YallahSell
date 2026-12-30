@@ -1599,6 +1599,40 @@ export class WalletService {
   }
 
   /**
+   * Export only: the product names of each row's order, first line first, each
+   * name once. One `order_id IN (…)` lookup on idx_items_order, bounded by the
+   * export chunk. An archived product keeps its name. Cold path, so no cache.
+   */
+  async productsByOrder(
+    rows: readonly { orderId: string | null }[],
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        rows.map((r) => r.orderId).filter((x): x is string => x != null),
+      ),
+    ].map((x) => BigInt(x));
+    if (ids.length === 0) return new Map();
+    const items = await this.db.orderItem.findMany({
+      where: { orderId: { in: ids } },
+      orderBy: { id: 'asc' },
+      select: {
+        orderId: true,
+        sku: {
+          select: { products: { select: { titleEn: true, titleAr: true } } },
+        },
+      },
+    });
+    const names = new Map<string, Set<string>>();
+    for (const i of items) {
+      const name = i.sku?.products.titleEn || i.sku?.products.titleAr;
+      if (!name) continue;
+      const k = i.orderId.toString();
+      names.set(k, (names.get(k) ?? new Set<string>()).add(name));
+    }
+    return new Map([...names].map(([k, set]) => [k, [...set].join(', ')]));
+  }
+
+  /**
    * COD / primary total / fees for the orders on ONE page of rows — a single
    * `id IN (…)` primary-key lookup bounded by `perPage`, run inside the cached
    * loader so a cache hit costs nothing extra. Order currency, 2dp strings.

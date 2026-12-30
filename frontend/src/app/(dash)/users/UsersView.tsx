@@ -297,7 +297,23 @@ export function UsersView({
                   since it identifies the contact (email/phone), not the person. */}
               <CountryFlag code={u.countryCode} className="shrink-0 rounded-[2px] ring-1 ring-black/10 dark:ring-white/15" size={18} />
               <TwoLine
-                primary={<span className="text-xs">{u.email}</span>}
+                primary={
+                  <button
+                    type="button"
+                    className="text-xs"
+                    title={u.email}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void navigator.clipboard.writeText(u.email!).then(
+                        () => notify.success("Email copied"),
+                        // Clipboard blocked — show the address so it can be copied by hand.
+                        () => notify.info(u.email!),
+                      );
+                    }}
+                  >
+                    {u.email.length > 12 ? `${u.email.slice(0, 12)}…` : u.email}
+                  </button>
+                }
                 secondary={
                   u.phone ? (
                     // wa.me wants digits only, no leading "+".

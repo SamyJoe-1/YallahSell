@@ -54,6 +54,7 @@ export class BlogPrismaService
         database: decodeURIComponent(url.pathname.replace(/^\//, '')),
         allowPublicKeyRetrieval: true,
         connectionLimit: 12,
+        prepareCacheLength: config.get<number>('dbPrepareCache') ?? 0,
         // UTC session — see CatalogPrismaService for the +3h bug this prevents.
         timezone: 'Etc/UTC',
       }),

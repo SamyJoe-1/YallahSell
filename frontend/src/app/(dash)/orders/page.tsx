@@ -67,6 +67,7 @@ import { BadgeCheck, PenLine } from "lucide-react";
 import { OrderStatusFlowDialog } from "./OrderStatusFlowDialog";
 import { OrderCallsHistoryById } from "./OrderCallsHistoryDialog";
 import { OrderProductManagerDialog } from "./OrderProductManagerDialog";
+import { OrderTotalsDialog } from "./OrderTotalsDialog";
 import { AddCallDialog } from "@/components/orders/CallsCard";
 import { OrderDeleteDialog } from "./OrderDeleteDialog";
 import type { ExportColumnOption } from "@/components/table/ExportDialog";
@@ -470,6 +471,11 @@ export default function OrdersPage() {
   const [historyFor, setHistoryFor] = React.useState<string | null>(null);
   const [productMgrFor, setProductMgrFor] = React.useState<string | null>(null);
   const [deleteFor, setDeleteFor] = React.useState<string[] | null>(null);
+  // The row's total opens the Totals pop-up for anyone who may change one.
+  const [totalsFor, setTotalsFor] = React.useState<string | null>(null);
+  const canEditTotals = ["orders.primaryTotal.edit", "orders.finalTotal.edit", "orders.finalTotal.request"].some(
+    (p) => user?.permissions.includes(p),
+  );
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
@@ -768,25 +774,35 @@ export default function OrdersPage() {
                 // (danger) on returned / Payment-off orders. The badge comes
                 // from the per-order Redis key, not computed here.
                 <span className="inline-flex flex-wrap items-center gap-1">
-                  <Pill
-                    tone={
-                      zeroTotal
-                        ? "danger"
-                        : cold
-                          ? // Cold orders: the price pill carries the order's state.
-                            o.status === "returned"
-                            ? "danger"
-                            : o.status === "delivered"
-                              ? "success"
-                              : o.finalRequestId
-                                ? "warning"
-                                : "info"
-                          : "warning"
-                    }
-                    title={t("orders.finalPriceTip")}
+                  <button
+                    type="button"
+                    disabled={!canEditTotals}
+                    className="cursor-pointer disabled:cursor-auto"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTotalsFor(o.id);
+                    }}
                   >
-                    {formatMoney(o.payableTotal, o.currencySymbol)}
-                  </Pill>
+                    <Pill
+                      tone={
+                        zeroTotal
+                          ? "danger"
+                          : cold
+                            ? // Cold orders: the price pill carries the order's state.
+                              o.status === "returned"
+                              ? "danger"
+                              : o.status === "delivered"
+                                ? "success"
+                                : o.finalRequestId
+                                  ? "warning"
+                                  : "info"
+                            : "warning"
+                      }
+                      title={t("orders.finalPriceTip")}
+                    >
+                      {formatMoney(o.payableTotal, o.currencySymbol)}
+                    </Pill>
+                  </button>
                   {o.finalRequestId && (
                     // Pending final-price change — opens the approve / reject pop-up.
                     <button
@@ -1091,7 +1107,7 @@ export default function OrdersPage() {
       ),
     });
     return cols.filter((c) => FAILED_COLUMNS.includes(c.key));
-  }, [t, locale, canAssign, agentNames, flags, copyReference, isMobile, cold, failedView]);
+  }, [t, locale, canAssign, agentNames, flags, copyReference, isMobile, cold, failedView, canEditTotals]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   // Async loaders. Each caches value→label into `asyncLabels` so the chip row
@@ -1215,6 +1231,7 @@ export default function OrdersPage() {
           { value: "confirmed", label: t("orders.dateField.confirmed") },
           { value: "delivered", label: t("orders.dateField.delivered") },
           { value: "cancelled", label: t("orders.dateField.cancelled") },
+          { value: "calls", label: t("orders.dateField.calls") },
         ],
       },
       {
@@ -1768,6 +1785,15 @@ export default function OrdersPage() {
           key={`hist:${historyFor}`}
           orderId={historyFor}
           onClose={() => setHistoryFor(null)}
+        />
+      )}
+
+      {totalsFor !== null && (
+        <OrderTotalsDialog
+          key={`totals:${totalsFor}`}
+          orderId={totalsFor}
+          onClose={() => setTotalsFor(null)}
+          onChanged={refresh}
         />
       )}
 

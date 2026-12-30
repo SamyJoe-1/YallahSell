@@ -102,6 +102,9 @@ const MODERATION_LOCKED_KEYS = [
   'wallet.reset',
   // Trader wallet (140): may look, may not move or price a trader's money.
   'traders.wallet.manage',
+  // Order Purchases (145): supplier money and real stock — off for Moderation
+  // until someone grants it on the Roles page.
+  ...ALL_PERMISSION_KEYS.filter((k) => k.startsWith('purchases.')),
   'profile-fees.manage',
   'margin-profiles.manage',
   // Archive — may look, may not restore (purge already gone with DELETE_GRANTS)

@@ -2611,6 +2611,13 @@ html[lang="ar"] .mk-title {
 }
 .cs-ost-uturn { animation: cs-ost-uturn 2.4s ease-in-out infinite; }
 
+/* purchases, payment approval — a coin turning on its edge */
+@keyframes cs-ost-coin {
+  0%, 30%   { transform: rotateY(0deg); }
+  100%      { transform: rotateY(360deg); }
+}
+.cs-ost-coin { animation: cs-ost-coin 2s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .cs-ost-flip,
   .cs-ost-spin,
@@ -2619,7 +2626,8 @@ html[lang="ar"] .mk-title {
   .cs-ost-pop,
   .cs-ost-bob,
   .cs-ost-drive,
-  .cs-ost-uturn { animation: none; }
+  .cs-ost-uturn,
+  .cs-ost-coin { animation: none; }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -3183,4 +3191,41 @@ html[lang="ar"] .mk-title {
 }
 @media (prefers-reduced-motion: reduce) {
   .cs-media-in { animation: none; }
+}
+
+/* Purchase order route: a vehicle riding a dashed line (same motion as e-global). */
+.cs-route-line {
+  flex: 1;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--border) 0 5px, transparent 5px 10px);
+  background-size: 10px 2px;
+}
+.cs-route-vehicle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+}
+.cs-route-start .cs-route-vehicle { left: 0; transform: translate(0, -50%); }
+.cs-route-end .cs-route-vehicle { left: 100%; transform: translate(-100%, -50%); }
+.cs-route-moving .cs-route-line { animation: cs-route-flow 0.6s linear infinite; }
+.cs-route-moving .cs-route-vehicle { animation: cs-route-voyage 2.4s ease-in-out infinite; }
+@keyframes cs-route-flow {
+  to { background-position-x: -10px; }
+}
+@keyframes cs-route-voyage {
+  0% { left: 0; opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-route-moving .cs-route-line,
+  .cs-route-moving .cs-route-vehicle { animation: none; }
 }

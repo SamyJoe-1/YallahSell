@@ -29,6 +29,13 @@ export interface AppConfig {
   /** The ONE database. Auth and catalog tables both live here — there is no
    *  second datasource. See CatalogPrismaService for why two POOLS remain. */
   databaseUrl: string;
+  /** Prepared statements each DB connection keeps open (`DB_PREPARE_CACHE`).
+   *  0 / unset = the Prisma adapter's own default: prepare and close every
+   *  statement. Behind the WSL relay (Windows dev) each close stalls the next
+   *  statement ~40 ms, enough to hit the 5 s transaction limit; use 256 there.
+   *  MySQL caps the total (`max_prepared_stmt_count`, default 16382) and one
+   *  backend holds up to 42 connections x this number. */
+  dbPrepareCache: number;
   jwt: {
     accessSecret: string;
     refreshSecret: string;
@@ -226,6 +233,7 @@ export default (): AppConfig => {
       .filter(Boolean)
       .filter((o, i, all) => all.indexOf(o) === i),
     databaseUrl: process.env.DATABASE_URL ?? '',
+    dbPrepareCache: parseInt(process.env.DB_PREPARE_CACHE ?? '', 10) || 0,
     jwt: {
       accessSecret: resolveJwtSecret(
         'JWT_ACCESS_SECRET',

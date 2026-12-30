@@ -21,6 +21,7 @@ export function GlassDropdown({
   panelClassName,
   align = "end",
   openOnHover = false,
+  side = "bottom",
 }: {
   trigger: (props: { open: boolean; toggle: () => void }) => React.ReactNode;
   children: React.ReactNode;
@@ -34,6 +35,8 @@ export function GlassDropdown({
    * panel open and immediately re-close against the click handler.
    */
   openOnHover?: boolean;
+  /** "top" for a trigger in a pop-up footer, where a panel below gets cut off. */
+  side?: "top" | "bottom";
 }) {
   const rootRef = React.useRef<HTMLDivElement>(null);
   const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,10 +90,11 @@ export function GlassDropdown({
         <div
           role="menu"
           className={cn(
-            "cs-glass cs-pop absolute top-full z-[70] min-w-44 rounded-2xl p-1.5",
+            "cs-glass cs-pop absolute z-[70] min-w-44 rounded-2xl p-1.5",
             // Transparent bridge across the trigger→panel gap so hovering
             // through it never drops the panel.
-            "mt-2 before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']",
+            "before:absolute before:inset-x-0 before:h-2 before:content-['']",
+            side === "top" ? "bottom-full mb-2 before:-bottom-2" : "top-full mt-2 before:-top-2",
             align === "end" ? "end-0" : "start-0",
             panelClassName,
           )}

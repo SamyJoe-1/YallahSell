@@ -43,6 +43,8 @@ export interface ModalProps {
   tone?: "default" | "danger";
   /** Middle of the screen instead of near the top. */
   centered?: boolean;
+  /** Thin header, body and footer, so a dense view fits a phone unscrolled. */
+  compact?: boolean;
 }
 
 const SIZES = {
@@ -65,6 +67,7 @@ export function Modal({
   size = "md",
   tone = "default",
   centered = false,
+  compact = false,
 }: ModalProps) {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
@@ -114,11 +117,11 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto p-4 sm:p-6"
+      className={cn("fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto sm:p-6", compact ? "p-2" : "p-4")}
       // Center the panel in the space BESIDE the desktop sidebar, never under
       // it. --cs-shell-inset is the live sidebar width (0 off the dashboard or
       // below lg); the scrim below still covers the whole viewport.
-      style={{ paddingInlineStart: "max(1rem, var(--cs-shell-inset, 0px))" }}
+      style={{ paddingInlineStart: `max(${compact ? "0.5rem" : "1rem"}, var(--cs-shell-inset, 0px))` }}
     >
       <div
         // Overscan: `inset-0` stops exactly at the layout viewport, so at
@@ -140,14 +143,15 @@ export function Modal({
           // it the flex default `min-width:auto` lets wide content (the order
           // quick-view's cards) stretch the panel past `w-full`, and it spills
           // off the viewport on a phone instead of the body reflowing.
-          "relative mt-10 w-full min-w-0 overflow-hidden rounded-[var(--radius-lg)] border bg-[var(--surface)] shadow-2xl outline-none cs-tbl-panel",
+          "relative w-full min-w-0 overflow-hidden rounded-[var(--radius-lg)] border bg-[var(--surface)] shadow-2xl outline-none cs-tbl-panel",
           tone === "danger" ? "border-danger/40" : "border-[var(--border)]",
+          compact ? "sm:mt-4" : "mt-10",
           SIZES[size],
           // Auto margins, not items-center: a tall panel stays scrollable.
           centered && "my-auto",
         )}
       >
-        <header className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-3.5">
+        <header className={cn("flex items-center justify-between gap-4 border-b border-[var(--border)]", compact ? "px-4 py-1.5" : "px-5 py-3.5")}>
           <div className="min-w-0">
             <h2
               className={cn(
@@ -165,19 +169,19 @@ export function Modal({
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="-me-1 shrink-0 rounded p-1 text-[var(--text-body)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
+            className="-my-2 -me-1 shrink-0 rounded p-1 text-[var(--text-body)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
             aria-label="Close"
           >
             ✕
           </button>
         </header>
 
-        <div className="px-5 py-4">
+        <div className={compact ? "p-2" : "px-5 py-4"}>
           {loading ? <ModalSkeleton /> : children}
         </div>
 
         {footer ? (
-          <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
+          <footer className={cn("flex items-center justify-end gap-2 border-t border-[var(--border)]", compact ? "px-2 py-1.5" : "px-5 py-3")}>
             {footer}
           </footer>
         ) : null}

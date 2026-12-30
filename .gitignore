@@ -52,3 +52,6 @@ backend/dist-verify/
 /backend/storage/
 *.tsbuildinfo
 *.bak
+
+# Local start/stop helpers
+/*.bat

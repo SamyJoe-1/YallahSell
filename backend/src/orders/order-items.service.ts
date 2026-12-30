@@ -72,7 +72,7 @@ import { rollUp, type LineInput } from './order-money';
 // import { giftRatioError } from './free-gift-ratio';
 import { SellPriceService } from '../pricing/sell-price.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
-import type { OrderStatus } from './order-status';
+import { finalPriceLock, type OrderStatus } from './order-status';
 
 type Tx = Prisma.TransactionClient;
 type Kind = 'primary' | 'up_sell' | 'cross_sell' | 'free_gift';
@@ -962,7 +962,6 @@ export class OrderItemsService {
         where: { id: orderId, deletedAt: null },
         select: {
           id: true,
-          closedAt: true,
           primaryTotal: true,
           grandTotal: true,
           finalTotal: true,
@@ -971,11 +970,11 @@ export class OrderItemsService {
         },
       });
       if (!order) throw AppException.notFound('Order not found');
-      if (order.closedAt) {
-        throw AppException.validation(
-          'This order is closed — its final price can no longer change',
-        );
-      }
+      await this.assertFinalPriceOpen(
+        tx,
+        order.id,
+        order.status as OrderStatus,
+      );
 
       let value: Prisma.Decimal | null = null;
       if (total !== null && total.trim() !== '') {
@@ -1024,6 +1023,24 @@ export class OrderItemsService {
         actorLabel,
       });
     }
+  }
+
+  /**
+   * Refuse a final-price change (direct or requested) on a locked order. Read
+   * from the DB, never the cached AWB: this is a mutation decision. A push in
+   * flight (`pushing`) counts, its COD may already be at QS.
+   */
+  async assertFinalPriceOpen(
+    tx: Prisma.TransactionClient,
+    orderId: bigint,
+    status: OrderStatus,
+  ): Promise<void> {
+    const parcels = await tx.$queryRaw<{ id: bigint }[]>`
+      SELECT id FROM qs_shipments
+       WHERE order_id = ${orderId} AND (awb IS NOT NULL OR state = 'pushing')
+       LIMIT 1`;
+    const lock = finalPriceLock(status, parcels.length > 0);
+    if (lock) throw AppException.validation(lock);
   }
 
   /** Cache + rollup fan-out after a final-price change has COMMITTED. */

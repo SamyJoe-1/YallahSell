@@ -720,6 +720,15 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
   {
+    id: 'purchases',
+    label: 'Order Purchases (suppliers, orders, wallet, analytics)',
+    description:
+      'Every cached read of the Order Purchases section (`pur:*`). Every write there refreshes it; this is for direct SQL edits.',
+    strategy: { kind: 'pattern', patterns: async () => ['pur:*'] },
+    inspect: async () => ['pur:*'],
+    impact: 'low',
+  },
+  {
     id: 'invoices',
     label: 'Invoices / Wallets table',
     description:

@@ -31,13 +31,17 @@ export function Stepper({
   current,
   className,
   onStepClick,
+  compact,
 }: {
   steps: Step[];
   current: number; // 0-based index of active step
   className?: string;
   /** Supplied = every step is clickable and jumps straight there. */
   onStepClick?: (index: number) => void;
+  /** Small circles and labels: for a dialog that has to fit a phone. */
+  compact?: boolean;
 }) {
+  const radius = compact ? 9 : CIRCLE_RADIUS;
   const containerRef = useRef<HTMLDivElement>(null);
   const circleRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [centers, setCenters] = useState<number[]>([]);
@@ -69,12 +73,12 @@ export function Stepper({
         {centers.length === steps.length &&
           steps.slice(0, -1).map((_, i) => {
             const done = i < current;
-            const segLeft = centers[i] + CIRCLE_RADIUS + GAP;
-            const segWidth = Math.max(0, centers[i + 1] - CIRCLE_RADIUS - GAP - segLeft);
+            const segLeft = centers[i] + radius + GAP;
+            const segWidth = Math.max(0, centers[i + 1] - radius - GAP - segLeft);
             return (
               <div
                 key={i}
-                className="absolute top-5 h-0.5 rounded bg-[var(--border)]"
+                className={cn("absolute h-0.5 rounded bg-[var(--border)]", compact ? "top-[8px]" : "top-5")}
                 style={{ left: segLeft, width: segWidth }}
               >
                 <div
@@ -110,7 +114,8 @@ export function Stepper({
                   circleRefs.current[i] = el;
                 }}
                 className={cn(
-                  "grid h-10 w-10 place-items-center rounded-full border-2 text-sm font-semibold transition-colors",
+                  "grid place-items-center rounded-full border-2 font-semibold transition-colors",
+                  compact ? "h-[18px] w-[18px] text-[10px]" : "h-10 w-10 text-sm",
                   done && "border-primary-600 bg-primary-600 text-white shadow-[0_0_14px_rgba(43,101,138,0.45)]",
                   active &&
                     "border-accent-400 bg-accent-400 text-primary-950 shadow-[0_0_0_4px_rgba(255,182,66,0.2),0_0_18px_rgba(255,182,66,0.55)]",
@@ -118,7 +123,7 @@ export function Stepper({
                 )}
               >
                 {done ? (
-                  <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
+                  <svg width={compact ? 10 : 16} height={compact ? 10 : 16} viewBox="0 0 20 20" fill="currentColor">
                     <path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7.5 7.5a1 1 0 0 1-1.4 0L3.3 10a1 1 0 1 1 1.4-1.4l3.1 3.1 6.8-6.8a1 1 0 0 1 1.4 0Z" />
                   </svg>
                 ) : (
@@ -129,7 +134,8 @@ export function Stepper({
                   step, primary for completed, faint for upcoming. */}
               <span
                 className={cn(
-                  "mt-2 hidden whitespace-nowrap text-[12px] font-medium sm:block",
+                  "whitespace-nowrap font-medium",
+                  compact ? "mt-0.5 text-[10px] leading-tight" : "mt-2 hidden text-[12px] sm:block",
                   active &&
                     "text-[var(--text)] [text-shadow:0_0_10px_rgba(255,182,66,0.75),0_0_22px_rgba(255,182,66,0.40)]",
                   done &&

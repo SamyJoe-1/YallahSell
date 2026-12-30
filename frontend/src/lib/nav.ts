@@ -42,6 +42,8 @@ export interface NavLeaf {
  */
 export interface NavChildExtra {
   expandsTo?: "orderCountries";
+  /** Fixed nested rows under this child (Order Purchases: types and statuses). */
+  sub?: Array<Pick<NavLeaf, "key" | "labelKey" | "href">>;
 }
 
 export interface NavGroup {
@@ -260,6 +262,41 @@ export const NAV_SECTIONS: NavSection[] = [
           // Last row on purpose: a lookup tool, not a queue. Open to anyone who
           // can see orders; the server scopes which AWBs they may read.
           { key: "orders-tracking", labelKey: "nav.shipmentTracking", href: "/shipment-tracking" },
+        ],
+      },
+      {
+        // 145: buying stock from suppliers. Staff only; every row has its own key.
+        key: "order-purchases",
+        labelKey: "pur.title",
+        icon: "cart",
+        permission: "purchases.view",
+        children: [
+          { key: "pur-analytics", labelKey: "nav.analytics", href: "/order-purchases/analytics", permission: "purchases.analytics.view" },
+          { key: "pur-wallet", labelKey: "nav.wallet", href: "/order-purchases/wallet", permission: "purchases.wallet.view" },
+          { key: "pur-suppliers", labelKey: "pur.nav.suppliers", href: "/order-purchases/suppliers", permission: "purchases.suppliers.view" },
+          {
+            key: "pur-products",
+            labelKey: "nav.products",
+            href: "/order-purchases/products",
+            sub: [
+              { key: "pur-products-ds", labelKey: "pur.kind.dropshipping", href: "/order-purchases/products?view=dropshipping" },
+              { key: "pur-products-service", labelKey: "pur.kind.service", href: "/order-purchases/products?view=service" },
+              { key: "pur-products-cold", labelKey: "pur.kind.cold", href: "/order-purchases/products?view=cold" },
+            ],
+          },
+          {
+            key: "pur-orders",
+            labelKey: "nav.orders",
+            href: "/order-purchases/orders",
+            permission: "purchases.orders.view",
+            sub: [
+              { key: "pur-orders-all", labelKey: "pur.nav.all", href: "/order-purchases/orders" },
+              { key: "pur-orders-pending", labelKey: "pur.status.pending", href: "/order-purchases/orders?view=pending" },
+              { key: "pur-orders-approval", labelKey: "pur.status.payment_approval", href: "/order-purchases/orders?view=payment_approval" },
+              { key: "pur-orders-processing", labelKey: "pur.status.processing", href: "/order-purchases/orders?view=processing" },
+              { key: "pur-orders-finished", labelKey: "pur.status.finished", href: "/order-purchases/orders?view=finished" },
+            ],
+          },
         ],
       },
       {
@@ -888,6 +925,11 @@ const LEAF_CRUMBS: Array<[RegExp, MessageKey]> = [
   [/^\/profile-fees\/create$/, "act.addProfileFee"],
   [/^\/roles\/[^/]+\/permissions$/, "nav.permissions"],
   [/^\/traders\/[^/]+\/wallet$/, "nav.wallet"],
+  [/^\/order-purchases\/suppliers\/create$/, "pur.addSupplier"],
+  [/^\/order-purchases\/suppliers\/[^/]+\/edit$/, "act.edit"],
+  [/^\/order-purchases\/suppliers\/[^/]+\/wallet$/, "nav.wallet"],
+  [/^\/order-purchases\/orders\/create$/, "pur.newOrder"],
+  [/^\/order-purchases\/orders\/[^/]+$/, "act.edit"],
 ];
 
 /**

@@ -15,6 +15,12 @@ const COLORS: Record<string, string> = {
   in_transit: "#0ea5e9",
   delivered: "#16a34a",
   returned: "#ef4444",
+  // Purchase orders. Their cancelled is red; the one above stays grey for Insights.
+  pending: "#f97316",
+  purchase_cancelled: "var(--color-danger)",
+  payment_approval: "#eab308",
+  processing: "var(--color-primary-500)",
+  finished: "#16a34a",
 };
 
 export function StatusBreakdown({

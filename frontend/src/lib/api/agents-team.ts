@@ -35,14 +35,31 @@ const ROW = `id username firstName lastName email phone avatar countryCode
   accountRoleKey accountRoleName status active createdAt updatedAt createdByLabel isSelf`;
 const PAGE_INFO = `pageInfo { page perPage total totalPages from to clamped }`;
 
+/** The date filter (it dates the agents' ORDERS), sent by every call below. */
+const dateVars = (q: URLSearchParams) => ({
+  // The table names these `date` / `from` / `to`.
+  datePreset: q.get("date") || undefined,
+  dateFrom: q.get("from") || undefined,
+  dateTo: q.get("to") || undefined,
+  dateField: q.get("dateField") || undefined,
+});
+
+/** Whether the date filter bounds anything: "Custom" with no dates does not. */
+export function hasDateWindow(q: { get(key: string): string | null }): boolean {
+  const preset = q.get("date");
+  if (!preset || preset === "all") return false;
+  return preset.startsWith("custom") ? !!(q.get("from") || q.get("to")) : true;
+}
+
 export async function fetchAgents(q: URLSearchParams): Promise<TablePage<AgentRow>> {
   const res = await gql<{ adminAgents: { rows: AgentRow[]; pageInfo: PageInfo } }>(
     `query AdminAgents($page: Int, $perPage: Int, $search: String, $sort: String,
                        $dir: SortDir, $datePreset: DatePreset, $dateFrom: String,
-                       $dateTo: String, $status: String, $active: Boolean, $roleKey: String, $period: String) {
+                       $dateTo: String, $status: String, $active: Boolean, $roleKey: String, $period: String,
+                       $dateField: OrderDateField) {
        adminAgents(page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir,
                    datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo,
-                   status: $status, active: $active, roleKey: $roleKey, period: $period) {
+                   status: $status, active: $active, roleKey: $roleKey, period: $period, dateField: $dateField) {
          rows { ${ROW} }
          ${PAGE_INFO}
        }
@@ -53,10 +70,7 @@ export async function fetchAgents(q: URLSearchParams): Promise<TablePage<AgentRo
       search: q.get("search") || undefined,
       sort: q.get("sort") || undefined,
       dir: q.get("dir") === "asc" ? "asc" : "desc",
-      // The table names these `date` / `from` / `to`.
-      datePreset: q.get("date") || undefined,
-      dateFrom: q.get("from") || undefined,
-      dateTo: q.get("to") || undefined,
+      ...dateVars(q),
       period: q.get("period") || undefined,
       status: q.get("status") || undefined,
       active: q.get("active") === "true" ? true : q.get("active") === "false" ? false : undefined,
@@ -67,15 +81,17 @@ export async function fetchAgents(q: URLSearchParams): Promise<TablePage<AgentRo
   return res.adminAgents;
 }
 
-export async function fetchAgentStats(ids: string[], allTime: boolean): Promise<MerchantStats[]> {
+export async function fetchAgentStats(ids: string[], q: URLSearchParams): Promise<MerchantStats[]> {
   const res = await gql<{ adminAgentStats: MerchantStats[] }>(
-    `query AdminAgentStats($ids: [ID!]!, $allTime: Boolean) {
-       adminAgentStats(ids: $ids, allTime: $allTime) {
-         merchantId orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
+    `query AdminAgentStats($ids: [ID!]!, $allTime: Boolean, $datePreset: DatePreset,
+                           $dateFrom: String, $dateTo: String, $dateField: OrderDateField) {
+       adminAgentStats(ids: $ids, allTime: $allTime, datePreset: $datePreset,
+                       dateFrom: $dateFrom, dateTo: $dateTo, dateField: $dateField) {
+         merchantId orders24h calls24h orders48h orders30d orders confirmDenom confirmed cancelled shipDenom delivered returned calls48h calls30d calls
          worked waiting coldWorked coldWaiting
        }
      }`,
-    { ids, allTime },
+    { ids, allTime: q.get("period") === "all", ...dateVars(q) },
     { auth: true },
   );
   return res.adminAgentStats;
@@ -85,12 +101,15 @@ export async function fetchAgentDayOrders(
   id: string,
   worked: boolean,
   cold: boolean,
+  q: URLSearchParams,
 ): Promise<Array<{ id: string; status: string }>> {
   const res = await gql<{ adminAgentDayOrders: Array<{ id: string; status: string }> }>(
-    `query AdminAgentDayOrders($id: ID!, $worked: Boolean!, $cold: Boolean!) {
-       adminAgentDayOrders(id: $id, worked: $worked, cold: $cold) { id status }
+    `query AdminAgentDayOrders($id: ID!, $worked: Boolean!, $cold: Boolean!, $datePreset: DatePreset,
+                               $dateFrom: String, $dateTo: String, $dateField: OrderDateField) {
+       adminAgentDayOrders(id: $id, worked: $worked, cold: $cold, datePreset: $datePreset,
+                           dateFrom: $dateFrom, dateTo: $dateTo, dateField: $dateField) { id status }
      }`,
-    { id, worked, cold },
+    { id, worked, cold, ...dateVars(q) },
     { auth: true },
   );
   return res.adminAgentDayOrders;
