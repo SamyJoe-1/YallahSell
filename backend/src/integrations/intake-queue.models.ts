@@ -34,6 +34,8 @@ export enum IntakeJobStatusGql {
   retrying = 'retrying',
   dead = 'dead',
   done = 'done',
+  /** 155: none of its products are picked on the integration. Stored to be seen, never processed. */
+  ignored = 'ignored',
 }
 registerEnumType(IntakeJobStatusGql, { name: 'IntakeJobStatus' });
 

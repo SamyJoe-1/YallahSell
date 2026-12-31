@@ -17,6 +17,8 @@ import {
   type Place,
 } from "@/lib/api/geo";
 import { updateOrderClient, type OrderDetail } from "@/lib/api/orders";
+import { withWorldCodes } from "@/lib/phone-code";
+import { sanitizePhoneInput } from "@/lib/phone/usePhoneCheck";
 
 /**
  * Client information.
@@ -135,6 +137,8 @@ export function ClientCard({
     fetchAreas(form.cityId).then(setAreas).catch(() => setAreas([]));
   }, [form.cityId]);
 
+  const phoneCodes = React.useMemo(() => withWorldCodes(dialCodes), [dialCodes]);
+
   /** Areas only ever belong to the SELECTED city. */
   const areaOptions = form.cityId ? areas : [];
 
@@ -142,56 +146,34 @@ export function ClientCard({
     setForm((f) => ({ ...f, [k]: v }));
 
   /**
-   * ▲ THE PHONE BOX HOLDS THE SUBSCRIBER NUMBER. DIGITS. NOTHING ELSE.
+   * The box holds DIGITS only; Arabic digits become normal ones.
    *
-   * Not a preference — a rule, and it is enforced on every keystroke rather
-   * than trusted. The country code has its own control beside it, so a '+', a
-   * space, a dash or a pasted country code appearing in the number box means
-   * the same telephone is about to be stored two different ways.
-   *
-   * So this does three things, in order:
-   *
-   *   1. Discards every non-digit. Punctuation can never reach the field, which
-   *      is why "+966 55 …" cannot render inside it even mid-paste.
-   *   2. Drops an international '00' prefix.
-   *   3. MOVES a leading country code out of the number and into the picker, so
-   *      pasting a Kuwaiti number into a Saudi order selects Kuwait instead of
-   *      silently mislabelling it. The remainder must be at least 7 digits —
-   *      otherwise a local number that happens to start with a code's digits
-   *      would be eaten a character at a time while it is still being typed.
-   *   4. Strips the national trunk zero: 0501234567 and 501234567 are one
-   *      number, and only one of them can be the stored one.
-   *
-   * The server normalises again on save regardless — `clients.phone_e164` is
-   * unique, and that constraint is only worth anything if ONE code path decides
-   * the value. This is the display half of the same rule.
+   * A pasted "+92…" / "0092…" STATES its country, so the code moves into the
+   * picker. Bare digits never do: "9711234567" is an Indian mobile, not +971.
+   * The server reads those, and it normalises everything again on save.
    */
   const onPhoneChange = (raw: string): void => {
-    const intl = /^\s*(\+|00)/.test(raw);
-    let digits = raw.replace(/\D/g, "");
-    if (intl) digits = digits.replace(/^0+/, "");
+    const clean = sanitizePhoneInput(raw);
+    // Only our own countries drop the leading 0; in Italy it is part of the number.
+    const local = (code: string, d: string): string =>
+      dialCodes.some((c) => c.phoneCode === code) ? d.replace(/^0+(?=\d)/, "") : d;
 
-    // Longest prefix first: 966 must be tried before a shorter code could
-    // shadow it.
-    const codes = [...dialCodes]
-      .map((d) => d.phoneCode)
-      .sort((a, b) => b.length - a.length);
-
-    for (const code of codes) {
-      if (digits.startsWith(code) && digits.length - code.length >= 7) {
+    if (/^(\+|00)/.test(clean)) {
+      const digits = clean.replace(/^\+?0*/, "");
+      const code = phoneCodes
+        .map((c) => c.phoneCode)
+        .filter((c) => digits.startsWith(c) && digits.length - c.length >= 5)
+        .sort((x, y) => y.length - x.length)[0];
+      if (code) {
         setForm((f) => ({
           ...f,
           phoneCode: code,
-          phone: digits.slice(code.length).replace(/^0+/, ""),
+          phone: local(code, digits.slice(code.length)),
         }));
         return;
       }
     }
-
-    // No code to extract. Keep the digits, minus the trunk zero — but only once
-    // there is something after it, so typing a leading 0 is not swallowed
-    // before the next character arrives.
-    set("phone", digits.length > 1 ? digits.replace(/^0+/, "") : digits);
+    set("phone", local(form.phoneCode, clean.replace(/^\+/, "")));
   };
 
   const save = async (): Promise<void> => {
@@ -262,7 +244,8 @@ export function ClientCard({
           <PhoneField
             code={form.phoneCode}
             phone={form.phone}
-            codes={dialCodes}
+            codes={phoneCodes}
+            showCountryName
             disabled={!editable}
             onCodeChange={(c) => set("phoneCode", c)}
             onPhoneChange={onPhoneChange}

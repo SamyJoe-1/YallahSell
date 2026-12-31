@@ -21,6 +21,7 @@ import { listenKey } from './integration-listen';
 import { IntakeQueueService } from './intake-queue.service';
 import { IntakeQueueConsumer } from './intake-queue.consumer';
 import { SOURCE_FROM_URL } from './adapters';
+import { isIgnoredOrder } from './ignored-order';
 
 /**
  * Webhook ingress — the platform's only unauthenticated write surface.
@@ -215,12 +216,14 @@ export class WebhookController {
       void this.verify.claimFromWebhook(integration.id, null, merchant);
     }
 
+    const rawPayload = raw.toString('utf8');
     const outcome = await this.queue.enqueue({
       integrationId: integration.id,
       source: 'salla',
       eventId,
-      rawPayload: raw.toString('utf8'),
+      rawPayload,
       headers: this.safeHeaders(req),
+      ignored: await isIgnoredOrder(this.db, this.cache, integration.id, 'salla', rawPayload),
     });
     if (outcome === 'queued') this.consumer.kick();
     WebhookController.logger.log(
@@ -576,14 +579,21 @@ export class WebhookController {
     const jobEventId =
       eventId ?? createHash('sha256').update(raw).digest('hex');
 
-    let outcome: 'queued' | 'duplicate';
+    // 155 — an order with none of the integration's picked products is stored as `ignored`.
+    const rawPayload = raw.toString('utf8');
+    const ignored = await isIgnoredOrder(this.db, this.cache, integration.id, source, rawPayload, {
+      custom: integration.custom,
+    });
+
+    let outcome: 'queued' | 'duplicate' | 'ignored';
     try {
       outcome = await this.queue.enqueue({
         integrationId: integration.id,
         source,
         eventId: jobEventId,
-        rawPayload: raw.toString('utf8'),
+        rawPayload,
         headers: this.safeHeaders(req),
+        ignored,
       });
     } catch (e) {
       // A failed enqueue is our transient fault — this is the ONE case that

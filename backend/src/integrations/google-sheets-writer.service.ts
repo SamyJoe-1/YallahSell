@@ -91,7 +91,7 @@ export interface CheckpointColumns {
 export interface CheckpointWrite {
   /** 1-based sheet row. */
   row: number;
-  status?: 'success' | 'failed' | 'retrying' | '';
+  status?: 'success' | 'failed' | 'retrying' | 'ignored' | '';
   fetch?: string;
   logs?: string;
 }

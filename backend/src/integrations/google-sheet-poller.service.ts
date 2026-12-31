@@ -69,6 +69,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { GoogleOAuthService } from './google-oauth.service';
+import { isIgnoredOrder } from './ignored-order';
 import { IntakeQueueService } from './intake-queue.service';
 import { invertMapping, type MappingDocument } from './integration-keys';
 import {
@@ -579,6 +580,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     const hasLineCols = products.size > 0;
     let enqueued = 0;
     let duplicates = 0;
+    const ignored: Array<{ rows: number[]; ref: null; outcome: 'ignored' }> = [];
 
     for (const g of groups) {
       const payload: Record<string, unknown> = { ...g.head };
@@ -598,8 +600,16 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
           'x-gsheet-rows': JSON.stringify(g.rows),
           'x-gsheet-sheet-id': String(cfg.id),
         },
+        ignored: await isIgnoredOrder(this.db, this.cache, integrationId, 'google_sheet', body, {
+          googleSheet: {
+            columnMapping: cfg.columnMapping as Prisma.JsonValue,
+            spreadsheetId: sid,
+            sheetName: tab,
+          },
+        }),
       });
       if (outcome === 'queued') enqueued++;
+      else if (outcome === 'ignored') ignored.push({ rows: g.rows, ref: null, outcome });
       else duplicates++;
     }
 
@@ -648,6 +658,8 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       revokedReason: undefined,
     };
     await this.persist(cfg.id, summary, lastRowSeen, nextState);
+    // After persist: the stamp reads the column map and failed list saved just above.
+    await this.stampOutcome(cfg.id, ignored).catch(() => false);
     return summary;
   }
 
@@ -667,7 +679,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     entries: Array<{
       rows: number[];
       ref: string | null;
-      outcome: 'success' | 'failed' | 'retrying';
+      outcome: 'success' | 'failed' | 'retrying' | 'ignored';
       log?: string;
       orderId?: string;
     }>,
@@ -725,7 +737,9 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
             ? e.orderId
               ? `ID: ${e.orderId}`
               : ''
-            : (e.log ?? 'Rejected.').slice(0, 200),
+            : e.outcome === 'ignored'
+              ? ''
+              : (e.log ?? 'Rejected.').slice(0, 200),
       })),
     );
 

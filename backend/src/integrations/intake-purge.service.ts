@@ -22,6 +22,8 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
  *     week to inspect, retry, or keep it; after that it is noise. The owner's
  *     ruling: weekly purge of anything dead ≥ 7 days.
  *
+ *   • `ignored` orders older than 7 days (155) — nobody ever acts on them.
+ *
  * WHAT IT KEEPS
  *   pending / retrying — live work, regardless of age.
  *   dead jobs touched within 7 days — still on someone's desk.
@@ -56,7 +58,7 @@ export class IntakePurgeService implements OnModuleInit, OnModuleDestroy {
     try {
       const { count } = await this.db.integrationIntakeJob.deleteMany({
         where: {
-          status: { in: ['done', 'dead'] },
+          status: { in: ['done', 'dead', 'ignored'] },
           updatedAt: { lt: cutoff },
         },
       });

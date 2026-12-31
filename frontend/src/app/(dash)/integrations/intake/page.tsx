@@ -48,7 +48,7 @@ const SOURCES: IntakeJobSource[] = [
   "google_sheet",
   "excel",
 ];
-const STATUSES: IntakeJobStatus[] = ["pending", "retrying", "dead", "done"];
+const STATUSES: IntakeJobStatus[] = ["pending", "retrying", "dead", "done", "ignored"];
 
 function hostOf(url: string): string {
   try {
@@ -372,7 +372,7 @@ export default function IntegrationIntakePage() {
             icon: null,
             tone: "info",
             onSelect: (r) => void doRetry([r.id]),
-            hidden: (r) => r.status === "done",
+            hidden: (r) => r.status === "done" || r.status === "ignored",
             permission: "integrations.viewAll",
           },
           {
@@ -402,7 +402,7 @@ export default function IntegrationIntakePage() {
         footer={
           detail.row ? (
             <div className="flex justify-end gap-2">
-              {detail.row.status !== "done" && (
+              {detail.row.status !== "done" && detail.row.status !== "ignored" && (
                 <Button
                   variant="primary"
                   onClick={() => {

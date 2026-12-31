@@ -79,6 +79,7 @@ import {
   type IntakeSource,
 } from '../integrations/adapters';
 import type { MappingDocument } from '../integrations/integration-keys';
+import { pickedSkus } from '../integrations/picked-skus';
 
 export class IntakeTerminal extends Error {}
 export class IntakeRetryable extends Error {}
@@ -200,7 +201,7 @@ export class OrderIngestService {
     }
 
     /* ── 3. Reshape to the template ─────────────────────────────────────── */
-    const canonical = this.adapt(job.source, body, this.headers(job), integ);
+    const canonical = OrderIngestService.adapt(job.source, body, this.headers(job), integ);
 
     /* ── 3b. Required fields — the SAME set the mapping editor marks with a
      *        red asterisk (`REQUIRED_ORDER_KEYS` / `REQUIRED_PRODUCT_KEYS`).
@@ -279,15 +280,12 @@ export class OrderIngestService {
       : undefined;
 
     /* ── 7. SKUs — the platform pool for this market + country ──────────── */
-    // NOT scoped to the connection's attached-product list. That list (the
-    // wizard's product step) is a curation convenience, not an allowlist — it
-    // is optional on save, and the manual create form and the bulk importer
-    // both let an order reference any SKU in the right pool. A drop-shipping
-    // connection sells the whole platform drop-shipping catalogue for its
-    // country; a wholesale one sells the merchant's own wholesale pool
-    // (`merchantKey` already pins that). Re-adding an `integrations.some`
-    // filter here is what made every webhook order fail unless the merchant
-    // had hand-attached the exact SKU first.
+    // A drop-shipping connection sells the whole platform drop-shipping
+    // catalogue for its country; a wholesale one sells the merchant's own
+    // wholesale pool (`merchantKey` already pins that). With nothing picked on
+    // the connection that is the only rule. With products picked (155), every
+    // SKU must also be one of them: an order with NONE never gets here (it is
+    // stored as `ignored`), an order with SOME fails on the one that is not.
     const wantedCodes = [
       ...new Set(
         canonical.lines
@@ -297,6 +295,18 @@ export class OrderIngestService {
     ];
     if (wantedCodes.length === 0) {
       throw new IntakeTerminal('payload has no resolvable product lines');
+    }
+
+    // The Partner API names its SKUs itself and never had a picked list.
+    const isPicked =
+      job.source === 'partner_rest'
+        ? null
+        : await pickedSkus(this.db, this.cache, integ.id);
+    const notPicked = isPicked && wantedCodes.find((code) => !isPicked(code));
+    if (notPicked) {
+      throw new IntakeRetryable(
+        `SKU "${notPicked}" is not in this integration's products. Add it there, then retry.`,
+      );
     }
 
     const skuRows = await this.db.productSku.findMany({
@@ -609,7 +619,7 @@ export class OrderIngestService {
    * ADAPTER DISPATCH — the only per-source branch in the pipeline
    * ══════════════════════════════════════════════════════════════════════ */
 
-  private adapt(
+  static adapt(
     source: IntakeSource,
     body: Record<string, unknown>,
     headers: Record<string, string>,

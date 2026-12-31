@@ -47,6 +47,8 @@ export function ProductScopePicker({
   onMarketChange,
   marketLocked,
   userId,
+  specific,
+  onSpecificChange,
   value,
   onChange,
   initialRows,
@@ -57,6 +59,9 @@ export function ProductScopePicker({
   marketLocked?: boolean;
   /** Admin only — whose stock to offer. Ignored for a merchant. */
   userId?: string;
+  /** false = all products, true = only the picked ones (`value`). */
+  specific: boolean;
+  onSpecificChange: (specific: boolean) => void;
   value: string[];
   onChange: (ids: string[]) => void;
   /** Already-attached rows loaded with the integration, for chip labels. */
@@ -137,13 +142,28 @@ export function ProductScopePicker({
           <p className="mt-1 text-xs text-[var(--text-body)]">
             {market === "wholesale"
               ? "Your own Services stock for this country."
-              : "Platform drop-shipping stock for this country."}{" "}
-            Orders naming any other SKU are ignored.
+              : "Platform drop-shipping stock for this country."}
+            {specific ? " Orders with none of these products are ignored." : null}
           </p>
         </header>
       </div>
 
-      {!countryId ? (
+      <div role="radiogroup" aria-label={t("col.products")} className="flex flex-wrap gap-4">
+        {[false, true].map((opt) => (
+          <label key={String(opt)} className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="productScope"
+              checked={specific === opt}
+              onChange={() => onSpecificChange(opt)}
+              className="h-4 w-4 accent-primary-500"
+            />
+            {t(opt ? "integ.specificProducts" : "integ.allProducts")}
+          </label>
+        ))}
+      </div>
+
+      {!specific ? null : !countryId ? (
         // Not an empty list — an empty list would read as "you have no
         // products", which is a different and alarming statement.
         <p className="text-xs text-[var(--text-body)]">
@@ -190,11 +210,7 @@ export function ProductScopePicker({
                 })}
               </div>
             </div>
-          ) : (
-            <p className="text-xs text-[var(--text-body)]">
-              Leave it empty to auto-select by SKU.
-            </p>
-          )}
+          ) : null}
 
           <div className="max-h-80 overflow-y-auto rounded-lg border border-[var(--border)]">
             {results.length === 0 && !loading ? (

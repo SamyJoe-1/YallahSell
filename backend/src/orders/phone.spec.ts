@@ -213,3 +213,18 @@ describe('world dial-code detection', () => {
     expect(() => normalisePhone('9198765432', '971', CODES)).toThrow(PhoneError);
   });
 });
+
+describe('a foreign code picked in the form', () => {
+  it('accepts a real number of that country', () => {
+    expect(normalisePhone('3308925455', '92', CODES).e164).toBe('923308925455');
+    expect(normalisePhone('9711234567', '91', CODES).e164).toBe('919711234567');
+  });
+  it('keeps the leading zero where it is part of the number', () => {
+    expect(normalisePhone('0612345678', '39', CODES).e164).toBe('390612345678');
+    expect(normalisePhone('0123456789', '225', CODES).e164).toBe('2250123456789');
+    expect(normalisePhone('07911123456', '44', CODES).e164).toBe('447911123456');
+  });
+  it('refuses a local number of the order country left under +92', () => {
+    expect(() => normalisePhone('0501234567', '92', CODES)).toThrow(PhoneError);
+  });
+});

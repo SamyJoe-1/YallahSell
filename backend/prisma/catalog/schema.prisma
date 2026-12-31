@@ -3522,6 +3522,8 @@ enum IntegrationIntakeStatus {
   retrying
   dead
   done
+  /// 155: none of its products are picked on the integration. Never processed or retried.
+  ignored
 
   @@map("integration_intake_status")
 }

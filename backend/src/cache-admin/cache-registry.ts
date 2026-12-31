@@ -556,6 +556,15 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     inspect: async (ctx) => [`cat:int:v${await ctx.version('int')}:*`],
     impact: 'low',
   },
+  {
+    id: 'integrations.skus',
+    label: 'Integration picked products',
+    description:
+      'The SKU codes picked on each integration (`int:skus:{id}`, 30d). Rewritten on integration save, dropped when a picked product is saved; a missing key rebuilds on the next order.',
+    strategy: { kind: 'pattern', patterns: async () => ['int:skus:*'] },
+    inspect: async () => ['int:skus:*'],
+    impact: 'low',
+  },
 
   // ── Landing pages ─────────────────────────────────────────────────────────
   {

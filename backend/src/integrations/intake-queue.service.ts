@@ -43,6 +43,8 @@ export interface EnqueueInput {
   eventId: string;
   rawPayload: string;
   headers?: Record<string, string> | null;
+  /** 155: store it as `ignored` — seen on Intake, never claimed, retried or counted. */
+  ignored?: boolean;
 }
 
 /** A row the consumer has claimed and must now process. */
@@ -94,8 +96,24 @@ export class IntakeQueueService {
    * the connection working the moment a payload is accepted — not only once it
    * becomes an order.
    */
-  async enqueue(input: EnqueueInput): Promise<'queued' | 'duplicate'> {
+  async enqueue(input: EnqueueInput): Promise<'queued' | 'duplicate' | 'ignored'> {
     try {
+      if (input.ignored) {
+        // createMany = ONE insert, no read-back.
+        await this.db.integrationIntakeJob.createMany({
+          data: [
+            {
+              integrationId: input.integrationId,
+              source: input.source,
+              eventId: input.eventId.slice(0, 100),
+              rawPayload: input.rawPayload,
+              headersJson: input.headers ?? Prisma.JsonNull,
+              status: 'ignored',
+            },
+          ],
+        });
+        return 'ignored';
+      }
       await this.db.integrationIntakeJob.create({
         data: {
           integrationId: input.integrationId,
@@ -468,7 +486,7 @@ export class IntakeQueueService {
   }
 }
 
-type JobStatus = 'pending' | 'retrying' | 'dead' | 'done';
+type JobStatus = 'pending' | 'retrying' | 'dead' | 'done' | 'ignored';
 
 /** Just enough of the connection to name its owner and link its origin. */
 const INTEGRATION_SOURCE_SELECT = {

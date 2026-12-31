@@ -4,7 +4,7 @@
 -- Links it already has are kept with their price. Safe to run twice.
 -- Afterwards flush the cache group "pricing.sellPicker" and "catalog", or the
 -- order picker can show the old list for up to 6 hours.
--- As shipped it does nothing: put 'ALL', or fill @only_skus.
+-- As shipped it runs for ALL SKUs in the JSON. For some only: 'LIST' + @only_skus.
 
 -- 1) THE CLEAN JSON (same as cross-sell-clean.json): one entry per SKU,
 --    with the product ids to cross-sell beside it.
@@ -88,7 +88,7 @@ SET @cross_json = '[
 
 -- 2) WHICH SKUs: 'ALL'  = every SKU in the JSON
 --                'LIST' = only the SKUs written in @only_skus
-SET @run_for   = 'LIST';
+SET @run_for   = 'ALL';
 SET @only_skus = '[]';   -- example: '["SA-MG-DP-256", "SA-17-PR-80"]'
 
 -- ───────────── nothing to edit below this line ─────────────
@@ -176,5 +176,16 @@ ON DUPLICATE KEY UPDATE   -- the link existed but was switched off or deleted
 
 COMMIT;
 
-SELECT @modes_changed AS opened_disabled,
-       (SELECT COUNT(*) FROM tmp_xs_plan WHERE result = 'ADD') AS links_added;
+-- Read back from the real table: still_missing and still_opened must both be 0.
+SELECT @run_for AS run_for,
+       COUNT(DISTINCT p.source_id) AS skus_done,
+       @modes_changed AS opened_disabled,
+       COALESCE(SUM(p.result = 'ADD'), 0) AS links_added,
+       COALESCE(SUM(p.result = 'ALREADY LINKED'), 0) AS already_linked,
+       COALESCE(SUM(p.result NOT LIKE 'SKIP%' AND e.id IS NULL), 0) AS still_missing,
+       COUNT(DISTINCT IF(s.cross_sell_mode = 'opened', s.id, NULL)) AS still_opened
+  FROM tmp_xs_plan p
+  JOIN product_skus s ON s.id = p.source_id
+  LEFT JOIN sku_cross_sells e ON e.merchant_key = 0 AND e.source_sku_id = p.source_id
+                             AND e.target_sku_id = p.target_id
+                             AND e.active = 1 AND e.deleted_at IS NULL;

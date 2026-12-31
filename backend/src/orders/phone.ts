@@ -62,13 +62,6 @@ const LENGTHS: Record<string, { min: number; max: number }> = {
   '962': { min: 9, max: 9 }, // Jordan
 };
 
-/**
- * A country we have never sold in yet still has to be storable — an operator
- * adds the tenth country before anyone updates this file. Permissive, and the
- * unique index still does its job.
- */
-const DEFAULT_LENGTH = { min: 6, max: 14 };
-
 export interface NormalisedPhone {
   /** Dial prefix, digits only. */
   code: string;
@@ -182,15 +175,27 @@ export function normalisePhone(
     (a, b) => b.length - a.length,
   );
 
-  const limits = (code: string) => LENGTHS[code] ?? DEFAULT_LENGTH;
-
   /** Strip the national trunk prefix. "050…" and "50…" are one number. */
   const strip = (s: string) => s.replace(/^0+/, '');
 
+  // No lengths of ours: the picker offers every country, so ask libphonenumber.
+  // Otherwise "+92" left selected would accept a Saudi 501234567 as Pakistani.
   const fits = (code: string, national: string) => {
-    const l = limits(code);
-    return national.length >= l.min && national.length <= l.max;
+    const l = LENGTHS[code];
+    return l
+      ? national.length >= l.min && national.length <= l.max
+      : isLocal(code, national);
   };
+
+  // Some countries keep the leading 0 as part of the number (Italy, Benin,
+  // Ivory Coast), so theirs is read whole, before any zero is stripped.
+  if (!explicitlyInternational && preferredCode && !LENGTHS[preferredCode]) {
+    const p = parsePhoneNumberFromString(`+${preferredCode}${digits}`);
+    if (p?.isValid()) {
+      const e164 = p.number.slice(1);
+      return { code: preferredCode, national: e164.slice(preferredCode.length), e164 };
+    }
+  }
 
   // 1. The number carries a prefix and says so, or carries one that produces a
   //    valid subscriber number. This is the paste case, and it is the common one.
@@ -226,9 +231,9 @@ export function normalisePhone(
     }
   }
 
-  const l = limits(preferredCode);
+  const l = LENGTHS[preferredCode];
   throw new PhoneError(
-    l.min === l.max
+    l
       ? `A phone number for +${preferredCode} has ${l.min} digits after the country code`
       : `That phone number does not look valid for +${preferredCode}`,
   );

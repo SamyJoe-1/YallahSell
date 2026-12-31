@@ -10,7 +10,7 @@ import type { TablePage } from "@/components/table/types";
  * retrying or deleting it.
  */
 
-export type IntakeJobStatus = "pending" | "retrying" | "dead" | "done";
+export type IntakeJobStatus = "pending" | "retrying" | "dead" | "done" | "ignored";
 export type IntakeJobSource =
   | "shopify"
   | "easy_order"
@@ -157,10 +157,11 @@ export const INTAKE_SOURCE_LABEL: Record<IntakeJobSource, string> = {
 
 export const INTAKE_STATUS_TONE: Record<
   IntakeJobStatus,
-  "info" | "warning" | "danger" | "success"
+  "info" | "warning" | "danger" | "success" | "neutral"
 > = {
   pending: "info",
   retrying: "warning",
   dead: "danger",
   done: "success",
+  ignored: "neutral",
 };

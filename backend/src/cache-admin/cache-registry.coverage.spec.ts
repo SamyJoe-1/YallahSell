@@ -99,6 +99,7 @@ const CACHES: Array<[string, string | null]> = [
   ['sell:price:0:5', 'pricing.sell'],
   ['sell:primary:5', 'pricing.sell'],
   ['cat:int:v7:list:abc', 'integrations'],
+  ['int:skus:1062584', 'integrations.skus'],
   ['cat:lp:v7:page:slug', 'landing'],
   ['cat:lp:v7:user:5', 'landing'],
   ['cat:lp:v7:store:slug', 'landing'],

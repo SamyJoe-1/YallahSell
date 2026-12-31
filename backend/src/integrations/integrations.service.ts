@@ -1,5 +1,6 @@
 import { MerchantScopeService } from '../scope/merchant-scope.service';
 import { ORDER_DOC_NS } from '../orders/orders.cache';
+import { refreshPickedSkus } from './picked-skus';
 import { WebhookShield } from './webhook.shield';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
@@ -1231,6 +1232,9 @@ export class IntegrationsService {
       throw e;
     }
 
+    await refreshPickedSkus(this.db, this.cache, result.id).catch((e: unknown) =>
+      IntegrationsService.logger.error(`picked products not cached for ${result.id}: ${String(e)}`),
+    );
     await this.cache.bumpVersion(IntegrationsService.NS);
     // Label / platform edits show in every cached order of this integration.
     await this.cache.bumpVersion(ORDER_DOC_NS);

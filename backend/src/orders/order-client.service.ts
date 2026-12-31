@@ -265,12 +265,13 @@ export class OrderClientService {
     const actorLabel = await this.actorLabels.labelFor(actorId);
     const knownCodes = await this.geo.knownDialCodes();
 
-    let phone: { code: string; national: string; e164: string };
+    let parsed: { code: string; national: string; e164: string } | null = null;
+    let phoneProblem = '';
     try {
-      phone = normalisePhone(input.phone, input.phoneCode, knownCodes);
+      parsed = normalisePhone(input.phone, input.phoneCode, knownCodes);
     } catch (e) {
-      if (e instanceof PhoneError) throw AppException.validation(e.message);
-      throw e;
+      if (!(e instanceof PhoneError)) throw e;
+      phoneProblem = e.message; // decided below, against the stored phone
     }
 
     const name = input.name.trim();
@@ -321,6 +322,23 @@ export class OrderClientService {
         },
       });
       if (!order) throw AppException.notFound('Order not found');
+
+      // Intake keeps an odd phone rather than lose the order. Saving the ADDRESS
+      // of such an order must work, so an untouched phone is not judged again.
+      const untouched =
+        order.clientPhoneE164 !== '' &&
+        input.phone === order.clientPhone &&
+        input.phoneCode === order.clientPhoneCode;
+      const phone =
+        parsed ??
+        (untouched
+          ? {
+              code: order.clientPhoneCode,
+              national: order.clientPhone,
+              e164: order.clientPhoneE164,
+            }
+          : null);
+      if (!phone) throw AppException.validation(phoneProblem);
 
       if (!itemsEditable(order.status as OrderStatus)) {
         throw AppException.validation(

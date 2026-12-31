@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { Card, Field, INPUT } from "@/components/orders/ui";
 import { PhoneField } from "@/components/orders/PhoneField";
+import { withWorldCodes } from "@/lib/phone-code";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useOrdersScope } from "@/lib/orders-scope";
@@ -106,6 +107,8 @@ export default function CreateOrderPage() {
   >([]);
   const [profiles, setProfiles] = React.useState<FeeProfileOption[]>([]);
   const [busy, setBusy] = React.useState(false);
+
+  const phoneCodes = React.useMemo(() => withWorldCodes(dialCodes), [dialCodes]);
 
   const needsProfile = type !== "drop_shipping";
   const presetProfile = React.useRef("");
@@ -246,6 +249,8 @@ export default function CreateOrderPage() {
   const resetClient = (): void => {
     setClientName("");
     setPhone("");
+    // Back to the order country: the last customer's +92 must not stick.
+    setPhoneCode(dialCodes.find((d) => String(d.countryId) === countryId)?.phoneCode ?? "");
     setCityId("");
     setAreaId("");
     setLat("");
@@ -496,7 +501,8 @@ export default function CreateOrderPage() {
               <PhoneField
                 code={phoneCode}
                 phone={phone}
-                codes={dialCodes}
+                codes={phoneCodes}
+                showCountryName
                 onCodeChange={setPhoneCode}
                 onPhoneChange={setPhone}
               />

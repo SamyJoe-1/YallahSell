@@ -58,6 +58,7 @@ export function LightfunnelsSetup() {
   const [countryId, setCountryId] = React.useState("");
   const [market, setMarket] = React.useState<IntegrationMarket>("dropshipping");
   const [skuIds, setSkuIds] = React.useState<string[]>([]);
+  const [specific, setSpecific] = React.useState(false);
   const [profiles, setProfiles] = React.useState<{ scope: string; rows: ProfileFeePick[] }>({
     scope: "",
     rows: [],
@@ -118,6 +119,10 @@ export function LightfunnelsSetup() {
       notify.error("This country has no price list for that market yet.");
       return;
     }
+    if (specific && skuIds.length === 0) {
+      notify.error("Pick at least one product.");
+      return;
+    }
     setBusy(true);
     try {
       await connectLightfunnels({
@@ -126,7 +131,7 @@ export function LightfunnelsSetup() {
         countryId: Number(countryId),
         market,
         feeProfileId: Number(feeProfileId),
-        skuIds,
+        skuIds: specific ? skuIds : [],
         userId: picksMerchant ? userId : undefined,
       });
       clearLightfunnelsGrant();
@@ -212,6 +217,8 @@ export function LightfunnelsSetup() {
             userId={picksMerchant && userId ? userId : undefined}
             market={market}
             onMarketChange={setMarket}
+            specific={specific}
+            onSpecificChange={setSpecific}
             value={skuIds}
             onChange={setSkuIds}
           />

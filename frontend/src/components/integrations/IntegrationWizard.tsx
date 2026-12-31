@@ -92,6 +92,8 @@ export function IntegrationWizard({
   const [countryId, setCountryId] = React.useState("");
   const [userId, setUserId] = React.useState("");
   const [skuIds, setSkuIds] = React.useState<string[]>([]);
+  /** false = all products. The server reads it off the list: empty = all. */
+  const [specific, setSpecific] = React.useState(false);
   // The saved rows (title, code…) so the picker can label chips on edit.
   const [initialSkus, setInitialSkus] = React.useState<IntegrationSku[]>([]);
   // The fetched picks, tagged with the country+market they belong to so a
@@ -201,6 +203,7 @@ export function IntegrationWizard({
           .then((m) => alive && setMerchantLabel(m[0]?.label ?? `#${r.userId}`))
           .catch(() => alive && setMerchantLabel(`#${r.userId}`));
         setSkuIds(d.products.map((p) => p.skuId));
+        setSpecific(d.products.length > 0);
         setInitialSkus(d.products);
         // Editing: the stored choice wins, never an auto-pick. `""` = the
         // connection was deliberately saved without one.
@@ -506,6 +509,10 @@ export function IntegrationWizard({
       notify.error("Enter Shopify app secret first");
       return;
     }
+    if (specific && skuIds.length === 0) {
+      notify.error("Pick at least one product.");
+      return;
+    }
 
     setBusy(true);
     try {
@@ -533,7 +540,7 @@ export function IntegrationWizard({
                 extras: mapping.extras.map((l) => ({ key: l.key, parameter: l.parameter })),
               }
             : undefined,
-        skuIds,
+        skuIds: specific ? skuIds : [],
       }), (r) => r.webhookUrl);
 
       if (res.webhookUrl) {
@@ -647,6 +654,8 @@ export function IntegrationWizard({
                 onMarketChange={setMarket}
                 marketLocked={editing}
                 userId={isAdmin && userId ? userId : undefined}
+                specific={specific}
+                onSpecificChange={setSpecific}
                 value={skuIds}
                 onChange={setSkuIds}
                 initialRows={initialSkus}
@@ -755,7 +764,7 @@ export function IntegrationWizard({
             onClick={() => setStep((s) => s + 1)}
             disabled={
               (step === 0 && !typePicked) ||
-              (step === 1 && (!countryId || (isAdmin && !userId)))
+              (step === 1 && (!countryId || (isAdmin && !userId) || (specific && skuIds.length === 0)))
             }
           >
             Next

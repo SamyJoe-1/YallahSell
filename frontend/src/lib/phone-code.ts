@@ -1,3 +1,4 @@
+import type { DialCode } from "@/lib/api/geo";
 import { dialCodeFor } from "@/lib/dial-codes";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 
@@ -11,4 +12,10 @@ export function phoneCodeForCountry(code: string | undefined | null): string {
     dialCodeFor(code) ||
     (WORLD_DIAL_CODES.find((w) => w.code === code)?.phoneCode ?? "")
   );
+}
+
+/** The order forms' picker: our own countries first, then the rest of the world. */
+export function withWorldCodes(own: DialCode[]): DialCode[] {
+  const ours = new Set(own.map((c) => c.phoneCode));
+  return [...own, ...WORLD_DIAL_CODES.filter((w) => !ours.has(w.phoneCode))];
 }

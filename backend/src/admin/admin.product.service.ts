@@ -21,6 +21,7 @@ import {
   refreshFlags,
   resolveOrCreate,
 } from '../sku-list/sku-list.store';
+import { dropPickedSkusOfProduct } from '../integrations/picked-skus';
 import { AllocationError, planAllocation } from '../sku-list/sku-list.math';
 import {
   SkuListAllocateInput,
@@ -1310,6 +1311,7 @@ export class AdminProductService {
 
     await this.invalidate();
     await this.perishable.invalidate(productId);
+    await this.dropPickedSkus(productId);
 
     // One entry per SKU whose count actually moved — the same `sku.stock_changed`
     // shape `adjustStock` writes, so the Stock tab's merged timeline and its
@@ -2250,6 +2252,7 @@ export class AdminProductService {
         diff: { code: [old, code] },
       });
       await this.invalidate();
+      await this.dropPickedSkus(row.productId);
       void this.cache.bumpVersion('reports');
     }
     const [entry] = await this.skuLists({ ids: [newListId.toString()] }, actorId);
@@ -2523,6 +2526,13 @@ export class AdminProductService {
    * did; what was missing was the second tier — `products-frontend` caches the
    * API's responses itself, and nothing told it to drop them.
    */
+  /** Integrations keep the SKU codes they picked in Redis; a saved code may have changed one. */
+  private async dropPickedSkus(productId: number): Promise<void> {
+    await dropPickedSkusOfProduct(this.db, this.cache, productId).catch((e: unknown) =>
+      this.logger.error(`picked products cache not dropped for product ${productId}: ${String(e)}`),
+    );
+  }
+
   private async invalidate(): Promise<void> {
     await Promise.all([
       this.cache.bumpVersion('catalog'),
