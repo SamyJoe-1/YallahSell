@@ -2,10 +2,12 @@ import { WalletService } from './wallet.service';
 
 const item = (
   orderId: bigint,
+  qty: number,
   titleEn: string | null,
   titleAr = '',
 ): object => ({
   orderId,
+  qty,
   sku: { products: { titleEn, titleAr } },
 });
 
@@ -17,12 +19,12 @@ function service(items: object[]): { svc: WalletService; findMany: jest.Mock } {
 }
 
 describe('wallet export: Product column', () => {
-  it('names each product of the order once, first line first', async () => {
+  it('merges the products of an order into one value, adding up repeats', async () => {
     const { svc, findMany } = service([
-      item(1n, 'Lamp'),
-      item(1n, 'Bag'),
-      item(1n, 'Lamp'),
-      item(2n, '', 'مصباح'),
+      item(1n, 2, 'Lamp'),
+      item(1n, 1, 'Bag'),
+      item(1n, 1, 'Lamp'),
+      item(2n, 1, '', 'مصباح'),
     ]);
     const out = await svc.productsByOrder([
       { orderId: '1' },
@@ -30,8 +32,8 @@ describe('wallet export: Product column', () => {
       { orderId: '2' },
       { orderId: null },
     ]);
-    expect(out.get('1')).toBe('Lamp, Bag');
-    expect(out.get('2')).toBe('مصباح');
+    expect(out.get('1')).toBe('x3 Lamp / x1 Bag');
+    expect(out.get('2')).toBe('x1 مصباح');
     expect(findMany).toHaveBeenCalledTimes(1);
   });
 

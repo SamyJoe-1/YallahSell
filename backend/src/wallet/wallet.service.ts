@@ -1599,8 +1599,8 @@ export class WalletService {
   }
 
   /**
-   * Export only: the product names of each row's order, first line first, each
-   * name once. One `order_id IN (…)` lookup on idx_items_order, bounded by the
+   * Export only: the products of each row's order in one value, first line first:
+   * "x2 Lamp / x1 Bag". Lines of the same product add up. One `order_id IN (…)` lookup on idx_items_order, bounded by the
    * export chunk. An archived product keeps its name. Cold path, so no cache.
    */
   async productsByOrder(
@@ -1617,19 +1617,26 @@ export class WalletService {
       orderBy: { id: 'asc' },
       select: {
         orderId: true,
+        qty: true,
         sku: {
           select: { products: { select: { titleEn: true, titleAr: true } } },
         },
       },
     });
-    const names = new Map<string, Set<string>>();
+    const byOrder = new Map<string, Map<string, number>>();
     for (const i of items) {
       const name = i.sku?.products.titleEn || i.sku?.products.titleAr;
       if (!name) continue;
       const k = i.orderId.toString();
-      names.set(k, (names.get(k) ?? new Set<string>()).add(name));
+      const qtys = byOrder.get(k) ?? new Map<string, number>();
+      byOrder.set(k, qtys.set(name, (qtys.get(name) ?? 0) + i.qty));
     }
-    return new Map([...names].map(([k, set]) => [k, [...set].join(', ')]));
+    return new Map(
+      [...byOrder].map(([k, qtys]) => [
+        k,
+        [...qtys].map(([name, qty]) => `x${qty} ${name}`).join(' / '),
+      ]),
+    );
   }
 
   /**
