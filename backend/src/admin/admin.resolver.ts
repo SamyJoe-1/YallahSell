@@ -1859,9 +1859,20 @@ export class AdminResolver {
     if (!columns || !fetcher) {
       throw new Error(`Unknown export kind: ${kind}`);
     }
+    // The wallet sheet is named after the merchant whose wallet it holds: the
+    // one staff opened, otherwise the caller himself (same rule as the rows).
+    let fileBase: string | undefined;
+    if (kind === 'wallet-txn') {
+      const opened =
+        args.userId &&
+        /^\d+$/.test(args.userId) &&
+        (await this.authz.hasAll(me.id, ['wallet.viewAll']));
+      fileBase = `COD_#${opened ? args.userId : me.id}`;
+    }
     return this.exports.start(
       {
         kind,
+        fileBase,
         columns,
         extraSheet:
           kind === 'products'

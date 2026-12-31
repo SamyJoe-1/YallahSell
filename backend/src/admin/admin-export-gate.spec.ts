@@ -58,6 +58,23 @@ describe('adminStartExport permission gate', () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it('names the wallet sheet after the merchant whose wallet it is', async () => {
+    const named = async (grants: string[], userId?: string) => {
+      const { resolver, start } = build(grants);
+      await resolver.adminStartExport(
+        { ...args('wallet-txn'), userId } as never,
+        me,
+      );
+      return (start.mock.calls as [{ fileBase?: string }][])[0][0].fileBase;
+    };
+    expect(await named(['wallet.export'])).toBe('COD_#7');
+    expect(await named(['exports.create', 'wallet.viewAll'], '783')).toBe(
+      'COD_#783',
+    );
+    // Not allowed to open other wallets: the rows are his own, so is the name.
+    expect(await named(['wallet.export'], '783')).toBe('COD_#7');
+  });
+
   it('merchant (wallet.export only) is refused every other sheet', async () => {
     for (const kind of ['users', 'invoices', 'bank-accounts', 'products']) {
       const { resolver, start } = build(['wallet.export']);

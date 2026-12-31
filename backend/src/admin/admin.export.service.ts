@@ -174,6 +174,8 @@ export class AdminExportService {
       extraSheet?: ExportSheet;
       args: AdminListArgs;
       ownerId: bigint;
+      /** File name before `_<date>.xlsx`. Default: `<kind>-<date>.xlsx`. */
+      fileBase?: string;
     },
     fetch: ExportFetcher,
   ): Promise<ExportJobModel> {
@@ -186,7 +188,9 @@ export class AdminExportService {
       percent: 0,
       rowsDone: 0,
       rowsTotal: 0,
-      filename: `${opts.kind}-${stamp}.xlsx`,
+      filename: opts.fileBase
+        ? `${opts.fileBase}_${stamp}.xlsx`
+        : `${opts.kind}-${stamp}.xlsx`,
       windowLabel: describeWindow(
         resolveDateWindow(
           opts.args.datePreset,
