@@ -164,6 +164,8 @@ export const PERMISSIONS = [
   //            pending. DELETE on that feed rides `wallet.viewAll` — anyone
   //            who can see every wallet can prune a row (it moves no balance).
   ['wallet.viewAll', 'wallet'],
+  // Yallahsell Wallet: all merchants' transactions, fees as our profit. Read-only.
+  ['wallet.company.view', 'wallet'],
   ['wallet.review', 'wallet'],
   // Invoices & Bank Accounts (046). A services-only merchant runs a NEGATIVE
   // Withdrawn Balance — money he owes the platform. These three gate the admin

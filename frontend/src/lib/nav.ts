@@ -436,6 +436,13 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "profile-fees.view",
           },
           {
+            // All merchants' transactions with the fees as our profit. Read-only.
+            key: "finance-company-wallet",
+            labelKey: "nav.companyWallet",
+            href: "/yallahsell-wallet",
+            permission: "wallet.company.view",
+          },
+          {
             // The per-country up-sell / cross-sell margin policy (037): the
             // floor an add-on line may not go under, and the drop-shipping
             // auto-fill amount. Sits beside Profile Fees because it is the same

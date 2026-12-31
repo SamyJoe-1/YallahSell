@@ -40,6 +40,7 @@ import { OrdersModule } from './orders/orders.module';
 import { PricingModule } from './pricing/pricing.module';
 import { BulkActionsModule } from './bulk-actions/bulk-actions.module';
 import { WalletModule } from './wallet/wallet.module';
+import { CompanyWalletModule } from './company-wallet/company-wallet.module';
 import { TraderWalletModule } from './trader-wallet/trader-wallet.module';
 import { PurchasesModule } from './purchases/purchases.module';
 import { AffiliateModule } from './affiliate/affiliate.module';
@@ -123,6 +124,7 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     PricingModule,
     BulkActionsModule,
     WalletModule,
+    CompanyWalletModule,
     TraderWalletModule,
     PurchasesModule,
     AffiliateModule,

@@ -43,6 +43,8 @@ const CACHES: Array<[string, string | null]> = [
   ['wallet:t22:u1|1|25', 'wallet'],
   ['wallet:t32:u1|1|25', 'wallet'],
   ['wallet:countries2:all', 'wallet'],
+  ['wallet:tcol2:nopii|1|25|date|desc|[]', 'wallet'],
+  ['wallet:tcos2:[]', 'wallet'],
   ['inv:list2:nopii|1|25|desc|', 'invoices'],
   ['pur:orders:1111:9f2c', 'purchases'],
   ['traderw:ov:3', 'traderWallet'],

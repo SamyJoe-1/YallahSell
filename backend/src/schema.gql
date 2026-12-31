@@ -1999,6 +1999,45 @@ type CollectionTile {
   slug: String!
 }
 
+type CompanyWalletCard {
+  amount: String!
+  base: String!
+  currency: String!
+}
+
+type CompanyWalletDispatched {
+  count: Int!
+  rows: [CompanyWalletDispatchedRow!]!
+  totals: [WalletDispatchedTotal!]!
+}
+
+type CompanyWalletDispatchedRow {
+  cod: String!
+  currencyCode: String!
+  fees: String!
+  merchantLabel: String!
+  orderId: ID!
+}
+
+type CompanyWalletFeeOption {
+  key: String!
+  label: String!
+  labelKey: String
+}
+
+type CompanyWalletSummary {
+  fees: CompanyWalletCard!
+  orders: CompanyWalletCard!
+  totals: [CompanyWalletTotal!]!
+  withdrawn: CompanyWalletCard!
+}
+
+type CompanyWalletTotal {
+  cod: String!
+  currencyCode: String!
+  fees: String!
+}
+
 input CompleteProfileInput {
   countryCode: String!
   phone: String!
@@ -3844,6 +3883,8 @@ type Mutation {
   """
   clientsStartExport(columns: [String!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, groupIds: [String!], ids: [ID!], merchantIds: [String!], page: Int! = 1, perPage: Int! = 25, productIds: [String!], search: String, sort: String, statuses: [String!], tab: ClientTab! = all): ExportJob!
   closeAgencySubscription(id: ID!, note: String): Boolean!
+  companyWalletStartExport(category: WalletCategory, countryIds: [Int!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, feeKeys: [String!], ids: [ID!], merchantIds: [ID!], orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, showIn: String, sort: String, status: WalletTxnStatus): ExportJob!
+  companyWalletStartStatement(category: WalletCategory, countryIds: [Int!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, feeKeys: [String!], ids: [ID!], merchantIds: [ID!], orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, showIn: String, sort: String, status: WalletTxnStatus): ExportJob!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
   confirmMyEmail(input: ConfirmMyEmailInput!): OkResult!
   confirmPurchaseStock(lines: [PurchaseStockLineInput!]!): [ID!]!
@@ -6787,6 +6828,22 @@ type Query {
   clientsExportJob(id: ID!): ExportJob!
   coldOrderFeeProfile: OrderFeeProfileScope
   coldOrderMerchant: OrderMarketerOption
+  companyWalletCurrencies: [WalletCurrency!]!
+
+  """Orders in DIP of every merchant, or of the picked ones."""
+  companyWalletDispatched(merchantIds: [ID!], showIn: String): CompanyWalletDispatched!
+  companyWalletDispatchedCount(merchantIds: [ID!]): Int!
+  companyWalletFeeOptions: [CompanyWalletFeeOption!]!
+
+  """
+  The three cards and the table footer, for the same filters as the table.
+  """
+  companyWalletSummary(category: WalletCategory, countryIds: [Int!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, feeKeys: [String!], ids: [ID!], merchantIds: [ID!], orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, showIn: String, sort: String, status: WalletTxnStatus): CompanyWalletSummary!
+
+  """
+  Every merchant’s wallet transactions, with the fees as the company’s profit.
+  """
+  companyWalletTransactions(category: WalletCategory, countryIds: [Int!], dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, feeKeys: [String!], ids: [ID!], merchantIds: [ID!], orderIds: [String!], page: Int! = 1, perPage: Int! = 25, search: String, showIn: String, sort: String, status: WalletTxnStatus): WalletTxnPage!
 
   """
   Every country we operate in — the market picker for any dashboard form (integrations, landing pages). Authenticated, not permission-gated: same class of reference data as the city list. Cached 30 days.
