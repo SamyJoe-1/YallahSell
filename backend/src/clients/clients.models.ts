@@ -93,21 +93,21 @@ export class ClientListArgs {
   @Field(() => [String], { nullable: true })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(100)
   @Matches(/^\d{1,20}$/, { each: true })
   merchantIds?: string[];
 
   @Field(() => [String], { nullable: true })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(100)
   @Matches(/^\d{1,10}$/, { each: true })
   productIds?: string[];
 
   @Field(() => [String], { nullable: true })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(100)
   @Matches(/^\d{1,10}$/, { each: true })
   groupIds?: string[];
 

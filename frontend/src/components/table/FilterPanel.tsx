@@ -9,7 +9,11 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { DateRangeInputs } from "./DateRangeInputs";
-import { matchOption } from "@/lib/option-match";
+import { matchOption, matchPasted, pastedCells } from "@/lib/option-match";
+import { notify } from "@/lib/notify";
+
+/** Most values one filter may hold after a paste; the API refuses longer lists. */
+const PASTE_MAX = 100;
 
 /** Options carrying a `group` render under that heading; the rest stay flat, first. */
 function groupOptions<O extends { group?: string }>(
@@ -519,6 +523,7 @@ export function AsyncField({
     { value: string; label: string; group?: string }[]
   >([]);
   const [loading, setLoading] = React.useState(false);
+  const [pasting, setPasting] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties>({});
   // value → label, accumulated from every result set we've seen this session.
@@ -541,6 +546,8 @@ export function AsyncField({
 
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
+  const selectedRef = React.useRef(selected);
+  selectedRef.current = selected;
 
   // Static options: filter the page-supplied list client-side, no round trip.
   // (Same combobox shell as the async case — chips in the field, type to
@@ -671,6 +678,47 @@ export function AsyncField({
     setQuery("");
   };
 
+  // Cells copied from a sheet: look each one up and select what it names.
+  const pasteCells = async (cells: string[]): Promise<void> => {
+    setPasting(true);
+    try {
+      const found: string[][] = new Array(cells.length);
+      let next = 0;
+      const worker = async (): Promise<void> => {
+        while (next < cells.length) {
+          const i = next++;
+          const opts = filter.loadOptions
+            ? await filter.loadOptions(cells[i].replace(/^#(?=\d+$)/, ""), { draft: draftRef.current })
+            : (filter.options ?? []);
+          found[i] = matchPasted(opts, cells[i]).map((o) => {
+            labels.current.set(o.value, o.label);
+            return o.value;
+          });
+        }
+      };
+      // Five lookups at a time, so a long column does not flood the API.
+      await Promise.all(Array.from({ length: 5 }, worker));
+
+      const all = [...new Set([...selectedRef.current, ...found.flat()])];
+      if (all.length) onChange(all.slice(0, PASTE_MAX));
+      const missing = cells.filter((_, i) => found[i].length === 0);
+      if (missing.length) {
+        const more = missing.length > 5 ? "…" : "";
+        notify.warning(
+          t("table.pasteMissing", {
+            n: missing.length,
+            list: missing.slice(0, 5).join(", ") + more,
+          }),
+        );
+      }
+      if (all.length > PASTE_MAX) notify.warning(t("table.pasteMax", { n: PASTE_MAX }));
+    } catch {
+      notify.error(t("table.pasteFailed"));
+    } finally {
+      setPasting(false);
+    }
+  };
+
   const menu =
     open &&
     !(filter.freeEntry && !(filter.options ?? []).length) &&
@@ -686,12 +734,13 @@ export function AsyncField({
         // option into an unreadable 3px sliver.
         className="block overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 text-[var(--text-heading)] shadow-2xl"
       >
-        {loading && (
+        {(loading || pasting) && (
           <span className="block px-2 py-2 text-xs text-[var(--text-body)]">
             {t("common.loading")}
           </span>
         )}
         {!loading &&
+          !pasting &&
           results.map((o, i) => {
             const on = selected.includes(o.value);
             return (
@@ -725,7 +774,7 @@ export function AsyncField({
               </React.Fragment>
             );
           })}
-        {!loading && results.length === 0 && (
+        {!loading && !pasting && results.length === 0 && (
           <span className="block px-2 py-2 text-xs text-[var(--text-body)]">
             {t("table.noOptions")}
           </span>
@@ -787,9 +836,17 @@ export function AsyncField({
           }}
           onFocus={() => setOpen(true)}
           onPaste={(e) => {
-            if (!filter.freeEntry) return;
+            const text = e.clipboardData.getData("text");
+            if (filter.freeEntry) {
+              e.preventDefault();
+              commitText(text);
+              return;
+            }
+            // One cell stays a normal paste into the search box.
+            const cells = multi ? pastedCells(text) : [];
+            if (cells.length < 2) return;
             e.preventDefault();
-            commitText(e.clipboardData.getData("text"));
+            if (!pasting) void pasteCells(cells);
           }}
           onBlur={() => {
             if (filter.freeEntry && query.trim()) commitText(query);

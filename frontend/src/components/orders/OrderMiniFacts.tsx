@@ -257,6 +257,12 @@ export function MiniFinance({
   const isDrop = order.type === "drop_shipping";
   const isReturned = order.status === "returned";
   const isDelivered = order.status === "delivered";
+  // Refunded: delivered first, so it keeps its operation fees plus every other fee
+  // still charged. A plain return has the RTO fee only.
+  const isRefunded = order.payment === "refunded";
+  const returnedFees = isRefunded
+    ? order.fees.reduce((n, f) => n + Number(f.amount), Number(m.operationFee)).toFixed(2)
+    : m.operationFee;
   // Cancelled/duplicated orders never happened operationally — nothing was
   // fulfilled and nothing is owed either way. Both sections show empty rather
   // than a stale pre-delivery estimate. MIRRORS <FinanceCard>.
@@ -268,7 +274,16 @@ export function MiniFinance({
     ? [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }]
     : isDrop
       ? isReturned
-        ? [{ label: t("orders.rtoFee"), value: neg(m.operationFee), tone: "danger" }]
+        ? isRefunded
+          ? [
+              { label: t("orders.operationFee"), value: neg(m.operationFee), tone: "danger" },
+              ...order.fees.map((f) => ({
+                label: f.label,
+                value: neg(f.amount),
+                tone: "danger" as const,
+              })),
+            ]
+          : [{ label: t("orders.rtoFee"), value: neg(m.operationFee), tone: "danger" }]
         : [
             {
               // Pre-delivery, the settled `operationFee` column is still
@@ -317,7 +332,7 @@ export function MiniFinance({
         ? [
             {
               label: t("orders.merchantInvoice"),
-              value: neg(m.operationFee),
+              value: neg(returnedFees),
               tone: "danger",
               big: true,
             },

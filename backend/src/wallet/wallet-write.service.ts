@@ -212,6 +212,76 @@ export class WalletWriteService {
   }
 
   /**
+   * A refund gave the up-sell / cross-sell fee back and an AGENCY had paid it.
+   * Its `agency_fee` row is rejected and replaced by the next revision, smaller
+   * by that fee (no replacement when nothing is left), in the same card.
+   * `backBase` / `backSrc` are positive. Runs after the merchant's rollup, the
+   * same lock order as settlement.
+   */
+  async onAgencyFeeRefunded(
+    tx: Tx,
+    order: WalletApplyCtx,
+    payerId: bigint,
+    backBase: Prisma.Decimal,
+    backSrc: Prisma.Decimal,
+    actorId: bigint | null,
+  ): Promise<void> {
+    const old = await tx.walletTxn.findFirst({
+      where: {
+        orderId: order.id,
+        epoch: order.epoch,
+        kind: 'agency_fee',
+        userId: payerId,
+        status: { not: 'rejected' },
+      },
+      orderBy: { revision: 'desc' },
+    });
+    if (!old) return;
+    const decided = { decidedBy: actorId, decidedAt: new Date() };
+    await tx.walletTxn.update({
+      where: { id: old.id },
+      data: { status: 'rejected', note: 'refunded', ...decided },
+    });
+    const grossBase = old.grossBase.add(backBase);
+    let txnId = old.id;
+    if (!grossBase.isZero()) {
+      const created = await tx.walletTxn.create({
+        data: {
+          userId: payerId,
+          kind: 'agency_fee',
+          orderId: order.id,
+          epoch: order.epoch,
+          revision: old.revision + 1,
+          replacesTxnId: old.id,
+          grossBase,
+          grossSrc: old.grossSrc?.add(backSrc) ?? null,
+          currencyCode: old.currencyCode,
+          sourceUserId: old.sourceUserId,
+          status: old.status,
+          ...decided,
+        },
+        select: { id: true },
+      });
+      txnId = created.id;
+    }
+    await this.applyRollupDelta(
+      tx,
+      payerId,
+      old.status === 'approved' ? { withdrawn: backBase } : { pending: backBase },
+      {
+        event: 'order_refunded',
+        walletTxnId: txnId,
+        orderId: order.id,
+        epoch: order.epoch,
+        deltaSrc: backSrc,
+        currencyCode: order.currencyCode,
+        note: `Up/cross-sell fee of refunded order #${order.id} given back`,
+        actorId,
+      },
+    );
+  }
+
+  /**
    * A Reset unwound this order's money. Flip its current-epoch `wallet_txn` to
    * 'rejected' and back the amount out of whichever card it was in. The
    * `order_ledger` reversal rows are what actually moved the money; this keeps

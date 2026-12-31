@@ -493,7 +493,7 @@ export class StockReportService {
          AND s.sku_list_id IS NOT NULL
          AND (${SKU_CODE_EXPR} LIKE ${term} OR p.title_en LIKE ${term})
          ${scopeSql}
-       ORDER BY ${SKU_CODE_EXPR} ASC, s.id ASC
+       ORDER BY (${SKU_CODE_EXPR} = ${q.trim()}) DESC, ${SKU_CODE_EXPR} ASC, s.id ASC
        LIMIT 200
     `);
     // 073: ONE physical SKU (sku_list) is shared by every owner row (drop-

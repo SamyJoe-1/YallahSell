@@ -123,6 +123,12 @@ export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
   const isDrop = order.type === "drop_shipping";
   const isReturned = order.status === "returned";
   const isDelivered = order.status === "delivered";
+  // Refunded: delivered first, so it keeps its operation fees plus every other fee
+  // still charged. A plain return has the RTO fee only.
+  const isRefunded = order.payment === "refunded";
+  const returnedFees = isRefunded
+    ? order.fees.reduce((n, f) => n + Number(f.amount), Number(m.operationFee)).toFixed(2)
+    : m.operationFee;
   const isTerminal = isDelivered || isReturned;
   // Cancelled/duplicated orders never happened operationally — nothing was
   // fulfilled and nothing is owed either way. Both sections show empty rather
@@ -144,7 +150,16 @@ export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
     }
     if (isDrop) {
       if (isReturned) {
-        return [{ label: t("orders.rtoFee"), value: neg(m.operationFee), tone: "danger" }];
+        return isRefunded
+          ? [
+              { label: t("orders.operationFee"), value: neg(m.operationFee), tone: "danger" },
+              ...order.fees.map((f) => ({
+                label: f.label,
+                value: neg(f.amount),
+                tone: "danger" as const,
+              })),
+            ]
+          : [{ label: t("orders.rtoFee"), value: neg(m.operationFee), tone: "danger" }];
       }
       // Pre-delivery, the settled `operationFee` column is still "0.00" — the
       // server-resolved country/product rate (`estimatedOperationFee`) is the
@@ -181,7 +196,7 @@ export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
       tone: "danger" as const,
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hideFees, isVoid, isDrop, isReturned, isDelivered, order.fees, m.operationFee, m.estimatedOperationFee, m.liftFeeLines]);
+  }, [hideFees, isVoid, isDrop, isReturned, isRefunded, isDelivered, order.fees, m.operationFee, m.estimatedOperationFee, m.liftFeeLines]);
 
   // ── Merchant ──────────────────────────────────────────────────────────────
   // When up/cross-sells added nothing, Primary Profit and Total Profit are the
@@ -202,7 +217,7 @@ export function FinanceCard({ order: orderIn }: { order: OrderDetail }) {
         ? [
             {
               label: t("orders.merchantInvoice"),
-              value: neg(m.operationFee),
+              value: neg(returnedFees),
               tone: "danger",
             },
           ]

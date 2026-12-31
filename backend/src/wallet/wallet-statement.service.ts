@@ -620,7 +620,11 @@ export function statementFilter(args: WalletTxnListArgs): StatementFilter {
       [WalletTxnKindGql.payout]: ['withdrawal', 'invoice_payment'],
       [WalletTxnKindGql.adjustment]: ['reset', 'adjustment'],
       [WalletTxnKindGql.store_fee]: ['store_fee'],
-      [WalletTxnKindGql.agency_fee]: ['order_settled', 'order_reversed'],
+      [WalletTxnKindGql.agency_fee]: [
+        'order_settled',
+        'order_reversed',
+        'order_refunded',
+      ],
       [WalletTxnKindGql.compensate]: ['compensate'],
       [WalletTxnKindGql.deduct]: ['deduct'],
     };

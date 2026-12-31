@@ -1102,7 +1102,7 @@ export class OrderListArgs extends AdminListArgs {
   @Field(() => [ID], { nullable: true })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(100)
   @IsNumberString({}, { each: true })
   merchantIds?: string[];
 
@@ -1182,7 +1182,7 @@ export class OrderListArgs extends AdminListArgs {
   @Field(() => [Int], { nullable: true })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(100)
   @IsInt({ each: true })
   productIds?: number[];
 
@@ -1200,7 +1200,7 @@ export class OrderListArgs extends AdminListArgs {
   @Field(() => [ID], { nullable: true })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(100)
   @IsNumberString({}, { each: true })
   skuIds?: string[];
 

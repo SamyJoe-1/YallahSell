@@ -2315,29 +2315,41 @@ export class OrdersService {
       ORDER_FILTER_OPT_TTL,
       nsStamp(this.cache, ['catalog']),
       async () => {
-        const rows = await this.db.productSku.findMany({
-          where: {
-            deletedAt: null,
-            ...(q
-              ? {
-                  OR: [
-                    { skuList: { code: { contains: q } } },
-                    { products: { titleEn: { contains: q } } },
-                    { products: { titleAr: { contains: q } } },
-                  ],
-                }
-              : {}),
-          },
-          select: {
-            id: true,
-            skuList: { select: { code: true } },
-            varietyJson: true,
-            products: { select: { titleEn: true, titleAr: true } },
-          },
-          orderBy: { skuList: { code: 'asc' } },
-          take,
-        });
-        return rows.map((s) => ({
+        const find = (
+          where: Prisma.ProductSkuWhereInput,
+          n: number,
+        ) =>
+          this.db.productSku.findMany({
+            where: { deletedAt: null, ...where },
+            select: {
+              id: true,
+              skuList: { select: { code: true } },
+              varietyJson: true,
+              products: { select: { titleEn: true, titleAr: true } },
+            },
+            orderBy: { skuList: { code: 'asc' } },
+            take: n,
+          });
+        // The exact code first: codes are short numbers, so "12" would
+        // otherwise be cut off behind twenty codes that merely contain it.
+        const exact = q ? await find({ skuList: { code: q } }, 50) : [];
+        const rest =
+          exact.length < take
+            ? await find(
+                q
+                  ? {
+                      id: { notIn: exact.map((s) => s.id) },
+                      OR: [
+                        { skuList: { code: { contains: q } } },
+                        { products: { titleEn: { contains: q } } },
+                        { products: { titleAr: { contains: q } } },
+                      ],
+                    }
+                  : {},
+                take - exact.length,
+              )
+            : [];
+        return [...exact, ...rest].map((s) => ({
           skuId: s.id.toString(),
           code: s.skuList.code,
           titleEn: s.products?.titleEn ?? '',
@@ -3096,8 +3108,8 @@ export class OrdersService {
         // A REFUNDED order (094) keeps the delivery + call-center legs it was
         // charged; drop-shipping holds them on the order, not in order_fees.
         const kept =
-          o.payment === 'refunded' && feesNow.isZero() && !payerPays
-            ? o.deliveryFee.add(o.callcenterFee ?? ZERO)
+          o.payment === 'refunded' && !payerPays
+            ? feesNow.add(o.deliveryFee).add(o.callcenterFee ?? ZERO)
             : feesNow;
         badge = payerPays
           ? null

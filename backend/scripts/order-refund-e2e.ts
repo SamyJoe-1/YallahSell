@@ -216,6 +216,19 @@ async function main(): Promise<void> {
           const payoutGross = payout[0]?.grossBase ?? D(0);
           const netBeforeRefund = await revenueNet();
           const feesBefore = await feesNet();
+          // Given back by a refund: the up-sell / cross-sell fee.
+          const liftFees =
+            (
+              await tx.orderFee.aggregate({
+                where: {
+                  orderId: o.id,
+                  epoch: epoch0,
+                  feeKey: { in: ['order.upsell', 'order.crosssell'] },
+                },
+                _sum: { amount: true },
+              })
+            )._sum.amount ?? D(0);
+          const liftFeesBase = liftFees.div(o.exchangeRate).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
           const rowsBeforeRefund = await ledgerRows();
 
           // ── 2. a HELD payout cannot be refunded; nothing may change ───────
@@ -262,7 +275,7 @@ async function main(): Promise<void> {
             feesKept.isZero() ? refundTxns.length === 0 : !!refundTxns[0] && refundTxns[0].grossBase.equals(feesKept),
             `${refundTxns[0]?.grossBase} vs feesNet ${feesKept}`,
           );
-          check('refund: merchant fees still charged (never less than before)', feesKept.lte(feesBefore), `${feesKept} vs ${feesBefore}`);
+          check('refund: merchant fees still charged, less only the up/cross-sell fee', feesKept.lte(feesBefore.add(liftFeesBase)), `${feesKept} vs ${feesBefore}`);
           check('refund: refund txn approved', refundTxns.length === 0 || refundTxns[0].status === 'approved');
           const payoutAfter = (await txns('order'))[0];
           check(
@@ -274,7 +287,7 @@ async function main(): Promise<void> {
           check('refund: revenue ledger nets to zero, fees remain', (await revenueNet()).isZero(), `${await revenueNet()} / ${feesKept}`);
           check('refund: ledger kept its history (rows added, none removed)', (await ledgerRows()) > rowsBeforeRefund);
           check('refund: finance_settled_at kept', after.financeSettledAt !== null);
-          check('refund: fees snapshot kept', (after.feesTotal ?? D(0)).equals(preFees ?? D(0)));
+          check('refund: fees snapshot = before - up/cross-sell fee', (after.feesTotal ?? D(0)).equals((preFees ?? D(0)).sub(liftFees)));
           if (tookStock && held < 0) {
             check('refund: stock returned (net moves = 0)', (await stockNet()) === 0, `${await stockNet()}`);
           }

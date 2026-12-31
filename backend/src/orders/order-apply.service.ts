@@ -53,6 +53,7 @@ import {
   type OrderType,
 } from './order-status';
 import { machineType, phasesOf, profileLegs } from './drop-phases';
+import { LIFT_FEE_KEYS } from './lift-fees';
 import { applyFinalPrice, rollUp, settle, unitsBySku, type LineInput } from './order-money';
 import {
   POS_FEE_KEY,
@@ -1356,8 +1357,9 @@ export class OrderApplyService {
     reason: 'reverse' | 'refund',
   ): Promise<Prisma.OrderLedgerCreateManyInput[]> {
     // A refund takes back the REVENUE only. Fees were charged for work that was
-    // done (the order was shipped and delivered), so the `fees` account stays
-    // exactly as settled — owner: total fees 23 before, 23 after.
+    // done (the order was shipped and delivered), so the `fees` account is not
+    // reversed here. The up-sell / cross-sell fee is the one exception: `refund`
+    // posts its own rows to give it back.
     const nets = await tx.orderLedger.groupBy({
       by: ['userId', 'account'],
       where: { orderId: order.id },
@@ -1551,7 +1553,9 @@ export class OrderApplyService {
    * by it) but the fees charged for the delivery were for work that happened, so
    * the `fees` ledger account is NOT reversed: COD 160 / fees 23 → after the
    * refund Total Fees is still 23 and the merchant's position is -23 (-160 once
-   * the 137 was withdrawn). No extra RTO fee is added. `financeSettledAt` is
+   * the 137 was withdrawn). EXCEPT the up-sell / cross-sell fee: it priced a sale
+   * the refund cancelled, so it goes back to whoever paid it (merchant or
+   * agency). No extra RTO fee is added. `financeSettledAt` is
    * KEPT — wallet rows exist, so the order must stay un-archivable.
    *
    * Returns false when the order is not (any more) delivered + paid.
@@ -1590,6 +1594,42 @@ export class OrderApplyService {
     };
 
     const rows = await this.compensationRows(tx, order, 'refund');
+    const payerId = await this.payerOf(tx, order);
+    // Give the up-sell / cross-sell fee back. The `order_fees` rows go too, so
+    // `fees_total` stays their sum and every per-fee list agrees; the ledger
+    // keeps the history (settled, then refunded).
+    const liftFeeWhere = {
+      orderId: order.id,
+      epoch: order.epoch,
+      feeKey: { in: [...LIFT_FEE_KEYS] },
+    };
+    const liftFees =
+      (await tx.orderFee.aggregate({ where: liftFeeWhere, _sum: { amount: true } }))
+        ._sum.amount ?? new D(0);
+    const liftFeesBase = toBase(liftFees, order.exchangeRate);
+    if (!liftFees.isZero()) {
+      rows.push(
+        {
+          orderId: order.id,
+          epoch: order.epoch,
+          userId: payerId ?? order.merchantId,
+          account: 'fees',
+          amount: liftFees,
+          baseAmount: liftFeesBase,
+          reason: 'refund',
+        },
+        {
+          orderId: order.id,
+          epoch: order.epoch,
+          userId: null,
+          account: 'fees',
+          amount: liftFees.negated(),
+          baseAmount: liftFeesBase.negated(),
+          reason: 'refund',
+        },
+      );
+      await tx.orderFee.deleteMany({ where: liftFeeWhere });
+    }
     // Drop-shipping carries its delivery + call-center legs INSIDE
     // `marketer_primary`, which was just reversed whole — so those legs would
     // quietly be handed back. They are fees for work done like any other: post
@@ -1601,11 +1641,10 @@ export class OrderApplyService {
     // identical to a payer-less refund, and (payer -legs, company +legs) nets to 0
     // exactly like the control's (merchant -legs, company +legs).
     if (order.feeProfileId === null) {
-      const payerRefund = (await this.payerOf(tx, order)) !== null;
       const kept = order.deliveryFee.add(order.callcenterFee);
       if (!kept.isZero()) {
         const base = toBase(kept, order.exchangeRate);
-        if (!payerRefund) {
+        if (payerId === null) {
           rows.push({
             orderId: order.id,
             epoch: order.epoch,
@@ -1645,12 +1684,24 @@ export class OrderApplyService {
       kept._sum.amount ?? new D(0),
       actorId,
     );
+    if (payerId !== null && !liftFees.isZero()) {
+      await this.wallet.onAgencyFeeRefunded(
+        tx,
+        order,
+        payerId,
+        liftFeesBase,
+        liftFees,
+        actorId,
+      );
+    }
 
     await tx.order.update({
       where: { id: order.id },
       data: {
         // Revenue is reversed, fees stay charged: keep the fee snapshot
-        // (feesTotal / delivery / call-center / RTO) and clear only the profit nets.
+        // (delivery / call-center / RTO, and feesTotal less the up/cross-sell fee
+        // just given back) and clear only the profit nets.
+        ...(liftFees.isZero() ? {} : { feesTotal: { decrement: liftFees } }),
         marketerPrimaryNet: null,
         marketerLiftNet: null,
         companyLiftNet: null,
