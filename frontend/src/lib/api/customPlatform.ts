@@ -39,6 +39,27 @@ export interface FieldMapping {
   sku: Record<SkuField, string>;
 }
 
+/** Which products the feed sends. The defaults = every drop-shipping product. */
+export interface CpFilters {
+  search: string;
+  type: "dropshipping" | "services" | "all";
+  countries: string[];
+  categoryIds: number[];
+  availability: "any" | "yes" | "no";
+}
+export const NO_FILTERS: CpFilters = { search: "", type: "dropshipping", countries: [], categoryIds: [], availability: "any" };
+
+export interface CpFilterOptions {
+  countries: { value: string; label: string }[];
+  categories: { value: string; label: string }[];
+}
+
+export interface CpPreview {
+  /** The first few products the filters send, in our own shape. */
+  samples: unknown[];
+  total: number;
+}
+
 export interface CpFeed {
   id: number;
   platformId: number;
@@ -47,6 +68,7 @@ export interface CpFeed {
   path: string;
   url: string;
   mapping: FieldMapping;
+  filters: CpFilters;
   enabled: boolean;
   tested: boolean;
   testedAt: string | null;
@@ -72,7 +94,7 @@ export interface CpRun {
 
 const A = { auth: true } as const;
 export const P = "id name baseUrl locale marketerId marketerName productsEnabled webhookEnabled createdAt headers { key masked }";
-export const F = "id platformId kind method path url mappingJson enabled tested testedAt lastRunAt lastRunOk";
+export const F = "id platformId kind method path url mappingJson filters { search type countries categoryIds availability } enabled tested testedAt lastRunAt lastRunOk";
 export const R =
   "id trigger productCount skuCount payloadBytes attempts httpStatus ok durationMs responseExcerpt hasPayload error createdAt";
 
@@ -116,10 +138,11 @@ export async function saveProductsFeed(
   method: CpMethod,
   path: string,
   mapping: FieldMapping,
+  filters: CpFilters,
 ): Promise<CpFeed> {
   const r = await gql<{ customPlatformSaveProductsFeed: RawFeed }>(
     `mutation($input: CustomPlatformFeedInput!) { customPlatformSaveProductsFeed(input: $input) { ${F} } }`,
-    { input: { platformId, method, path, mappingJson: JSON.stringify(mapping) } },
+    { input: { platformId, method, path, mappingJson: JSON.stringify(mapping), filters } },
     A,
   );
   return feed(r.customPlatformSaveProductsFeed);
@@ -135,19 +158,26 @@ export async function setProductsEnabled(platformId: number, enabled: boolean): 
   return feed(r.customPlatformSetProductsEnabled);
 }
 
-export async function fetchProductsPreview(
-  platformId: number,
-): Promise<{ product: unknown | null; body: unknown | null }> {
-  const r = await gql<{ customPlatformProductsPreview: { productJson: string | null; bodyJson: string | null } }>(
-    `query($platformId: Int!) { customPlatformProductsPreview(platformId: $platformId) { productJson bodyJson } }`,
-    { platformId },
+export type RawPreview = { total: number; samplesJson: string };
+export const preview = (p: RawPreview): CpPreview => ({ total: p.total, samples: JSON.parse(p.samplesJson) as unknown[] });
+
+export async function fetchProductsPreview(platformId: number, filters: CpFilters): Promise<CpPreview> {
+  const r = await gql<{ customPlatformProductsPreview: RawPreview }>(
+    `query($platformId: Int!, $filters: CustomPlatformFiltersInput) {
+       customPlatformProductsPreview(platformId: $platformId, filters: $filters) { total samplesJson } }`,
+    { platformId, filters },
     A,
   );
-  const p = r.customPlatformProductsPreview;
-  return {
-    product: p.productJson ? JSON.parse(p.productJson) : null,
-    body: p.bodyJson ? JSON.parse(p.bodyJson) : null,
-  };
+  return preview(r.customPlatformProductsPreview);
+}
+
+export async function fetchFilterOptions(): Promise<CpFilterOptions> {
+  const r = await gql<{ customPlatformFilterOptions: CpFilterOptions }>(
+    `query { customPlatformFilterOptions { countries { value label } categories { value label } } }`,
+    {},
+    A,
+  );
+  return r.customPlatformFilterOptions;
 }
 
 export async function testProducts(platformId: number): Promise<{ run: CpRun; feed: CpFeed }> {

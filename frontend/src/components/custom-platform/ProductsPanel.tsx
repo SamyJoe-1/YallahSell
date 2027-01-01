@@ -10,6 +10,8 @@ import {
   PRODUCT_FIELDS,
   SKU_FIELDS,
   type CpFeed,
+  type CpFilterOptions,
+  type CpFilters,
   type CpMethod,
   type CpRun,
   type CustomPlatform,
@@ -17,6 +19,7 @@ import {
 } from "@/lib/api/customPlatform";
 import { cpApi } from "@/lib/api/cpApi";
 import { useCooldown } from "@/components/api-manager/TestButton";
+import { FeedFilters } from "./FeedFilters";
 import { bytes, card, input, label, when } from "./shared";
 
 const FIELD_LABEL: Record<string, string> = {
@@ -45,7 +48,7 @@ interface Sku {
   currency: string;
   variants: Record<string, string>;
 }
-interface Product {
+export interface Product {
   id: string;
   price: number | null;
   stock: number;
@@ -96,7 +99,9 @@ export function ProductsPanel({ platform, staff = true }: { platform: CustomPlat
   const api = React.useMemo(() => cpApi(staff), [staff]);
   const cool = useCooldown(!staff);
   const [feed, setFeed] = React.useState<CpFeed | null>(null);
-  const [product, setProduct] = React.useState<Product | null | undefined>(undefined);
+  const [filters, setFilters] = React.useState<CpFilters | null>(null);
+  const [options, setOptions] = React.useState<CpFilterOptions>({ countries: [], categories: [] });
+  const [preview, setPreview] = React.useState<{ key: string; samples: Product[]; total: number } | null>(null);
   const [runs, setRuns] = React.useState<CpRun[]>([]);
   const [method, setMethod] = React.useState<CpMethod>("POST");
   const [path, setPath] = React.useState("");
@@ -111,15 +116,16 @@ export function ProductsPanel({ platform, staff = true }: { platform: CustomPlat
     setMethod(f.method);
     setPath(f.path);
     setMapping(f.mapping);
+    setFilters(f.filters);
   };
 
   React.useEffect(() => {
     let live = true;
-    Promise.all([api.fetchProductsFeed(platform.id), api.fetchProductsPreview(platform.id), api.fetchProductsRuns(platform.id)])
-      .then(([f, p, r]) => {
+    Promise.all([api.fetchProductsFeed(platform.id), api.fetchFilterOptions(), api.fetchProductsRuns(platform.id)])
+      .then(([f, o, r]) => {
         if (!live) return;
         adopt(f);
-        setProduct((p.product as Product | null) ?? null);
+        setOptions(o);
         setRuns(r);
       })
       .catch((e) => live && setLoadErr(friendlyMessage(e).message));
@@ -127,6 +133,24 @@ export function ProductsPanel({ platform, staff = true }: { platform: CustomPlat
       live = false;
     };
   }, [platform.id, api]);
+
+  // What the filters send, saved or not. Keyed on their content: a save returns an equal copy.
+  const filterKey = filters && JSON.stringify(filters);
+  React.useEffect(() => {
+    if (!filterKey) return;
+    let live = true;
+    api
+      .fetchProductsPreview(platform.id, JSON.parse(filterKey) as CpFilters)
+      .then((p) => live && setPreview({ key: filterKey, samples: p.samples as Product[], total: p.total }))
+      .catch((e) => {
+        if (!live) return;
+        notify.error(friendlyMessage(e).message);
+        setPreview({ key: filterKey, samples: [], total: 0 });
+      });
+    return () => {
+      live = false;
+    };
+  }, [platform.id, api, filterKey]);
 
   // While a manual push runs, refresh the run log every 3s until the server says it is done.
   React.useEffect(() => {
@@ -147,15 +171,20 @@ export function ProductsPanel({ platform, staff = true }: { platform: CustomPlat
   }, [pushing, platform.id, api]);
 
   if (loadErr) return <p className="text-sm text-danger">{loadErr}</p>;
-  if (!feed || !mapping || product === undefined) return <p className="text-sm text-[var(--text-body)]">Loading…</p>;
+  if (!feed || !mapping || !filters) return <p className="text-sm text-[var(--text-body)]">Loading…</p>;
 
+  const product = preview?.samples[0] ?? null;
+  const previewing = preview?.key !== filterKey;
   const dirty =
-    method !== feed.method || path !== feed.path || JSON.stringify(mapping) !== JSON.stringify(feed.mapping);
+    method !== feed.method ||
+    path !== feed.path ||
+    JSON.stringify(mapping) !== JSON.stringify(feed.mapping) ||
+    filterKey !== JSON.stringify(feed.filters);
 
   const save = async (): Promise<CpFeed | null> => {
     setBusy("save");
     try {
-      const f = await api.saveProductsFeed(platform.id, method, path, mapping);
+      const f = await api.saveProductsFeed(platform.id, method, path, mapping, filters);
       adopt(f);
       return f;
     } catch (e) {
@@ -266,11 +295,13 @@ export function ProductsPanel({ platform, staff = true }: { platform: CustomPlat
         </div>
       </div>
 
+      <FeedFilters value={filters} onChange={setFilters} options={options} preview={preview} loading={previewing} />
+
       {/* Split: our product | their keys */}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={card}>
-          <h2 className="mb-3 font-semibold">Our product (first drop-shipping product)</h2>
-          {product ? <ProductView p={product} /> : <p className="text-sm text-[var(--text-body)]">No drop-shipping product found.</p>}
+          <h2 className="mb-3 font-semibold">Our product (first one)</h2>
+          {product ? <ProductView p={product} /> : <p className="text-sm text-[var(--text-body)]">{previewing ? "Loading…" : "No product matches the filters."}</p>}
         </div>
 
         <div className={card}>
@@ -296,7 +327,7 @@ export function ProductsPanel({ platform, staff = true }: { platform: CustomPlat
       <div className={card}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <h2 className="font-semibold">Request body</h2>
-          <span className="text-xs text-[var(--text-body)]">test = this one product · daily push / Push now = only the products that changed since the last push, 50 per request (everything on the first run)</span>
+          <span className="text-xs text-[var(--text-body)]">test = this one product · daily push / Push now = only the products that changed since the last push, 50 per request (everything on the first run or after the filters change)</span>
         </div>
         <pre className="max-h-80 overflow-auto rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-xs" dir="ltr">
           {product ? JSON.stringify(previewBody(product, mapping), null, 2) : "—"}
@@ -419,8 +450,8 @@ function ProductView({ p }: { p: Product }) {
               </tr>
             </thead>
             <tbody>
-              {p.skus.map((s) => (
-                <tr key={`${s.country}-${s.sku}`} className="border-t border-[var(--border)]">
+              {p.skus.map((s, i) => (
+                <tr key={i} className="border-t border-[var(--border)]">
                   <td className="py-1" dir="ltr">{s.sku}</td>
                   <td>
                     {Object.keys(s.variants ?? {}).length === 0

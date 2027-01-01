@@ -8,16 +8,21 @@ import {
   R,
   feed,
   hook,
+  preview,
   type CpDelivery,
   type CpFeed,
+  type CpFilterOptions,
+  type CpFilters,
   type CpHook,
   type CpHookTest,
   type CpMethod,
+  type CpPreview,
   type CpRun,
   type FieldMapping,
   type CustomPlatform,
   type RawFeed,
   type RawHook,
+  type RawPreview,
 } from "./customPlatform";
 
 /**
@@ -165,14 +170,23 @@ export async function fetchMyApiLogs(page: number): Promise<{ rows: ApiLogRow[];
   return r.apiManagerLogs;
 }
 
-export async function fetchMyProductsPreview(platformId: number): Promise<{ product: unknown | null; body: unknown | null }> {
-  const r = await gql<{ apiManagerProductsPreview: { productJson: string | null; bodyJson: string | null } }>(
-    `query($platformId: Int!) { apiManagerProductsPreview(platformId: $platformId) { productJson bodyJson } }`,
-    { platformId },
+export async function fetchMyProductsPreview(platformId: number, filters: CpFilters): Promise<CpPreview> {
+  const r = await gql<{ apiManagerProductsPreview: RawPreview }>(
+    `query($platformId: Int!, $filters: CustomPlatformFiltersInput) {
+       apiManagerProductsPreview(platformId: $platformId, filters: $filters) { total samplesJson } }`,
+    { platformId, filters },
     A,
   );
-  const p = r.apiManagerProductsPreview;
-  return { product: p.productJson ? JSON.parse(p.productJson) : null, body: p.bodyJson ? JSON.parse(p.bodyJson) : null };
+  return preview(r.apiManagerProductsPreview);
+}
+
+export async function fetchMyFilterOptions(): Promise<CpFilterOptions> {
+  const r = await gql<{ apiManagerFilterOptions: CpFilterOptions }>(
+    `query { apiManagerFilterOptions { countries { value label } categories { value label } } }`,
+    {},
+    A,
+  );
+  return r.apiManagerFilterOptions;
 }
 
 export async function fetchMyProductsRuns(platformId: number): Promise<CpRun[]> {
@@ -189,10 +203,11 @@ export async function saveMyProductsFeed(
   method: CpMethod,
   path: string,
   mapping: FieldMapping,
+  filters: CpFilters,
 ): Promise<CpFeed> {
   const r = await gql<{ apiManagerSaveProductsFeed: RawFeed }>(
     `mutation($input: CustomPlatformFeedInput!) { apiManagerSaveProductsFeed(input: $input) { ${F} } }`,
-    { input: { platformId, method, path, mappingJson: JSON.stringify(mapping) } },
+    { input: { platformId, method, path, mappingJson: JSON.stringify(mapping), filters } },
     A,
   );
   return feed(r.apiManagerSaveProductsFeed);

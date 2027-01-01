@@ -161,14 +161,18 @@ export class ApiManagerService {
     return this.platforms.test(platformId);
   }
 
-  async saveFeed(me: bigint, platformId: number, i: { method: 'POST' | 'PUT' | 'PATCH'; path: string; mapping: unknown }) {
+  async saveFeed(me: bigint, platformId: number, i: { method: 'POST' | 'PUT' | 'PATCH'; path: string; mapping: unknown; filters?: unknown }) {
     await this.assertMine(me, platformId);
     return this.platforms.saveFeed(platformId, 'products', i);
   }
 
-  async preview(me: bigint, platformId: number) {
+  async preview(me: bigint, platformId: number, filters?: unknown) {
     await this.assertMine(me, platformId);
-    return this.platforms.preview(platformId);
+    return this.platforms.preview(platformId, filters);
+  }
+
+  filterOptions() {
+    return this.platforms.filterOptions();
   }
 
   async runs(me: bigint, platformId: number, limit: number) {

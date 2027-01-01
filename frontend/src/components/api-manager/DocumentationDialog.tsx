@@ -266,6 +266,7 @@ X-Yallahsell-Signature: v1=9f2c…(hex)
 X-Api-Key: <your credential from Settings>`}</Code>
             <ul className="list-disc ps-6">
               <li><b>Daily push ON/OFF</b> — shown here, switched by our team (it only turns on after a successful test).</li>
+              <li><b>Filters</b> — choose which products we send (search, type, country, category, availability). With no filter we send every drop-shipping product. After a change, the next push sends all matching products again. Products you already received that no longer match stay on your side and get no more updates.</li>
               <li><b>Send test request</b> — sends a small sample to your endpoint right now so you can check it works.</li>
             </ul>
           </Section>

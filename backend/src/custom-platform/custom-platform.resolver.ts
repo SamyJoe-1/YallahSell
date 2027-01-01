@@ -19,6 +19,8 @@ import {
   CustomPlatformIdArgs,
   CustomPlatformInput,
   CustomPlatformModel,
+  CustomPlatformFilterOptionsModel,
+  CustomPlatformPreviewArgs,
   CustomPlatformPreviewModel,
   CustomPlatformRunModel,
   CustomPlatformRunsArgs,
@@ -37,11 +39,21 @@ export const feedModel = (f: Feed): CustomPlatformFeedModel => ({
   path: f.path,
   url: f.url,
   mappingJson: JSON.stringify(f.mapping),
+  filters: f.filters,
   enabled: f.enabled,
   tested: f.tested,
   testedAt: f.testedAt,
   lastRunAt: f.lastRunAt,
   lastRunOk: f.lastRunOk,
+});
+
+export const previewModel = (
+  p: Awaited<ReturnType<CustomPlatformService['preview']>>,
+): CustomPlatformPreviewModel => ({
+  productJson: p.product ? JSON.stringify(p.product) : null,
+  bodyJson: p.body ? JSON.stringify(p.body) : null,
+  total: p.total,
+  samplesJson: JSON.stringify(p.samples),
 });
 
 export const runModel = (r: Run): CustomPlatformRunModel => ({ ...r });
@@ -148,7 +160,12 @@ export class CustomPlatformResolver {
       throw AppException.validation('Mapping is not valid JSON.');
     }
     return feedModel(
-      await this.svc.saveFeed(i.platformId, 'products', { method: i.method, path: i.path, mapping }),
+      await this.svc.saveFeed(i.platformId, 'products', {
+        method: i.method,
+        path: i.path,
+        mapping,
+        filters: i.filters,
+      }),
     );
   }
 
@@ -160,12 +177,13 @@ export class CustomPlatformResolver {
   }
 
   @Query(() => CustomPlatformPreviewModel)
-  async customPlatformProductsPreview(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformPreviewModel> {
-    const p = await this.svc.preview(a.platformId);
-    return {
-      productJson: p.product ? JSON.stringify(p.product) : null,
-      bodyJson: p.body ? JSON.stringify(p.body) : null,
-    };
+  async customPlatformProductsPreview(@Args() a: CustomPlatformPreviewArgs): Promise<CustomPlatformPreviewModel> {
+    return previewModel(await this.svc.preview(a.platformId, a.filters));
+  }
+
+  @Query(() => CustomPlatformFilterOptionsModel)
+  customPlatformFilterOptions(): Promise<CustomPlatformFilterOptionsModel> {
+    return this.svc.filterOptions();
   }
 
   @Mutation(() => CustomPlatformTestResultModel)

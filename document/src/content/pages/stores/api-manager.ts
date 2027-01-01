@@ -243,6 +243,7 @@ X-Api-Key: <your credential from Settings>`,
       kind: "list",
       items: [
         { en: "**Daily push ON/OFF** — shown here, switched by our team (it only turns on after a successful test).", ar: "**الإرسال اليومي مفعّل/متوقف** — يظهر هنا ويبدّله فريقنا (لا يعمل إلا بعد اختبار ناجح)." },
+        { en: "**Filters** — choose which products we send: search, type (Dropshipping, your own Services, or All), country, category and availability. With no filter we send every drop-shipping product. Press **Preview** to see a sample, then **Save**. After you change the filters, the next push sends all matching products again. Products you already received that no longer match stay on your side and get no more updates.", ar: "**الفلاتر** — اختر المنتجات التي نرسلها: البحث، النوع (دروب شيبينج أو خدماتك أنت أو الكل)، الدولة، الفئة والتوفر. بدون فلتر نرسل جميع منتجات الدروب شيبينج. اضغط **Preview** لترى عينة ثم **Save**. بعد تغيير الفلاتر يرسل الإرسال التالي كل المنتجات المطابقة من جديد. المنتجات التي وصلتك سابقًا ولم تعد مطابقة تبقى لديك ولا تصلها تحديثات." },
         { en: "**Send test request** — sends a small sample to your endpoint right now so you can check it works.", ar: "**إرسال طلب تجريبي** — يرسل عينة صغيرة إلى نقطة الاتصال فورًا لتتأكد من أنها تعمل." },
       ],
     },

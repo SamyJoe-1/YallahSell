@@ -12,6 +12,8 @@ import {
   CustomPlatformFeedInput,
   CustomPlatformHookInput,
   CustomPlatformHookModel,
+  CustomPlatformFilterOptionsModel,
+  CustomPlatformPreviewArgs,
   CustomPlatformPreviewModel,
   CustomPlatformRunModel,
   CustomPlatformHookTestModel,
@@ -20,7 +22,7 @@ import {
   CustomPlatformTestResultModel,
 } from '../custom-platform/custom-platform.models';
 import { AppException } from '../common/errors/app.exception';
-import { feedModel, hookModel, runModel } from '../custom-platform/custom-platform.resolver';
+import { feedModel, hookModel, previewModel, runModel } from '../custom-platform/custom-platform.resolver';
 import {
   ApiManagerLogsArgs,
   ApiManagerOverviewModel,
@@ -102,16 +104,17 @@ export class ApiManagerResolver {
     } catch {
       throw AppException.validation('Mapping is not valid JSON.');
     }
-    return feedModel(await this.svc.saveFeed(me.id, i.platformId, { method: i.method, path: i.path, mapping }));
+    return feedModel(await this.svc.saveFeed(me.id, i.platformId, { method: i.method, path: i.path, mapping, filters: i.filters }));
   }
 
   @Query(() => CustomPlatformPreviewModel)
-  async apiManagerProductsPreview(@Args() a: ApiManagerPlatformArgs, @CurrentUser() me: AuthContextUser) {
-    const p = await this.svc.preview(me.id, a.platformId);
-    return {
-      productJson: p.product ? JSON.stringify(p.product) : null,
-      bodyJson: p.body ? JSON.stringify(p.body) : null,
-    };
+  async apiManagerProductsPreview(@Args() a: CustomPlatformPreviewArgs, @CurrentUser() me: AuthContextUser) {
+    return previewModel(await this.svc.preview(me.id, a.platformId, a.filters));
+  }
+
+  @Query(() => CustomPlatformFilterOptionsModel)
+  apiManagerFilterOptions(): Promise<CustomPlatformFilterOptionsModel> {
+    return this.svc.filterOptions();
   }
 
   @Query(() => [CustomPlatformRunModel])

@@ -1,0 +1,9 @@
+# Docs that .gitignore keeps out of git but the knowledge graph should read.
+# Only graphify reads this file. The rest of /docs stays out.
+!/CLAUDE.md
+!/frontend/CLAUDE.md
+!/docs
+/docs/*
+!/docs/DOCKER.md
+!/docs/IMAGE_SEARCH.md
+!/docs/CACHE_MANAGEMENT.md

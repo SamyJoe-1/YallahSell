@@ -15,6 +15,7 @@ export const cpApi = (staff: boolean) =>
     ? {
         fetchProductsFeed: admin.fetchProductsFeed,
         fetchProductsPreview: admin.fetchProductsPreview,
+        fetchFilterOptions: admin.fetchFilterOptions,
         fetchProductsPushing: admin.fetchProductsPushing,
         fetchProductsRuns: admin.fetchProductsRuns,
         pushProductsNow: admin.pushProductsNow,
@@ -30,6 +31,7 @@ export const cpApi = (staff: boolean) =>
     : {
         fetchProductsFeed: mine.fetchMyProductsFeed,
         fetchProductsPreview: mine.fetchMyProductsPreview,
+        fetchFilterOptions: mine.fetchMyFilterOptions,
         fetchProductsPushing: async (_id: number): Promise<boolean> => false,
         fetchProductsRuns: mine.fetchMyProductsRuns,
         pushProductsNow: (_id: number): Promise<never> => staffOnly(),

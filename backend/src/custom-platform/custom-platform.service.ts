@@ -9,7 +9,14 @@ import { deriveSecret, open, seal, secretBoxReady } from '../common/crypto/secre
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, safeRequest, signBody } from '../common/net/outbound';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Locale } from '../catalog/catalog.models';
-import { CustomPlatformSource } from './custom-platform.source';
+import { CustomPlatformSource, type FeedScope } from './custom-platform.source';
+import {
+  filterTag,
+  normaliseFilters,
+  passesAvailability,
+  tagHash,
+  type FeedFilters,
+} from './custom-platform.filters';
 import {
   buildBody,
   mapProduct,
@@ -54,6 +61,7 @@ export interface Feed {
   path: string;
   url: string;
   mapping: FieldMapping;
+  filters: FeedFilters;
   enabled: boolean;
   /** The current config is the one that passed the test. */
   tested: boolean;
@@ -106,6 +114,7 @@ interface FeedRow {
   method: HttpMethod;
   path: string;
   mapping_json: unknown;
+  filters_json: unknown;
   tested_hash: string | null;
   tested_at: Date | null;
   enabled: number | boolean;
@@ -138,6 +147,8 @@ export class CustomPlatformService {
   static readonly BATCH_SIZE = 50;
   /** Pause between two batches to the same platform (rate-limit friendly). */
   static readonly BATCH_GAP_MS = 1_000;
+  /** Products shown in the preview. */
+  static readonly SAMPLE_SIZE = 10;
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -309,7 +320,7 @@ export class CustomPlatformService {
 
   private async feedRow(platformId: number, kind: FeedKind): Promise<FeedRow> {
     const rows = await this.db.$queryRaw<FeedRow[]>`
-      SELECT id, platform_id, kind, method, path, mapping_json, tested_hash, tested_at,
+      SELECT id, platform_id, kind, method, path, mapping_json, filters_json, tested_hash, tested_at,
              enabled, last_run_at, last_run_ok
         FROM custom_platform_feeds WHERE platform_id = ${platformId} AND kind = ${kind}`;
     if (!rows[0]) throw AppException.notFound('Feed not found');
@@ -325,6 +336,14 @@ export class CustomPlatformService {
     }
   }
 
+  private filtersOf(r: FeedRow): FeedFilters {
+    return normaliseFilters(typeof r.filters_json === 'string' ? JSON.parse(r.filters_json) : r.filters_json);
+  }
+
+  private scopeOf(p: PlatformRow, filters: FeedFilters): FeedScope {
+    return { locale: p.locale, merchantId: p.marketer_id ?? null, filters };
+  }
+
   private toFeed(p: PlatformRow, r: FeedRow): Feed {
     const mapping = this.mappingOf(r);
     const cur = this.hashOf(p, { method: r.method, path: r.path, mapping });
@@ -336,6 +355,7 @@ export class CustomPlatformService {
       path: r.path,
       url: feedUrl(p.base_url, r.path),
       mapping,
+      filters: this.filtersOf(r),
       enabled: truthy(r.enabled),
       tested: r.tested_hash === cur,
       testedAt: r.tested_at,
@@ -350,11 +370,14 @@ export class CustomPlatformService {
     return this.toFeed(p, await this.feedRow(platformId, kind));
   }
 
-  /** Save method/path/mapping. A changed config is no longer tested → off. */
+  /**
+   * Save method/path/mapping. A changed config is no longer tested → off. The filters pick
+   * WHICH products go, not how they look or where, so they need no new test. Left out = kept.
+   */
   async saveFeed(
     platformId: number,
     kind: FeedKind,
-    input: { method: HttpMethod; path: string; mapping: unknown },
+    input: { method: HttpMethod; path: string; mapping: unknown; filters?: unknown },
   ): Promise<Feed> {
     if (kind !== 'products') throw AppException.validation('Coming soon.');
     let mapping: FieldMapping;
@@ -366,9 +389,13 @@ export class CustomPlatformService {
     }
     const path = input.path.trim();
     if (path.length > 500) throw AppException.validation('Path is too long.');
+    const filters = normaliseFilters(input.filters);
+    const setFilters = input.filters
+      ? Prisma.sql`, filters_json = ${filterTag(filters) ? JSON.stringify(filters) : null}`
+      : Prisma.empty;
     await this.db.$executeRaw`
       UPDATE custom_platform_feeds
-         SET method = ${input.method}, path = ${path}, mapping_json = ${JSON.stringify(mapping)}
+         SET method = ${input.method}, path = ${path}, mapping_json = ${JSON.stringify(mapping)}${setFilters}
        WHERE platform_id = ${platformId} AND kind = ${kind}`;
     await this.reconcileEnabled(platformId);
     return this.feed(platformId, kind);
@@ -378,7 +405,7 @@ export class CustomPlatformService {
   private async reconcileEnabled(platformId: number): Promise<void> {
     const p = await this.platformRow(platformId);
     const feeds = await this.db.$queryRaw<FeedRow[]>`
-      SELECT id, platform_id, kind, method, path, mapping_json, tested_hash, tested_at,
+      SELECT id, platform_id, kind, method, path, mapping_json, filters_json, tested_hash, tested_at,
              enabled, last_run_at, last_run_ok
         FROM custom_platform_feeds WHERE platform_id = ${platformId} AND enabled = 1`;
     for (const f of feeds) {
@@ -406,11 +433,35 @@ export class CustomPlatformService {
 
   // ── preview / test / push ─────────────────────────────────────────────────
 
-  async preview(platformId: number): Promise<{ product: CanonicalProduct | null; body: unknown }> {
+  /** What would be sent with `filters` (not saved yet), or with the saved ones. */
+  async preview(
+    platformId: number,
+    filters?: unknown,
+  ): Promise<{ product: CanonicalProduct | null; body: unknown; total: number; samples: CanonicalProduct[] }> {
     const p = await this.platformRow(platformId);
     const f = this.toFeed(p, await this.feedRow(platformId, 'products'));
-    const product = await this.source.first(p.locale);
-    return { product, body: product ? buildBody([product], f.mapping) : null };
+    const scope = this.scopeOf(p, filters ? normaliseFilters(filters) : f.filters);
+    const [samples, total] = await Promise.all([
+      this.source.sample(scope, CustomPlatformService.SAMPLE_SIZE),
+      this.source.count(scope),
+    ]);
+    const product = samples[0] ?? null;
+    return { product, body: product ? buildBody([product], f.mapping) : null, total, samples };
+  }
+
+  /** Choices for the country and category filters. */
+  async filterOptions(): Promise<{
+    countries: { value: string; label: string }[];
+    categories: { value: string; label: string }[];
+  }> {
+    const [countries, categories] = await Promise.all([
+      this.db.country.findMany({ where: { active: true }, orderBy: { nameEn: 'asc' }, select: { code: true, nameEn: true } }),
+      this.db.category.findMany({ where: { deletedAt: null }, orderBy: { nameEn: 'asc' }, select: { id: true, nameEn: true } }),
+    ]);
+    return {
+      countries: countries.map((c) => ({ value: c.code, label: c.nameEn })),
+      categories: categories.map((c) => ({ value: String(c.id), label: c.nameEn })),
+    };
   }
 
   /** Sends ONE product. Success stamps the config hash → may be enabled. */
@@ -418,8 +469,8 @@ export class CustomPlatformService {
     const p = await this.platformRow(platformId);
     const row = await this.feedRow(platformId, 'products');
     const f = this.toFeed(p, row);
-    const product = await this.source.first(p.locale);
-    if (!product) throw AppException.validation('There is no drop-shipping product to test with.');
+    const [product] = await this.source.sample(this.scopeOf(p, f.filters), 1);
+    if (!product) throw AppException.validation('No product matches the filters, so there is nothing to test with.');
     const body = JSON.stringify(buildBody([product], f.mapping));
     const res = await this.send(p, f, body, CustomPlatformService.TEST_TIMEOUT_MS, 1);
     const run = await this.logRun(f.id, 'test', [product], Buffer.byteLength(body), res, body);
@@ -463,7 +514,7 @@ export class CustomPlatformService {
 
   private async doPush(feedId: number, manual: boolean): Promise<Run | null> {
     const rows = await this.db.$queryRaw<(FeedRow & { deleted_at: Date | null })[]>`
-      SELECT f.id, f.platform_id, f.kind, f.method, f.path, f.mapping_json, f.tested_hash,
+      SELECT f.id, f.platform_id, f.kind, f.method, f.path, f.mapping_json, f.filters_json, f.tested_hash,
              f.tested_at, f.enabled, f.last_run_at, f.last_run_ok, p.deleted_at
         FROM custom_platform_feeds f JOIN custom_platforms p ON p.id = f.platform_id
        WHERE f.id = ${feedId}`;
@@ -475,7 +526,7 @@ export class CustomPlatformService {
       await this.db.$executeRaw`UPDATE custom_platform_feeds SET enabled = 0 WHERE id = ${f.id}`;
       return null;
     }
-    const all = await this.source.all(p.locale);
+    const all = await this.source.all(this.scopeOf(p, f.filters));
     // Delta: only products whose mapped payload differs from what the other side
     // last accepted. No stored rows for this feed = first push = everything.
     const prev = await this.pushedHashes(f.id);
@@ -490,12 +541,15 @@ export class CustomPlatformService {
       sku: { ...f.mapping.sku, ...Object.fromEntries(ADDED_SKU_FIELDS.map((k) => [k, ''])) },
     };
     const sha = (v: unknown): string => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+    // The filters are part of the hash: changing them sends every matching product again.
+    const tag = filterTag(f.filters);
     const hashes = new Map<number, string>();
     const changed = all.filter((prod) => {
-      const h = sha(mapProduct(prod, base));
-      hashes.set(Number(prod.id), h);
       const old = prev.get(Number(prod.id));
-      return old !== h && old !== sha(mapProduct(prod, f.mapping));
+      if (!passesAvailability(prod.stock, f.filters, old)) return false;
+      const h = tagHash(tag, sha(mapProduct(prod, base)));
+      hashes.set(Number(prod.id), h);
+      return old !== h && old !== tagHash(tag, sha(mapProduct(prod, f.mapping)));
     });
     if (changed.length === 0) {
       return this.logRun(f.id, 'cron', [], 0, {

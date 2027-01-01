@@ -1,11 +1,13 @@
 import { ArgsType, Field, InputType, Int, ObjectType } from '@nestjs/graphql';
 import {
   ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -13,6 +15,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Locale } from '../catalog/catalog.models';
+import { FEED_AVAILABILITY, FEED_TYPES, type FeedFilters } from './custom-platform.filters';
 
 @ObjectType('CustomPlatformHeader')
 export class CustomPlatformHeaderModel {
@@ -36,6 +39,17 @@ export class CustomPlatformModel {
   @Field(() => Date) createdAt!: Date;
 }
 
+@ObjectType('CustomPlatformFilters')
+export class CustomPlatformFiltersModel {
+  @Field() search!: string;
+  /** dropshipping | services (the store merchant's own) | all */
+  @Field() type!: string;
+  @Field(() => [String]) countries!: string[];
+  @Field(() => [Int]) categoryIds!: number[];
+  /** any | yes (has stock) | no (sold out) */
+  @Field() availability!: string;
+}
+
 @ObjectType('CustomPlatformFeed')
 export class CustomPlatformFeedModel {
   @Field(() => Int) id!: number;
@@ -47,6 +61,7 @@ export class CustomPlatformFeedModel {
   @Field() url!: string;
   /** JSON: {wrapper, product:{our→their}, sku:{our→their}}. */
   @Field() mappingJson!: string;
+  @Field(() => CustomPlatformFiltersModel) filters!: CustomPlatformFiltersModel;
   @Field() enabled!: boolean;
   /** The current settings are the ones that passed the last test. */
   @Field() tested!: boolean;
@@ -78,6 +93,22 @@ export class CustomPlatformPreviewModel {
   @Field(() => String, { nullable: true }) productJson!: string | null;
   /** JSON of the body the test would send. */
   @Field(() => String, { nullable: true }) bodyJson!: string | null;
+  /** How many products the filters send. */
+  @Field(() => Int) total!: number;
+  /** JSON array of the first few of them, same shape as `productJson`. */
+  @Field() samplesJson!: string;
+}
+
+@ObjectType('CustomPlatformFilterOption')
+export class CustomPlatformFilterOptionModel {
+  @Field() value!: string;
+  @Field() label!: string;
+}
+
+@ObjectType('CustomPlatformFilterOptions')
+export class CustomPlatformFilterOptionsModel {
+  @Field(() => [CustomPlatformFilterOptionModel]) countries!: CustomPlatformFilterOptionModel[];
+  @Field(() => [CustomPlatformFilterOptionModel]) categories!: CustomPlatformFilterOptionModel[];
 }
 
 @ObjectType('CustomPlatformTestResult')
@@ -107,12 +138,27 @@ export class CustomPlatformInput {
   headers!: CustomPlatformHeaderInput[];
 }
 
+@InputType('CustomPlatformFiltersInput')
+export class CustomPlatformFiltersInput implements FeedFilters {
+  @Field() @IsString() @MaxLength(100) search!: string;
+  @Field(() => String) @IsIn(FEED_TYPES) type!: FeedFilters['type'];
+  @Field(() => [String]) @IsArray() @ArrayMaxSize(50) @Matches(/^[A-Za-z]{2}$/, { each: true }) countries!: string[];
+  @Field(() => [Int]) @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) @Min(1, { each: true }) categoryIds!: number[];
+  @Field(() => String) @IsIn(FEED_AVAILABILITY) availability!: FeedFilters['availability'];
+}
+
 @InputType('CustomPlatformFeedInput')
 export class CustomPlatformFeedInput {
   @Field(() => Int) @IsInt() @Min(1) platformId!: number;
   @Field() @IsIn(['POST', 'PUT', 'PATCH']) method!: 'POST' | 'PUT' | 'PATCH';
   @Field() @IsString() @MaxLength(500) path!: string;
   @Field() @IsString() @MaxLength(5000) mappingJson!: string;
+  /** Left out = the saved filters stay. */
+  @Field(() => CustomPlatformFiltersInput, { nullable: true })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CustomPlatformFiltersInput)
+  filters?: CustomPlatformFiltersInput;
 }
 
 @ObjectType('CustomPlatformHook')
@@ -166,6 +212,16 @@ export class CustomPlatformHookInput {
 @ArgsType()
 export class CustomPlatformIdArgs {
   @Field(() => Int) @IsInt() @Min(1) platformId!: number;
+}
+
+@ArgsType()
+export class CustomPlatformPreviewArgs extends CustomPlatformIdArgs {
+  /** Filters not saved yet; left out = the saved ones. */
+  @Field(() => CustomPlatformFiltersInput, { nullable: true })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CustomPlatformFiltersInput)
+  filters?: CustomPlatformFiltersInput;
 }
 
 @ArgsType()

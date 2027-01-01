@@ -2313,6 +2313,7 @@ type CustomPlatformDelivery {
 
 type CustomPlatformFeed {
   enabled: Boolean!
+  filters: CustomPlatformFilters!
   id: Int!
   kind: String!
   lastRunAt: DateTime
@@ -2327,10 +2328,37 @@ type CustomPlatformFeed {
 }
 
 input CustomPlatformFeedInput {
+  filters: CustomPlatformFiltersInput
   mappingJson: String!
   method: String!
   path: String!
   platformId: Int!
+}
+
+type CustomPlatformFilterOption {
+  label: String!
+  value: String!
+}
+
+type CustomPlatformFilterOptions {
+  categories: [CustomPlatformFilterOption!]!
+  countries: [CustomPlatformFilterOption!]!
+}
+
+type CustomPlatformFilters {
+  availability: String!
+  categoryIds: [Int!]!
+  countries: [String!]!
+  search: String!
+  type: String!
+}
+
+input CustomPlatformFiltersInput {
+  availability: String!
+  categoryIds: [Int!]!
+  countries: [String!]!
+  search: String!
+  type: String!
 }
 
 type CustomPlatformHeader {
@@ -2384,6 +2412,8 @@ input CustomPlatformInput {
 type CustomPlatformPreview {
   bodyJson: String
   productJson: String
+  samplesJson: String!
+  total: Int!
 }
 
 type CustomPlatformRun {
@@ -6734,12 +6764,13 @@ type Query {
   allCountries: [Country!]!
   apiAccessKeys(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, enabled: Boolean, ids: [ID!], marketplace: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ApiAccessKeyPage!
   apiAccessLogs(id: ID!, page: Int! = 1, perPage: Int! = 25, status: Int): ApiAccessLogPage!
+  apiManagerFilterOptions: CustomPlatformFilterOptions!
   apiManagerHook(platformId: Int!): CustomPlatformHook!
   apiManagerHookDeliveries(limit: Int, platformId: Int!): [CustomPlatformDelivery!]!
   apiManagerLogs(page: Int! = 1, perPage: Int! = 25, status: Int): ApiAccessLogPage!
   apiManagerOverview: ApiManagerOverview!
   apiManagerProductsFeed(platformId: Int!): CustomPlatformFeed!
-  apiManagerProductsPreview(platformId: Int!): CustomPlatformPreview!
+  apiManagerProductsPreview(filters: CustomPlatformFiltersInput, platformId: Int!): CustomPlatformPreview!
   apiManagerProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
   apiManagerSigningSecret(platformId: Int!): String!
   appLogDays(section: String): [String!]!
@@ -6851,10 +6882,11 @@ type Query {
   countries: [Country!]!
   crossSellBoard(merchantKey: ID!, onlySelected: Boolean, search: String, sourceSkuId: ID!): CrossSellBoardModel!
   customPlatform(platformId: Int!): CustomPlatform!
+  customPlatformFilterOptions: CustomPlatformFilterOptions!
   customPlatformHook(platformId: Int!): CustomPlatformHook!
   customPlatformHookDeliveries(limit: Int, platformId: Int!): [CustomPlatformDelivery!]!
   customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!
-  customPlatformProductsPreview(platformId: Int!): CustomPlatformPreview!
+  customPlatformProductsPreview(filters: CustomPlatformFiltersInput, platformId: Int!): CustomPlatformPreview!
   customPlatformProductsPushing(platformId: Int!): Boolean!
   customPlatformProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
   customPlatformSigningSecret(platformId: Int!): String!
