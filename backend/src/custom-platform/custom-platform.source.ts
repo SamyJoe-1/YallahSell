@@ -35,6 +35,9 @@ interface SkuRow {
 /** A Services SKU has no storefront number: its stock is the real one. */
 const STOCK = Prisma.sql`IF(s.sale_type = 'wholesale', s.stock, s.virtual_stock)`;
 
+/** The SKUs are a second read: they can be switched off after the product was picked. */
+const hasSkus = (p: CanonicalProduct): boolean => p.skus.length > 0;
+
 /** One store's view of the catalogue: its language, its merchant and its filters. */
 export interface FeedScope {
   locale: Locale;
@@ -67,8 +70,8 @@ export class CustomPlatformSource {
   ) {}
 
   /** The first `limit` products these filters send — the preview and the test request. */
-  sample(scope: FeedScope, limit: number): Promise<CanonicalProduct[]> {
-    return this.page(this.where(scope, true), scope, 0, limit);
+  async sample(scope: FeedScope, limit: number): Promise<CanonicalProduct[]> {
+    return (await this.page(this.where(scope, true), scope, 0, limit)).filter(hasSkus);
   }
 
   /** How many products these filters send. */
@@ -88,7 +91,7 @@ export class CustomPlatformSource {
     let after = 0;
     for (;;) {
       const items = await this.page(where, scope, after, CustomPlatformSource.BATCH);
-      out.push(...items);
+      out.push(...items.filter(hasSkus));
       if (items.length < CustomPlatformSource.BATCH) return out;
       after = Number(items[items.length - 1].id);
     }
