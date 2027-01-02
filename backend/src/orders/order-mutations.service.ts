@@ -33,6 +33,8 @@ import {
 } from './order-apply.service';
 import { withDeadlockRetry } from '../common/db/retry-transaction';
 import {
+  agentLocked,
+  type AgentLockRow,
   canAdvanceDispatch,
   canGoBackToPending,
   canTransition,
@@ -1331,11 +1333,12 @@ export class OrderMutationsService {
   /**
    * Set (or clear) the OPERATOR of a batch of orders — `orders.agent_id`.
    *
-   * ONE `updateMany`, no read-then-write: assignment has no per-order
-   * precondition to race on and a re-assign is a legitimate correction, so the
-   * last writer wins by design. No transaction either — a partial success
-   * across 200 ids just means the caller re-ticks the stragglers, which is
-   * cheaper than holding a write lock over the batch.
+   * From Confirmed on, an agent already set is locked (`agentLocked`): those
+   * orders are skipped and the rest go through. The rows are locked while
+   * deciding, so an order confirmed at the same moment, or two people setting
+   * the first agent together, cannot slip past the rule.
+   *
+   * Returns how many orders were written; the caller reads the gap as skipped.
    *
    * Gated at the resolver on `orders.viewAll` (assigning work is a supervisory
    * act), which is why this does not re-scope the id set.
@@ -1355,30 +1358,46 @@ export class OrderMutationsService {
     const targetLabel =
       agentId === null ? null : await this.actorLabels.labelFor(agentId);
 
-    const affected = await this.db.order.updateMany({
-      where: { id: { in: orderIds }, deletedAt: null },
-      // `assigned_at` tracks `agent_id`: stamped now when an operator is set,
-      // cleared with the operator when it is removed (027). The queue's Agent
-      // column reads it as the date under the name.
-      data: { agentId, assignedAt: agentId === null ? null : new Date() },
-    });
+    const ids = await withDeadlockRetry(
+      () =>
+        this.db.$transaction(async (tx) => {
+          const rows = await tx.$queryRaw<Array<AgentLockRow & { id: bigint }>>`
+            SELECT id, status, agent_id, confirmed_at, wfd_at FROM orders
+             WHERE id IN (${Prisma.join(orderIds)}) AND deleted_at IS NULL
+             ORDER BY id FOR UPDATE`;
+          const open = rows.filter((o) => !agentLocked(o)).map((o) => o.id);
+          if (open.length > 0) {
+            await tx.order.updateMany({
+              where: { id: { in: open } },
+              // `assigned_at` tracks `agent_id`: stamped now when an operator is
+              // set, cleared with the operator when it is removed (027). The
+              // queue's Agent column reads it as the date under the name.
+              data: {
+                agentId,
+                assignedAt: agentId === null ? null : new Date(),
+              },
+            });
+          }
+          return open;
+        }),
+      'assign',
+    );
+    if (ids.length === 0) return 0;
 
     // Each touched order's document carries `agentId`, so drop them all; the
     // queue's own 30s window covers the list side (see `invalidate`).
-    await this.invalidateMany(orderIds, false);
+    await this.invalidateMany(ids, false);
     // Assignment moves `agent_id` and `assigned_at` — both are Reports filter
     // dimensions (agent filter, ASSIGNED date-type), so orphan the reports too.
-    if (affected.count > 0) {
-      void noteOrderAssignee(this.cache, agentId);
-      void this.cache.bumpVersion(REPORTS_CACHE_NS);
-      void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
-      void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
-    }
+    void noteOrderAssignee(this.cache, agentId);
+    void this.cache.bumpVersion(REPORTS_CACHE_NS);
+    void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+    void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
 
     // One timeline entry per order — an agent opening one order must see "you
     // were assigned this" on its own history, not a batch summary filed
     // against a sibling.
-    for (const id of orderIds) {
+    for (const id of ids) {
       this.activity.record({
         action: 'order.assigned',
         entityType: 'order',
@@ -1394,7 +1413,7 @@ export class OrderMutationsService {
       });
     }
 
-    return affected.count;
+    return ids.length;
   }
 
   /**

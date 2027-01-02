@@ -3866,7 +3866,7 @@ type Mutation {
   apiManagerTestProducts(platformId: Int!): CustomPlatformTestResult!
 
   """
-  Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
+  Assign (or clear, with a null agentId) the operator on one or more orders. From Confirmed on, an operator already set is locked and that order is skipped. Returns rows changed.
   """
   assignOrders(input: AssignOrdersInput!): Int!
   attachAgencyMerchants(input: AgencyMembersInput!): AgencyAttachResult!

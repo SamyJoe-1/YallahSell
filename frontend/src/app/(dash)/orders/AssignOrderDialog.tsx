@@ -75,11 +75,15 @@ export function AssignOrderDialog({ open, orderIds, onClose, onDone }: Props) {
     setBusy(true);
     assignOrders(orderIds, clear ? null : agentId)
       .then((n) => {
-        notify.success(
-          clear
-            ? t("orders.assignCleared", { n })
-            : t("orders.assignDone", { n }),
-        );
+        if (n > 0) {
+          notify.success(
+            clear
+              ? t("orders.assignCleared", { n })
+              : t("orders.assignDone", { n }),
+          );
+        }
+        // Confirmed and later orders keep their agent; the server skips them.
+        if (n < count) notify.warning(t("orders.assignLocked", { n: count - n }));
         onDone();
         onClose();
       })

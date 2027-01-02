@@ -771,7 +771,7 @@ export class OrdersResolver {
    */
   @Mutation(() => Int, {
     description:
-      'Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.',
+      'Assign (or clear, with a null agentId) the operator on one or more orders. From Confirmed on, an operator already set is locked and that order is skipped. Returns rows changed.',
   })
   @Permissions('orders.viewAll')
   async assignOrders(

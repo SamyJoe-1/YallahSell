@@ -288,6 +288,36 @@ export function finalPriceLock(
   return atQs ? AT_QS_LOCK : null;
 }
 
+/** What `agentLocked` decides on, as read from the row. */
+export interface AgentLockRow {
+  status: OrderStatus;
+  agent_id: bigint | null;
+  confirmed_at: Date | null;
+  wfd_at: Date | null;
+}
+
+const AGENT_LOCK_STATUSES: ReadonlySet<OrderStatus> = new Set([
+  'confirmed',
+  'wfd',
+  'dip',
+  'delivered',
+  'returned',
+]);
+
+/**
+ * From Confirmed on, the agent who holds the order keeps it: no change, no
+ * unassign. An order that got there with NO agent can still be given one, once.
+ * A cancelled order counts when it had passed Confirmed (or WFD, for a logistic
+ * order, which has no Confirmed). Going back to pending reopens it.
+ */
+export function agentLocked(o: AgentLockRow): boolean {
+  if (o.agent_id === null) return false;
+  return (
+    AGENT_LOCK_STATUSES.has(o.status) ||
+    (o.status === 'cancelled' && (o.confirmed_at ?? o.wfd_at) !== null)
+  );
+}
+
 /**
  * "Back to Pending" is a call-center correction and must not be a way to walk
  * an order backwards out of logistics — that would unwind a shipment with a

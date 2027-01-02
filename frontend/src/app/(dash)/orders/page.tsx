@@ -1449,7 +1449,9 @@ export default function OrdersPage() {
       const ids = rows.map((r) => r.id);
       try {
         const n = await assignOrders(ids, null);
-        notify.success(t("orders.assignCleared", { n }));
+        // Confirmed and later orders keep their agent; the server skips them.
+        if (n > 0) notify.success(t("orders.assignCleared", { n }));
+        if (n < ids.length) notify.warning(t("orders.assignLocked", { n: ids.length - n }));
         refresh();
       } catch (e) {
         notify.error((e as Error).message);

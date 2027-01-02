@@ -62,7 +62,8 @@ async function main(): Promise<void> {
   const wallet = app.get(WalletService);
 
   const order = await db.order.findFirst({
-    where: { deletedAt: null, agentId: { not: null } },
+    // Before Confirmed only: from there on the agent is locked and assign() skips it.
+    where: { deletedAt: null, agentId: { not: null }, status: { in: ['pending', 'processing', 'no_answer'] } },
     select: { id: true, agentId: true, merchantId: true },
     orderBy: { id: 'desc' },
   });
