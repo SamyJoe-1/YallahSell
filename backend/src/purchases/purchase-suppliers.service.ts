@@ -8,7 +8,12 @@ import { intId, searchWhere } from '../common/search-query';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { PurchaseContacts, type ContactHider } from './purchase-contacts';
-import { HIDDEN, maskContact, type PurchaseCaps } from './purchases.access';
+import {
+  HIDDEN,
+  maskContact,
+  maskCost,
+  type PurchaseCaps,
+} from './purchases.access';
 import { orderRef } from './purchases.calc';
 import { PURCHASE_TTL, PurchasesCache } from './purchases.cache';
 import { purchaseWindow } from './purchases.time';
@@ -135,6 +140,8 @@ export class PurchaseSuppliersService {
       this.contacts.hider(caps),
       this.stats(rows.map((r) => ({ id: r.id, currency: r.currencyCode }))),
     ]);
+    const pay = (v = '0.00'): string | null =>
+      caps.payments ? maskCost(v, caps) : null;
     return {
       pageInfo: info,
       rows: rows.map((r): PurchaseSupplierRowModel => {
@@ -146,9 +153,9 @@ export class PurchaseSuppliersService {
           productsFinished: s?.finished ?? 0,
           ordersCount: s?.orders ?? 0,
           balanceCurrency: s?.currency ?? r.currencyCode,
-          total: caps.payments ? (s?.total ?? '0.00') : null,
-          credit: caps.payments ? (s?.credit ?? '0.00') : null,
-          paid: caps.payments ? (s?.paid ?? '0.00') : null,
+          total: pay(s?.total),
+          credit: pay(s?.credit),
+          paid: pay(s?.paid),
         };
       }),
     };
@@ -465,7 +472,7 @@ export class PurchaseSuppliersService {
         if (orders.length > 3) refs.push('more');
         throw AppException.conflict(
           `${clean.name(row.name)} can't be deleted, it has orders: ${refs.join(', ')}.` +
-            (caps.payments && owed.length
+            (caps.payments && caps.costs && owed.length
               ? ` You still owe ${owed.join(' + ')}.`
               : ''),
           { rule: 'has_orders' },

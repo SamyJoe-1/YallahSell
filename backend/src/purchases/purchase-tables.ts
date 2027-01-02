@@ -6,7 +6,7 @@ import {
   paidWhen,
   paymentLog,
 } from './paper/purchase-papers';
-import type { PurchaseCaps } from './purchases.access';
+import { HIDDEN, type PurchaseCaps } from './purchases.access';
 import type {
   PurchaseCountryModel,
   PurchaseOrderDetailModel,
@@ -66,9 +66,9 @@ const TRANSPORT: Record<string, string> = {
 };
 
 export const oneOf = (values: string[]): boolean => new Set(values).size <= 1;
-/** Numbers in the sheet stay numbers; hidden ones stay empty. */
-export const num = (v: string | null): number | null =>
-  v === null ? null : Number(v);
+/** Numbers in the sheet stay numbers; hidden ones stay stars. */
+export const num = (v: string | null): number | string | null =>
+  v === null || v === HIDDEN ? v : Number(v);
 const day = (iso: string | null): string =>
   iso ? cairoDay(new Date(iso)) : '';
 /** 2026-12-29 10:20 in Cairo: text that sorts by itself. */
@@ -100,7 +100,9 @@ export function toExcel(t: Table): ExcelTable {
   return {
     name: t.name,
     columns: columns.map((c) => {
-      const adds = c.type === 'number' && !c.unit && t.totals !== false;
+      // Stars are text: a total of them would read 0.
+      const type = rows.some((r) => r[c.key] === HIDDEN) ? undefined : c.type;
+      const adds = type === 'number' && !c.unit && t.totals !== false;
       const longest = rows.reduce(
         (a, r) => Math.max(a, String(r[c.key] ?? '').length),
         c.label.length,
@@ -109,7 +111,7 @@ export function toExcel(t: Table): ExcelTable {
         key: c.key,
         label: c.label,
         width: Math.min(45, Math.max(10, longest + 4)),
-        type: c.type === 'number' ? (adds ? 'number' : 'plain') : c.type,
+        type: type === 'number' ? (adds ? 'number' : 'plain') : type,
         ...(adds && sumIf ? { sumIf } : {}),
         ...(c.words ? { filter: true } : {}),
       };
@@ -159,17 +161,13 @@ export function orderTable(
       { key: 'qty', label: 'Qty', type: 'int' },
       { key: 'received', label: 'Received', type: 'int' },
       ...(theirs ? [] : [money('selling', 'Selling')]),
-      ...(caps.costs
-        ? [
-            money('buying', 'Buying'),
-            money('tax', 'VAT'),
-            money('fees', 'Delivery fees'),
-            theirs
-              ? money('owed', 'Total Payments')
-              : { ...money('owed', 'Total Payments'), excel: true as const },
-            ...(theirs ? [] : [money('margin', 'Margin')]),
-          ]
-        : []),
+      money('buying', 'Buying'),
+      money('tax', 'VAT'),
+      money('fees', 'Delivery fees'),
+      theirs
+        ? money('owed', 'Total Payments')
+        : { ...money('owed', 'Total Payments'), excel: true as const },
+      ...(theirs ? [] : [money('margin', 'Margin')]),
       ...(caps.payments
         ? [money('paid', 'Paid'), money('left', 'Credit')]
         : []),
@@ -251,7 +249,6 @@ const bankOf = (d: PurchaseOrderDetailModel): Record<string, Cell> => ({
 /** One row per product of an order. */
 export function itemTable(
   orders: PurchaseOrderDetailModel[],
-  caps: PurchaseCaps,
   theirs = false,
 ): Table {
   return {
@@ -265,23 +262,19 @@ export function itemTable(
       ...(theirs ? [] : [{ key: 'client', label: 'Client' }]),
       { key: 'qty', label: 'Qty', type: 'int' },
       { key: 'received', label: 'Received', type: 'int' },
-      ...(caps.costs
-        ? ([
-            { ...money('buying', 'Buying / unit'), unit: true },
-            { key: 'buyingCurrency', label: 'Buying currency' },
-            money('buyingTotal', 'Buying total'),
-            { ...money('taxPercent', 'VAT %'), unit: true },
-            money('tax', 'VAT'),
-            ...(theirs ? [money('total', 'Total')] : []),
-          ] as Col[])
-        : []),
+      { ...money('buying', 'Buying / unit'), unit: true },
+      { key: 'buyingCurrency', label: 'Buying currency' },
+      money('buyingTotal', 'Buying total'),
+      { ...money('taxPercent', 'VAT %'), unit: true },
+      money('tax', 'VAT'),
+      ...(theirs ? [money('total', 'Total')] : []),
       ...(theirs
         ? []
         : ([
             { ...money('selling', 'Selling / unit'), unit: true },
             { key: 'sellingCurrency', label: 'Selling currency' },
             money('sellingTotal', 'Selling total'),
-            ...(caps.costs ? [money('margin', 'Margin')] : []),
+            money('margin', 'Margin'),
           ] as Col[])),
       { key: 'currency', label: 'Currency' },
     ],
@@ -300,8 +293,8 @@ export function itemTable(
         taxPercent: num(i.taxPercent),
         tax: num(i.taxTotal),
         total:
-          i.buyingTotal === null
-            ? null
+          i.buyingTotal === HIDDEN
+            ? HIDDEN
             : Math.round(
                 (Number(i.buyingTotal) + Number(i.taxTotal ?? 0)) * 100,
               ) / 100,
@@ -355,7 +348,7 @@ export function paymentTable(orders: PurchaseOrderDetailModel[]): Table {
             currency: p.currencyCode,
             reference: p.reference,
             note: p.note,
-            files: p.files.length,
+            files: p.amount === HIDDEN ? HIDDEN : p.files.length,
             by: p.by,
           }));
       }),

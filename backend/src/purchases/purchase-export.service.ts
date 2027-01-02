@@ -9,7 +9,7 @@ import {
   type ListPaper,
   type PaperBook,
 } from './paper/purchase-papers';
-import type { PurchaseCaps } from './purchases.access';
+import { HIDDEN, type PurchaseCaps } from './purchases.access';
 import { orderRef } from './purchases.calc';
 import {
   deliveryTable,
@@ -261,12 +261,8 @@ export class PurchaseExportService {
               { key: 'markets', label: 'Markets' },
               { key: 'sku', label: 'SKU' },
               { key: 'stock', label: 'Stock', type: 'int' },
-              ...(caps.costs
-                ? ([
-                    { key: 'buying', label: 'Buying', type: 'number' },
-                    { key: 'buyingCurrency', label: 'Buying currency' },
-                  ] as Col[])
-                : []),
+              { key: 'buying', label: 'Buying', type: 'number' },
+              { key: 'buyingCurrency', label: 'Buying currency' },
               { key: 'selling', label: 'Selling', type: 'number' },
               { key: 'sellingCurrency', label: 'Selling currency' },
             ],
@@ -374,7 +370,7 @@ export class PurchaseExportService {
           bank,
         },
       ),
-      itemTable(orders, caps, theirs),
+      itemTable(orders, theirs),
       ...(caps.payments ? [paymentTable(orders)] : []),
       deliveryTable(orders),
     ];
@@ -431,18 +427,24 @@ export class PurchaseExportService {
     const window = PurchaseExportService.window(args);
     return this.start(me, format, 'purchase-analytics', window, async (max) => {
       const a = await this.reports.analytics(args, caps);
-      const health = caps.costs
-        ? await this.all(max, (page, perPage) =>
-            this.reports.productsHealth(
-              { ...args, dir: SortDir.asc, page, perPage },
-              caps,
-            ),
-          )
-        : [];
+      const health = await this.all(max, (page, perPage) =>
+        this.reports.productsHealth(
+          { ...args, dir: SortDir.asc, page, perPage },
+          caps,
+        ),
+      );
       const money = (label: string, v: string | null): SummaryLine[] =>
         v === null
           ? []
-          : [{ label, value: `${amount(Number(v))} ${a.currencyCode}` }];
+          : [
+              {
+                label,
+                value:
+                  v === HIDDEN
+                    ? HIDDEN
+                    : `${amount(Number(v))} ${a.currencyCode}`,
+              },
+            ];
       const summary: SummaryLine[] = [
         { label: 'Orders', value: String(ordersFound(a)) },
         { label: 'Counted orders', value: String(a.ordersCount) },
@@ -558,7 +560,7 @@ export class PurchaseExportService {
         ],
         tabs: [
           ...PurchaseExportService.analyticsTabs(a),
-          ...(caps.costs ? [PurchaseExportService.healthTab(health)] : []),
+          PurchaseExportService.healthTab(health),
           unitCost,
         ],
       };
@@ -702,8 +704,8 @@ export class PurchaseExportService {
           buying: num(p.buying),
           margin: num(p.margin),
           percent:
-            p.margin === null
-              ? null
+            p.margin === HIDDEN
+              ? HIDDEN
               : Number(p.selling)
                 ? Math.round((Number(p.margin) / Number(p.selling)) * 1e4) / 100
                 : 0,

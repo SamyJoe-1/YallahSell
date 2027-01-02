@@ -31,7 +31,7 @@ import {
 } from './purchase-order-core';
 import { PurchaseStockMoves, type StockEvent } from './purchase-stock-moves';
 import { PurchaseContacts, type ContactHider } from './purchase-contacts';
-import { HIDDEN, type PurchaseCaps } from './purchases.access';
+import { HIDDEN, PurchaseAccess, type PurchaseCaps } from './purchases.access';
 import {
   crossRate,
   DEFAULT_CURRENCY,
@@ -83,6 +83,7 @@ export class PurchaseOrdersWriteService {
     private readonly inHouse: InHouseMerchantsService,
     private readonly moves: PurchaseStockMoves,
     private readonly contacts: PurchaseContacts,
+    private readonly access: PurchaseAccess,
   ) {}
 
   /**
@@ -99,10 +100,22 @@ export class PurchaseOrdersWriteService {
     const out = await withDeadlockRetry(() => {
       events = [];
       return this.db.$transaction((tx) => fn(tx, events), { timeout: 20_000 });
-    }, `purchase ${label}`);
+    }, `purchase ${label}`).catch(async (e: unknown) => {
+      throw await this.withoutAmounts(e, actorId);
+    });
     await this.moves.afterCommit(events, actorId);
     if (orderId !== null) this.audit(orderId, label, actorId);
     return out;
+  }
+
+  /** "12.50 SAR is already paid…" tells a hidden number, so it reads ****** SAR. */
+  private async withoutAmounts(e: unknown, actorId: bigint): Promise<unknown> {
+    const amount = /\d+\.\d{2}(?= [A-Z]{3}\b)/g;
+    if (!(e instanceof AppException) || e.message.search(amount) < 0) return e;
+    const caps = await this.access.caps(actorId);
+    return caps.costs && caps.payments
+      ? e
+      : new AppException(e.code, e.message.replace(amount, HIDDEN), e.details);
   }
 
   audit(orderId: bigint, what: string, actorId: bigint): void {

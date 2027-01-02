@@ -4255,6 +4255,9 @@ model PurchasePrice {
   id              Int               @id @default(autoincrement()) @db.UnsignedInt
   productId       Int               @map("product_id") @db.UnsignedInt
   supplierId      Int?              @map("supplier_id") @db.UnsignedInt
+  /// 1 = the normal price. 2 and more = a buying offer, from that many pieces up.
+  /// One per supplier and quantity: uq_pprice_offer, on a generated column (157).
+  minQty          Int               @default(1) @map("min_qty") @db.UnsignedInt
   buying          Decimal?          @db.Decimal(12, 2)
   buyingCurrency  String            @default("SAR") @map("buying_currency") @db.Char(3)
   selling         Decimal?          @db.Decimal(12, 2)

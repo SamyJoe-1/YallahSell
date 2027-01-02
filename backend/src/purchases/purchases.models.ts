@@ -116,6 +116,8 @@ export class PurchasePriceModel {
   /** NULL = for any supplier. */
   @Field(() => Int, { nullable: true }) supplierId!: number | null;
   @Field(() => String, { nullable: true }) supplierName!: string | null;
+  /** 1 = the normal price, more = a buying offer from that many pieces up. */
+  @Field(() => Int) minQty!: number;
   @Field(() => String, { nullable: true }) buying!: string | null;
   @Field() buyingCurrency!: string;
   @Field(() => String, { nullable: true }) selling!: string | null;

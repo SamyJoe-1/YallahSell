@@ -170,12 +170,17 @@ const day = (v: string): string => time(v).slice(0, 10);
 
 const count = (n: number): string => ltr(n.toLocaleString('en-US'));
 const money = (v: string | number, currency: string): string =>
-  ltr(
-    `${currency} ${Number(v).toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`,
-  );
+  v === HIDDEN
+    ? HIDDEN
+    : ltr(
+        `${currency} ${Number(v).toLocaleString('en-US', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
+      );
+/** Their sum, or stars when one of them is hidden. */
+const plus = (...v: Array<string | null>): string | number =>
+  v.includes(HIDDEN) ? HIDDEN : v.reduce((a, x) => a + Number(x ?? 0), 0);
 const percent = (v: number): string => ltr(`${Number(v.toFixed(2))}%`);
 const share = (got: number, of: number): string =>
   ltr(
@@ -245,7 +250,7 @@ export function paymentLog(d: PurchaseOrderDetailModel): Array<{
         id: p.id,
         at: p.paidAt,
         amount: p.amount,
-        left: (left / 100).toFixed(2),
+        left: p.amount === HIDDEN ? HIDDEN : (left / 100).toFixed(2),
         reference: p.reference,
         by: p.by,
         note: p.note,
@@ -370,7 +375,6 @@ export class PurchasePapers {
     const o = d.order;
     const cur = o.currencyCode;
     const theirs = copy === 'supplier';
-    const costs = caps.costs;
     const vat = Number(o.taxTotal ?? 0);
     const vatShare =
       vat > 0 && Number(o.buyingTotal) > 0
@@ -438,8 +442,8 @@ export class PurchasePapers {
         ],
       ],
       ['الوحدات (المستلمة / المستهدفة)', share(o.receivedQty, o.orderedQty)],
-      ...(o.deliveryFees !== null && Number(o.deliveryFees) > 0
-        ? ([['رسوم التوصيل', money(o.deliveryFees, cur)]] as Array<
+      ...(o.deliveryFees === HIDDEN || Number(o.deliveryFees) > 0
+        ? ([['رسوم التوصيل', money(o.deliveryFees!, cur)]] as Array<
             [string, Line]
           >)
         : []),
@@ -453,7 +457,7 @@ export class PurchasePapers {
 
     // 03
     p.section('03', `المنتجات (${count(d.items.length)})`);
-    await this.products(p, d, book, costs, theirs);
+    await this.products(p, d, book, theirs);
 
     // 04
     const sum: SummaryCell[] = [];
@@ -531,7 +535,6 @@ export class PurchasePapers {
     p: Paper,
     d: PurchaseOrderDetailModel,
     book: PaperBook,
-    costs: boolean,
     theirs: boolean,
   ): Promise<void> {
     const o = d.order;
@@ -545,18 +548,12 @@ export class PurchasePapers {
       ...(theirs
         ? []
         : [{ label: 'المستلم', width: 10, align: 'end' } as GridColumn]),
-      ...(costs
-        ? ([
-            { label: 'الشراء / وحدة', width: 12, align: 'end' },
-            { label: 'ض.ق.م', width: 10, align: 'end' },
-          ] as GridColumn[])
-        : []),
+      { label: 'الشراء / وحدة', width: 12, align: 'end' },
+      { label: 'ض.ق.م', width: 10, align: 'end' },
       ...(theirs
         ? []
         : [{ label: 'البيع / وحدة', width: 11, align: 'end' } as GridColumn]),
-      ...(theirs && !costs
-        ? []
-        : [{ label: 'الإجمالي', width: 13, align: 'end' } as GridColumn]),
+      { label: 'الإجمالي', width: 13, align: 'end' },
     ];
     const rows = d.items.map((i, n): GridCell[] => {
       const name = ltr(book.titles.get(i.productId) ?? i.productName);
@@ -567,25 +564,19 @@ export class PurchasePapers {
         ltr(i.skuCode),
         `${count(i.qty)} وحدة`,
         ...(theirs ? [] : [count(i.receivedQty)]),
-        ...(costs
-          ? [
-              money(i.buying!, i.buyingCurrency),
-              taxed
-                ? {
-                    lines: [
-                      percent(Number(i.taxPercent)),
-                      muted(money(i.taxTotal!, cur)),
-                    ],
-                  }
-                : muted(NONE),
-            ]
-          : []),
+        money(i.buying!, i.buyingCurrency),
+        i.taxTotal === HIDDEN
+          ? HIDDEN
+          : taxed
+            ? {
+                lines: [
+                  percent(Number(i.taxPercent)),
+                  muted(money(i.taxTotal!, cur)),
+                ],
+              }
+            : muted(NONE),
         ...(theirs ? [] : [money(i.selling, i.sellingCurrency)]),
-        ...(theirs
-          ? costs
-            ? [money(Number(i.buyingTotal) + Number(i.taxTotal), cur)]
-            : []
-          : [money(i.sellingTotal, cur)]),
+        money(theirs ? plus(i.buyingTotal, i.taxTotal) : i.sellingTotal, cur),
       ];
     });
     const foot: GridFoot[] = [
@@ -595,19 +586,14 @@ export class PurchasePapers {
           'الإجماليات',
           count(o.orderedQty),
           ...(theirs ? [] : [count(o.receivedQty)]),
-          ...(costs
-            ? [money(o.buyingTotal!, cur), vat > 0 ? money(vat, cur) : NONE]
-            : []),
+          money(o.buyingTotal!, cur),
+          o.taxTotal === HIDDEN || vat > 0 ? money(o.taxTotal!, cur) : NONE,
           ...(theirs ? [] : [null]),
-          ...(theirs
-            ? costs
-              ? [money(Number(o.buyingTotal) + vat, cur)]
-              : []
-            : [money(o.sellingTotal, cur)]),
+          money(theirs ? plus(o.buyingTotal, o.taxTotal) : o.sellingTotal, cur),
         ],
       },
     ];
-    if (theirs && costs && Number(o.deliveryFees) > 0) {
+    if (theirs && Number(o.deliveryFees) > 0) {
       const span = cols.length - 1;
       foot.push(
         { span, cells: ['رسوم التوصيل', money(o.deliveryFees!, cur)] },
@@ -615,7 +601,7 @@ export class PurchasePapers {
           span,
           cells: [
             'الإجمالي شامل رسوم التوصيل',
-            money(Number(o.buyingTotal) + vat + Number(o.deliveryFees), cur),
+            money(plus(o.buyingTotal, o.taxTotal, o.deliveryFees), cur),
           ],
         },
       );
@@ -865,6 +851,7 @@ export class PurchasePapers {
     const first = t.columns.findIndex((c) => c.sum);
     if (first < 1) return [];
     const sum = (i: number): string => {
+      if (t.rows.some((r) => r[i] === HIDDEN)) return HIDDEN;
       const cents = t.rows.reduce(
         (a, r, n) =>
           t.uncounted?.has(n)

@@ -53,7 +53,7 @@ input AddOrderItemInput {
 }
 
 input AddPurchasePaymentInput {
-  amount: String!
+  amount: String
   files: [PurchaseFileInput!]
   idemKey: String!
   note: String
@@ -4039,7 +4039,7 @@ type Mutation {
   exportPurchaseManifest(input: PurchaseManifestInput!): ExportJob!
   exportPurchaseOrder(format: String!, id: ID!): ExportJob!
   exportPurchaseOrders(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, format: String!, fromCountryId: Int, ids: [ID!], notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, wallet: Boolean): ExportJob!
-  exportPurchaseProducts(categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, format: String!, ids: [ID!], inStock: Boolean, page: Int! = 1, perPage: Int! = 25, priced: Boolean, search: String, sort: String, supplierId: Int, type: PurchaseSkuKind): ExportJob!
+  exportPurchaseProducts(categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, format: String!, ids: [ID!], inStock: Boolean, page: Int! = 1, perPage: Int! = 25, priceFor: Int, priced: Boolean, search: String, sort: String, supplierId: Int, type: PurchaseSkuKind): ExportJob!
   exportPurchaseSuppliers(archived: Boolean, countryId: Int, currency: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, format: String!, ids: [ID!], owed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
   exportPurchaseWallet(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, format: String!, fromCountryId: Int, ids: [ID!], notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, showIn: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, wallet: Boolean): ExportJob!
   fetchIntegrationSheet(id: ID!): SheetFetchResult!
@@ -6180,6 +6180,7 @@ type PurchasePrice {
   buying: String
   buyingCurrency: String!
   id: Int!
+  minQty: Int!
   productId: Int!
   selling: String
   sellingCurrency: String!
@@ -6191,6 +6192,7 @@ input PurchasePriceInput {
   buying: String
   buyingCurrency: String!
   id: Int
+  minQty: Int! = 1
   selling: String
   sellingCurrency: String!
   supplierId: Int
@@ -7320,7 +7322,7 @@ type Query {
   purchasePayments(currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, deadline: String, dir: SortDir! = desc, fromCountryId: Int, ids: [ID!], kind: PurchasePaymentKind, notInStock: Boolean, page: Int! = 1, payments: [PurchasePaymentState!], perPage: Int! = 25, productIds: [Int!], receiving: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierIds: [Int!], toCountryId: Int, transport: PurchaseTransport, type: PurchaseSkuKind, voided: Boolean, wallet: Boolean): PurchasePaymentPage!
   purchasePrices(productId: Int!, supplierId: Int): [PurchasePrice!]!
   purchaseProductBreakdown(countryId: Int, currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, productId: Int, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int): PurchaseProductBreakdown!
-  purchaseProducts(categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, page: Int! = 1, perPage: Int! = 25, priced: Boolean, search: String, sort: String, supplierId: Int, type: PurchaseSkuKind): PurchaseProductPage!
+  purchaseProducts(categoryIds: [Int!], countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, page: Int! = 1, perPage: Int! = 25, priceFor: Int, priced: Boolean, search: String, sort: String, supplierId: Int, type: PurchaseSkuKind): PurchaseProductPage!
   purchaseProductsHealth(categoryId: Int, countryId: Int, currency: String, dateField: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], maxMargin: Float, page: Int! = 1, perPage: Int! = 25, productId: Int, productSearch: String, search: String, sort: String, statuses: [PurchaseOrderStatus!], supplierId: Int, supplierIds: [Int!], toCountryId: Int): PurchaseProductHealthPage!
   purchaseSkuChoices(productId: Int!): [PurchaseSkuChoice!]!
   purchaseStockPreview(orderIds: [ID!]!): PurchaseStockPreview!

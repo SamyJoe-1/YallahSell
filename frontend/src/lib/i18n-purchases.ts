@@ -74,7 +74,7 @@ const M = {
   "pur.offerQty": ["From 2 to 999,999 pieces", "من 2 إلى 999,999 قطعة"],
   "pur.offerHigh": ["Higher than the normal price", "أعلى من السعر العادي"],
   "pur.sameQty": ["Two offers have the same quantity.", "يوجد عرضان بنفس الكمية."],
-  "pur.addPrice": ["Add price", "إضافة سعر"],
+  "pur.sameSupplier": ["This supplier already has a price. Add an offer to it.", "هذا المورد له سعر بالفعل. أضف عرضًا إليه."],
   "pur.noPrices": ["No prices yet", "لا توجد أسعار بعد"],
   "pur.suggested": ["Suggested", "مقترح"],
   "pur.type": ["Type", "النوع"],

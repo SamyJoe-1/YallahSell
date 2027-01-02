@@ -1,4 +1,4 @@
-import type { PurchaseCaps } from '../purchases.access';
+import { HIDDEN, type PurchaseCaps } from '../purchases.access';
 import type { PurchaseOrderDetailModel } from '../purchases.models';
 import { chars, ltr, visual } from './bidi';
 import type { Paper } from './paper';
@@ -248,35 +248,43 @@ describe('the papers', () => {
       expect(text).not.toContain(secret);
   });
 
-  it('hidden costs and payments leave no box and no column', async () => {
+  it('without the permission buying, margin and payments print as stars', async () => {
+    const X = HIDDEN;
     const d = detail(
       {
-        buyingTotal: null,
-        taxTotal: null,
-        deliveryFees: null,
-        margin: null,
-        owed: null,
-        paid: null,
-        remaining: null,
+        buyingTotal: X,
+        taxTotal: X,
+        deliveryFees: X,
+        margin: X,
+        owed: X,
+        paid: X,
+        remaining: X,
       },
       {
-        payments: [],
         items: [
           item({
-            buying: null,
-            taxPercent: null,
-            buyingTotal: null,
-            taxTotal: null,
+            buying: X,
+            taxPercent: X,
+            buyingTotal: X,
+            taxTotal: X,
+            margin: X,
           }),
         ],
       },
     );
-    d.supplier!.phone = '******';
-    const { text } = await printed((p) =>
-      p.order(d, book, { ...all, costs: false, payments: false }),
+    for (const p of d.payments) p.amount = X;
+    const shut = { ...all, costs: false };
+    const own = await printed((p) => p.order(d, book, shut));
+    const his = await printed((p) =>
+      p.wallet(one(d), 1, 'supplier', () => Promise.resolve(book), shut),
     );
-    expect(text).not.toContain('سجل مدفوعات');
-    expect(text).not.toMatch(/الشراء|هامش|المدفوع|المستحق|\*\*\*|NaN|null/);
+    for (const { text } of [own, his]) {
+      expect(text).toContain(X);
+      expect(text).not.toMatch(
+        /NaN|null|1,200|1,000|2,100|499\.90|200\.10|700\.10|500\.00/,
+      );
+    }
+    expect(own.text).toContain('SAR 3,300.00');
   });
 
   it('manifest: received stays blank for the pen when nothing arrived', async () => {

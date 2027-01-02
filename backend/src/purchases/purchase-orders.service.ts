@@ -9,6 +9,8 @@ import {
 } from '../prisma/catalog/generated';
 import {
   PurchaseAccess,
+  HIDDEN,
+  maskCost,
   maskOwner,
   type PurchaseCaps,
 } from './purchases.access';
@@ -174,6 +176,8 @@ export class PurchaseOrdersService {
             _sum: { orderedQty: true, receivedQty: true },
           }),
         ]);
+        const cost = (v: Prisma.Decimal): string =>
+          maskCost(v.toFixed(2), caps);
         const m = cardMoney(money, args.currency);
         const p = cardPieces(pieces);
         return {
@@ -183,12 +187,12 @@ export class PurchaseOrdersService {
           })),
           receiving,
           currencyCode: m.currency,
-          total: caps.costs || caps.payments ? m.total.toFixed(2) : null,
-          paid: caps.payments ? m.paid.toFixed(2) : null,
-          credit: caps.payments ? m.credit.toFixed(2) : null,
-          buying: caps.costs ? m.buying.toFixed(2) : null,
+          total: cost(m.total),
+          paid: caps.payments ? cost(m.paid) : null,
+          credit: caps.payments ? cost(m.credit) : null,
+          buying: cost(m.buying),
           selling: m.selling.toFixed(2),
-          margin: caps.costs ? m.margin.toFixed(2) : null,
+          margin: cost(m.margin),
           totalOrders: m.orders,
           pieces: p.total,
           piecesReceiving: p.receiving,
@@ -358,7 +362,7 @@ export class PurchaseOrdersService {
   }
 }
 
-/** Buying numbers and payments leave the history of someone who may not see them. */
+/** In the history too: buying numbers are starred, payments are starred or left out. */
 export function redact(
   data: Prisma.JsonValue,
   caps: PurchaseCaps,
@@ -368,9 +372,26 @@ export function redact(
   const { cost, money, ...rest } = data;
   return JSON.stringify({
     ...rest,
-    ...(caps.costs && cost ? { cost } : {}),
-    ...(caps.payments && money ? { money } : {}),
+    ...(cost ? { cost: caps.costs ? cost : starred(cost) } : {}),
+    ...(caps.payments && money
+      ? { money: caps.costs ? money : starred(money) }
+      : {}),
   });
+}
+
+/** Every number in it becomes ******. Currencies and empty values stay, pairs that did not change go. */
+function starred(v: Prisma.JsonValue | undefined): Prisma.JsonValue {
+  if (Array.isArray(v))
+    return v.length === 2 && JSON.stringify(v[0]) === JSON.stringify(v[1])
+      ? null
+      : v.map(starred);
+  if (v && typeof v === 'object')
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [k, starred(x)]),
+    );
+  return typeof v === 'number' || /^-?\d/.test(String(v))
+    ? HIDDEN
+    : (v ?? null);
 }
 
 export function toItem(
@@ -379,6 +400,7 @@ export function toItem(
   caps: PurchaseCaps,
 ): PurchaseOrderItemModel {
   const t = lineTotals(i);
+  const cost = (v: Prisma.Decimal): string => maskCost(v.toFixed(2), caps);
   return {
     id: String(i.id),
     productId: i.productId,
@@ -391,17 +413,17 @@ export function toItem(
     skuKind: i.skuKind,
     skuOwner: maskOwner(i.skuOwner, caps),
     qty: i.qty,
-    buying: caps.costs ? i.buying.toFixed(2) : null,
+    buying: cost(i.buying),
     buyingCurrency: i.buyingCurrency,
     buyingRate: i.buyingRate.toString(),
-    taxPercent: caps.costs ? i.taxPercent.toFixed(2) : null,
+    taxPercent: cost(i.taxPercent),
     selling: i.selling.toFixed(2),
     sellingCurrency: i.sellingCurrency,
     sellingRate: i.sellingRate.toString(),
-    buyingTotal: caps.costs ? t.buying.toFixed(2) : null,
-    taxTotal: caps.costs ? t.tax.toFixed(2) : null,
+    buyingTotal: cost(t.buying),
+    taxTotal: cost(t.tax),
     sellingTotal: t.selling.toFixed(2),
-    margin: caps.costs ? margin.toFixed(2) : null,
+    margin: cost(margin),
     receivedQty: i.receivedQty,
     handledQty: i.handledQty,
     addedQty: i.addedQty,
@@ -416,10 +438,9 @@ function toRow(
   hide: ContactHider,
 ): PurchaseOrderRowModel {
   const owed = orderOwed(r);
-  const cost = (v: Prisma.Decimal): string | null =>
-    caps.costs ? v.toFixed(2) : null;
+  const cost = (v: Prisma.Decimal): string => maskCost(v.toFixed(2), caps);
   const pay = (v: Prisma.Decimal): string | null =>
-    caps.payments ? v.toFixed(2) : null;
+    caps.payments ? cost(v) : null;
   // Before the payment is set there is nothing paid and nothing on credit.
   const counted = isCounted(r);
   const name = (v: bigint | null): string | null =>

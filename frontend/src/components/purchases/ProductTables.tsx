@@ -3,6 +3,7 @@
 import * as React from "react";
 import { fetchCategories } from "@/lib/api/admin";
 import {
+  HIDDEN,
   fetchPurchaseProductBreakdown,
   fetchPurchaseProductsHealth,
   type PurchaseAnalytics,
@@ -19,7 +20,7 @@ import { RankTable, type RankColumn } from "@/components/analytics/RankTable";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
-import { Cover, EmptyNote, StatusTag, ltr, money } from "./ui";
+import { Cover, EmptyNote, StatusTag, ltr, money, useCan } from "./ui";
 
 /** The analytics tables: top suppliers, and e-global's Products Health and Top 25 Products. */
 
@@ -27,11 +28,12 @@ const SHOWN = 10;
 const PER_PAGE = 10;
 
 const SIGN: Record<string, string> = { SAR: "\u20C1", USD: "$" };
-const cash = (v: string, cur: string): string =>
-  ltr(`${SIGN[cur] ?? cur} ${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const cash = (v: string | null, cur: string): string =>
+  v === HIDDEN ? HIDDEN : ltr(`${SIGN[cur] ?? cur} ${Number(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 /** Red at 0 or a loss, orange up to 10%, blue under 17%, green from 17%. */
 const pctTone = (n: number): string => (n <= 0 ? "text-danger" : n <= 10 ? "text-warning" : n < 17 ? "text-primary-600 dark:text-primary-400" : "text-success");
 function Percent({ value, brackets }: { value: number | string; brackets?: boolean }) {
+  if (value === HIDDEN) return <>{HIDDEN}</>;
   // Coloured by the number on screen, so 0.00 is never orange.
   const shown = Number(Number(value).toFixed(2));
   return <span className={pctTone(shown)}>{ltr(brackets ? `(${shown}%)` : `${shown}%`)}</span>;
@@ -77,8 +79,10 @@ function Product({ name, image, note }: { name: string; image: string | null; no
 
 type Supplier = PurchaseAnalytics["topSuppliers"][number];
 
-export function TopSuppliersTable({ rows, currency, costs, pays }: { rows: Supplier[]; currency: string; costs: boolean; pays: boolean }) {
+export function TopSuppliersTable({ rows, currency }: { rows: Supplier[]; currency: string }) {
   const { t } = useI18n();
+  // Payments are left out without their permission; hidden amounts are stars.
+  const pays = rows.some((r) => r.paid !== null);
   const columns: Array<RankColumn<Supplier>> = [
     {
       key: "name",
@@ -86,7 +90,7 @@ export function TopSuppliersTable({ rows, currency, costs, pays }: { rows: Suppl
       render: (r) => (
         <span className="flex flex-col items-start gap-1">
           <span dir="auto" className="font-semibold">{r.name}</span>
-          {pays && (Number(r.credit) > 0 ? <Pill tone="warning">{t("pur.credit")}</Pill> : <Pill tone="success">{t("pur.paid")}</Pill>)}
+          {pays && r.credit !== HIDDEN && (Number(r.credit) > 0 ? <Pill tone="warning">{t("pur.credit")}</Pill> : <Pill tone="success">{t("pur.paid")}</Pill>)}
         </span>
       ),
     },
@@ -100,16 +104,14 @@ export function TopSuppliersTable({ rows, currency, costs, pays }: { rows: Suppl
         </span>
       ),
     },
-  ];
-  if (costs || pays)
-    columns.push({
+    {
       key: "total",
       label: t("pur.totalPayments"),
       // Room for Credit and Paid side by side.
       width: "41%",
       render: (r) => (
         <span className="flex flex-col items-start gap-1">
-          <span className="whitespace-nowrap font-semibold tabular-nums">{cash(r.total ?? "0", currency)}</span>
+          <span className="whitespace-nowrap font-semibold tabular-nums">{cash(r.total, currency)}</span>
           {pays && (
             <span className="flex flex-wrap gap-1">
               <Pill tone="warning">{t("pur.credit")} {money(r.credit)}</Pill>
@@ -118,8 +120,9 @@ export function TopSuppliersTable({ rows, currency, costs, pays }: { rows: Suppl
           )}
         </span>
       ),
-    });
-  if (costs) columns.push({ key: "margin", label: t("pur.margin"), align: "end", render: (r) => <span className={cn("block whitespace-nowrap font-semibold tabular-nums", Number(r.margin) < 0 ? "text-danger" : "text-success")}>{cash(r.margin ?? "0", currency)}<span className="block text-[11px] font-medium"><Percent value={r.marginPercent ?? 0} /></span></span> });
+    },
+    { key: "margin", label: t("pur.margin"), align: "end", render: (r) => <span className={cn("block whitespace-nowrap font-semibold tabular-nums", Number(r.margin) < 0 ? "text-danger" : "text-success")}>{cash(r.margin, currency)}{r.margin !== HIDDEN && <span className="block text-[11px] font-medium"><Percent value={r.marginPercent ?? 0} /></span>}</span> },
+  ];
   return (
     <ChartCard title={t("pur.topSuppliers")}>
       <RankTable ranked rows={rows} rowKey={(r) => String(r.supplierId)} empty={t("pur.noData")} columns={columns} className="[&_td]:pe-2 [&_th]:pe-2 [&_td:last-child]:pe-0 [&_th:last-child]:pe-0" />
@@ -133,7 +136,7 @@ const MEDAL = [
   "border-[#a4602a] bg-gradient-to-br from-[#f0b884] to-[#b56a2c] text-[#4a2508] shadow-[0_2px_8px_-2px_rgba(181,106,44,.6)]",
 ];
 
-export function TopProductsTable({ rows, costs }: { rows: PurchaseAnalytics["topProducts"]; costs: boolean }) {
+export function TopProductsTable({ rows }: { rows: PurchaseAnalytics["topProducts"] }) {
   const { t } = useI18n();
   const [all, setAll] = React.useState(false);
   const more = rows.length - SHOWN;
@@ -149,7 +152,8 @@ export function TopProductsTable({ rows, costs }: { rows: PurchaseAnalytics["top
             { key: "orders", label: t("nav.orders"), end: true },
             { key: "units", label: t("pur.units"), end: true },
             { key: "selling", label: t("pur.selling"), end: true },
-            ...(costs ? [{ key: "buying", label: t("pur.buying"), end: true }, { key: "profit", label: t("pur.profit"), end: true }] : []),
+            { key: "buying", label: t("pur.buying"), end: true },
+            { key: "profit", label: t("pur.profit"), end: true },
           ]}
         >
           {rows.map((r, i) => {
@@ -165,13 +169,11 @@ export function TopProductsTable({ rows, costs }: { rows: PurchaseAnalytics["top
                 <td className={cn(TD, NUM, "text-end")}>{whole(r.orders)}</td>
                 <td className={cn(TD, NUM, "text-end")}>{whole(r.units)}</td>
                 <td className={cn(TD, NUM, "text-end")}>{cash(r.selling, r.currencyCode)}</td>
-                {costs && <td className={cn(TD, NUM, "text-end")}>{cash(r.buying ?? "0", r.currencyCode)}</td>}
-                {costs && (
-                  <td className={cn(TD, NUM, "text-end", profit > 0 ? "text-success" : profit < 0 ? "text-danger" : "text-[var(--text-muted)]")}>
-                    {cash(r.margin ?? "0", r.currencyCode)} <span className="text-xs"><Percent value={percent} brackets /></span>
-                    {r.converted && <span className="block font-sans text-[10.5px] font-medium text-[var(--text-muted)]">{t("pur.convertedTo", { cur: r.currencyCode })}</span>}
-                  </td>
-                )}
+                <td className={cn(TD, NUM, "text-end")}>{cash(r.buying, r.currencyCode)}</td>
+                <td className={cn(TD, NUM, "text-end", profit > 0 ? "text-success" : profit < 0 ? "text-danger" : "text-[var(--text-muted)]")}>
+                  {cash(r.margin, r.currencyCode)} {r.margin !== HIDDEN && <span className="text-xs"><Percent value={percent} brackets /></span>}
+                  {r.converted && <span className="block font-sans text-[10.5px] font-medium text-[var(--text-muted)]">{t("pur.convertedTo", { cur: r.currencyCode })}</span>}
+                </td>
               </tr>
             );
           })}
@@ -193,6 +195,8 @@ type Popup = { row: PurchaseProductHealth; show: "orders" | "suppliers" | "buyin
 /** `query` is the page's filters; the search, category, margin and order are the table's own. */
 export function ProductsHealthTable({ query }: { query: URLSearchParams }) {
   const { t, locale } = useI18n();
+  // A filter or an order by a hidden margin would give it away.
+  const costs = useCan()("purchases.costs.view");
   const [typed, setTyped] = React.useState({ search: "", max: "" });
   const [applied, setApplied] = React.useState(typed);
   const [category, setCategory] = React.useState("");
@@ -250,7 +254,7 @@ export function ProductsHealthTable({ query }: { query: URLSearchParams }) {
   const info = data?.pageInfo;
   const any = { value: "", label: t("pur.allCategories") };
   return (
-    <ChartCard title={t("pur.health")} description={t("pur.healthHint")} bodyClassName="px-0 pb-0 sm:px-0">
+    <ChartCard title={t("pur.health")} description={costs ? t("pur.healthHint") : undefined} bodyClassName="px-0 pb-0 sm:px-0">
       <div className="flex flex-wrap items-center gap-2 px-4 pb-3 sm:px-5">
         <input type="search" maxLength={120} value={typed.search} onChange={(e) => setTyped((v) => ({ ...v, search: e.target.value }))} placeholder={t("pur.searchProduct")} aria-label={t("pur.searchProduct")} className={cn(FIELD, "w-48")} />
         <div className="w-52">
@@ -264,11 +268,11 @@ export function ProductsHealthTable({ query }: { query: URLSearchParams }) {
             }}
           />
         </div>
-        <label className="ms-auto flex items-center gap-2 text-xs text-[var(--text-muted)]">
+        {costs && <label className="ms-auto flex items-center gap-2 text-xs text-[var(--text-muted)]">
           {t("pur.margin")} ≤
           <input type="number" step="0.1" max={100} value={typed.max} onChange={(e) => setTyped((v) => ({ ...v, max: e.target.value }))} placeholder={t("orders.tab.all")} className={cn(FIELD, "w-20 text-center text-[var(--text)]")} />
           %
-        </label>
+        </label>}
       </div>
       {error ? (
         <EmptyNote>{error}</EmptyNote>
@@ -285,7 +289,7 @@ export function ProductsHealthTable({ query }: { query: URLSearchParams }) {
             {
               key: "margin",
               end: true,
-              label: (
+              label: !costs ? t("pur.margin") : (
                 <button
                   type="button"
                   onClick={() => {
@@ -310,11 +314,11 @@ export function ProductsHealthTable({ query }: { query: URLSearchParams }) {
                   <span dir="auto">{r.suppliers[0] ?? "—"}</span>
                   {r.suppliers.length > 1 && <button type="button" onClick={open("suppliers")} className="ms-1.5 font-medium text-[var(--text-muted)] hover:underline">+{r.suppliers.length - 1}</button>}
                 </td>
-                <td className={cn(TD, "text-end")}><button type="button" onClick={open("buying")} className={cn(LINK, NUM)}>{cash(r.buying, r.currencyCode)}</button></td>
+                <td className={cn(TD, "text-end")}>{r.buying === HIDDEN ? HIDDEN : <button type="button" onClick={open("buying")} className={cn(LINK, NUM)}>{cash(r.buying, r.currencyCode)}</button>}</td>
                 <td className={cn(TD, "text-end")}><button type="button" onClick={open("selling")} className={cn(LINK, NUM)}>{cash(r.selling, r.currencyCode)}</button></td>
                 <td className={cn(TD, NUM, "text-end")}>
                   <Percent value={r.marginPercent} />
-                  <span className="block text-[11px] font-medium text-[var(--text-muted)]">{cash(r.margin, r.currencyCode)}</span>
+                  {r.margin !== HIDDEN && <span className="block text-[11px] font-medium text-[var(--text-muted)]">{cash(r.margin, r.currencyCode)}</span>}
                 </td>
               </tr>
             );

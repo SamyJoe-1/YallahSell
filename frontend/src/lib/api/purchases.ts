@@ -8,6 +8,9 @@ import type { ExportJob } from "./exports";
  * read it; a hidden phone or email arrives as `******`.
  */
 
+/** The API sends this instead of a phone, a buying price or a margin the viewer may not see. */
+export const HIDDEN = "******";
+
 export type PurchaseStatus =
   | "pending"
   | "payment_approval"
@@ -73,6 +76,8 @@ export interface PurchasePrice {
   productId: number;
   supplierId: number | null;
   supplierName: string | null;
+  /** 1 = the normal price, more = a buying offer from that many pieces up. */
+  minQty: number;
   buying: string | null;
   buyingCurrency: string;
   selling: string | null;
@@ -343,7 +348,7 @@ const AUTH = { auth: true } as const;
 const PAGE = `pageInfo { page perPage total totalPages from to clamped }`;
 const COUNTRY = `{ id code nameEn nameAr }`;
 const SUPPLIER = `id name logo phone email currencyCode bank { bankName accountName accountNumber swift iban } countries ${COUNTRY} archived createdAt updatedAt`;
-const PRICE = `id productId supplierId supplierName buying buyingCurrency selling sellingCurrency`;
+const PRICE = `id productId supplierId supplierName minQty buying buyingCurrency selling sellingCurrency`;
 const ORDER = `id ref supplierId supplierName supplierLogo status statusAt statusBy paymentState counted deleted currencyCode exchangeRate
   deadline fromCountryId fromCity toCountryId transport codes note complaint
   sellingTotal sellingTyped buyingTotal buyingTyped taxTotal taxTyped deliveryFees margin owed paid remaining
@@ -385,6 +390,7 @@ const PRODUCT_ARGS: Args = {
   priced: "Boolean",
   inStock: "Boolean",
   supplierId: "Int",
+  priceFor: "Int",
 };
 const ORDER_ARGS: Args = {
   ...BASE,
@@ -558,7 +564,7 @@ export const restorePurchaseSupplier = (id: number): Promise<boolean> =>
 
 export interface PricingInput {
   productId: number;
-  prices: Array<{ id?: number; supplierId: number | null; buying: string | null; buyingCurrency: string; selling: string | null; sellingCurrency: string }>;
+  prices: Array<{ id?: number; supplierId: number | null; minQty: number; buying: string | null; buyingCurrency: string; selling: string | null; sellingCurrency: string }>;
   removedPrices: number[];
   offers: Array<{ id?: number; minQty: number; selling: string; sellingCurrency: string }>;
   removedOffers: number[];
@@ -627,7 +633,8 @@ export const setPurchaseCredit = (id: string): Promise<PurchaseOrderDetail> =>
   change("setPurchaseCredit", { id: "ID!" }, { id });
 export const addPurchasePayment = (input: {
   orderId: string;
-  amount: string;
+  /** Null = all that is left to pay. */
+  amount: string | null;
   paidAt: string | null;
   reference: string | null;
   note: string | null;

@@ -2,10 +2,9 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
-import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { friendlyMessage } from "@/lib/useResource";
-import { fetchPurchaseAnalytics, startPurchaseExport, type PurchaseAnalytics, type PurchaseStatus } from "@/lib/api/purchases";
+import { HIDDEN, fetchPurchaseAnalytics, startPurchaseExport, type PurchaseAnalytics, type PurchaseStatus } from "@/lib/api/purchases";
 import { ChartCard } from "@/components/analytics/ChartCard";
 import { StatusBreakdown } from "@/components/analytics/StatusBreakdown";
 import { BarChart, SERIES } from "@/components/charts";
@@ -42,8 +41,9 @@ export default function PurchaseAnalyticsPage() {
 
   const cur = data?.currencyCode ?? "";
   const month = (m: string): string => new Date(`${m}-01T00:00:00`).toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { month: "short", year: "2-digit" });
-  const costs = data === null || data.buying !== null;
-  const pays = data === null || data.paid !== null;
+  // Hidden amounts can't be drawn: the chart counts orders then.
+  const costs = data?.buying !== HIDDEN;
+  const pays = costs && (data === null || data.paid !== null);
 
   // Every status is listed, zero included; Processing opens into what has arrived.
   const orders = (s: PurchaseStatus): number => data?.byStatus.find((r) => r.status === s)?.orders ?? 0;
@@ -91,11 +91,11 @@ export default function PurchaseAnalyticsPage() {
                   ariaLabel={t("pur.byMonth")}
                   labels={data?.byMonth.map((m) => month(m.month)) ?? []}
                   formatY={compact}
-                  formatValue={(n) => (costs || pays ? money(n.toFixed(2), cur) : whole(n))}
+                  formatValue={(n) => (costs ? money(n.toFixed(2), cur) : whole(n))}
                   series={
-                    costs || pays
+                    costs
                       ? [
-                          ...(costs ? [{ key: "buying", label: t("pur.buying"), values: data?.byMonth.map((m) => Number(m.buying ?? 0)) ?? [], color: SERIES[0] }] : []),
+                          { key: "buying", label: t("pur.buying"), values: data?.byMonth.map((m) => Number(m.buying ?? 0)) ?? [], color: SERIES[0] },
                           ...(pays ? [{ key: "paid", label: t("pur.paid"), values: data?.byMonth.map((m) => Number(m.paid ?? 0)) ?? [], color: SERIES[1] }] : []),
                         ]
                       : [{ key: "orders", label: t("nav.orders"), values: data?.byMonth.map((m) => m.orders) ?? [], color: SERIES[0] }]
@@ -111,11 +111,11 @@ export default function PurchaseAnalyticsPage() {
               )}
             </ChartCard>
           </div>
-          <div className={cn("grid gap-4 xl:[&_table]:min-w-0", costs && "xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]")}>
-            {costs && <ProductsHealthTable query={query} />}
-            <TopSuppliersTable rows={data?.topSuppliers ?? []} currency={cur} costs={costs} pays={pays} />
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] xl:[&_table]:min-w-0">
+            <ProductsHealthTable query={query} />
+            <TopSuppliersTable rows={data?.topSuppliers ?? []} currency={cur} />
           </div>
-          <TopProductsTable rows={data?.topProducts ?? []} costs={costs} />
+          <TopProductsTable rows={data?.topProducts ?? []} />
         </div>
       )}
     </>

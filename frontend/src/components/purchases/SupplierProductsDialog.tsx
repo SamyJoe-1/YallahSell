@@ -6,7 +6,7 @@ import { fetchSupplierProducts, type PurchaseSupplierProduct } from "@/lib/api/p
 import { Icon } from "@/components/shell/icons";
 import { Pill } from "@/components/table/cells";
 import { Modal } from "@/components/ui/Modal";
-import { Cover, EmptyNote, LoadingRows, Name, money } from "./ui";
+import { Cover, EmptyNote, LoadingRows, Name, fromQty, money } from "./ui";
 
 /** Products priced for this supplier or for any supplier; a click opens the prices. */
 export function SupplierProductsDialog({
@@ -71,9 +71,10 @@ export function SupplierProductsDialog({
       </Modal>
       <Modal open={open && picked !== null} onClose={() => setPicked(null)} title={t("pur.pricing")} description={picked?.title} size="md">
         <ul className="flex flex-col gap-1.5">
-          {picked?.prices.map((p) => (
+          {[...(picked?.prices ?? [])].sort((a, b) => Number(a.supplierId === null) - Number(b.supplierId === null) || a.minQty - b.minQty).map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] px-3 py-2.5 text-sm">
               <Name className="min-w-0 flex-1">{p.supplierName ?? t("pur.anySupplier")}</Name>
+              {p.minQty > 1 && <Pill>{fromQty(p.minQty)}</Pill>}
               {p.buying && <Pill tone="warning">{t("pur.buying")} {money(p.buying, p.buyingCurrency)}</Pill>}
               {p.selling && <Pill tone="success">{t("pur.selling")} {money(p.selling, p.sellingCurrency)}</Pill>}
             </li>

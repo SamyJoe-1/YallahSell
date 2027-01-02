@@ -29,6 +29,7 @@ import { PurchaseStatusStrip, cardFilter } from "./PurchaseStatusStrip";
 import { StockDialog } from "./StockDialog";
 import { TotalsForm } from "./OrderEditor";
 import {
+  addUp,
   CopyRef,
   Cover,
   DeadlineTag,
@@ -290,40 +291,29 @@ export function OrdersTable({ status, base, title, wallet, onChanged, toolbarSta
   const create = (): void => router.push("/order-purchases/orders/create");
   // The page's rows added up per currency, under the Total column. Only the ones that count.
   const totals = (rows: PurchaseOrderRow[]): Partial<Record<string, React.ReactNode>> => {
-    const sums = new Map<string, { owed: number; paid: number; credit: number; buy: number; sell: number; margin: number }>();
-    const cents = (v: string | null): number => Math.round(Number(v ?? 0) * 100);
-    rows.filter((r) => r.counted).forEach((r) => {
-      const c = sums.get(r.currencyCode) ?? { owed: 0, paid: 0, credit: 0, buy: 0, sell: 0, margin: 0 };
-      c.owed += cents(r.owed);
-      c.paid += cents(r.paid);
-      c.credit += cents(r.remaining);
-      c.buy += cents(r.buyingTotal);
-      c.sell += cents(r.sellingTotal);
-      c.margin += cents(r.margin);
-      sums.set(r.currencyCode, c);
+    const counted = rows.filter((r) => r.counted);
+    const sums = [...new Set(counted.map((r) => r.currencyCode))].map((code) => {
+      const own = counted.filter((r) => r.currencyCode === code);
+      const sum = (key: "owed" | "paid" | "remaining" | "buyingTotal" | "sellingTotal" | "margin"): string | null => addUp(own.map((r) => r[key]));
+      return { code, owed: sum("owed"), paid: sum("paid"), credit: sum("remaining"), buy: sum("buyingTotal"), sell: sum("sellingTotal"), margin: sum("margin") };
     });
-    const pill = (tone: "warning" | "info" | "success" | "danger", value: number, code: string) =>
-      value !== 0 && (
-        <Pill tone={tone}>
-          {money(String(value / 100), code)}
-        </Pill>
-      );
+    const pill = (tone: "warning" | "info" | "success" | "danger", value: string | null, code: string) => Number(value) !== 0 && <Pill tone={tone}>{money(value, code)}</Pill>;
     return {
       id: <span className="whitespace-nowrap text-sm">{t("orders.foot.total")} ({rows.length})</span>,
       [wallet ? "owed" : "total"]: (
         <span className="flex flex-col items-start gap-1">
-          {[...sums].map(([code, c]) =>
+          {sums.map(({ code, ...c }) =>
             wallet ? (
               <span key={code} className="flex gap-1 whitespace-nowrap">
-                <Pill tone="info" title={t("pur.totalPayments")}>{money(String(c.owed / 100), code)}</Pill>
-                <Pill tone="success" title={t("pur.paid")}>{money(String(c.paid / 100), code)}</Pill>
-                <Pill tone="warning" title={t("pur.credit")}>{money(String(c.credit / 100), code)}</Pill>
+                <Pill tone="info" title={t("pur.totalPayments")}>{money(c.owed, code)}</Pill>
+                <Pill tone="success" title={t("pur.paid")}>{money(c.paid, code)}</Pill>
+                <Pill tone="warning" title={t("pur.credit")}>{money(c.credit, code)}</Pill>
               </span>
             ) : (
               <span key={code} className="flex gap-1 whitespace-nowrap">
                 {pill("warning", c.buy, code)}
                 {pill("info", c.sell, code)}
-                {pill(c.margin < 0 ? "danger" : "success", c.margin, code)}
+                {pill(Number(c.margin) < 0 ? "danger" : "success", c.margin, code)}
               </span>
             ),
           )}
@@ -425,7 +415,7 @@ function TotalCell({ order, editable, onSaved, onPayments }: { order: PurchaseOr
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
   const cur = order.currencyCode;
-  // Cost fields are null for a viewer who may not see them, so they read as zero.
+  // A hidden number is stars, so it counts as one that is there.
   const has = (v: string | null): boolean => Number(v ?? 0) !== 0;
   const line = "flex flex-wrap items-center gap-1 whitespace-nowrap tabular-nums";
   const widgets = (
@@ -461,7 +451,7 @@ function TotalCell({ order, editable, onSaved, onPayments }: { order: PurchaseOr
           <TotalsForm
             order={order}
             onPayments={
-              order.buyingTotal !== null && onPayments
+              onPayments
                 ? () => {
                     setOpen(false);
                     onPayments();

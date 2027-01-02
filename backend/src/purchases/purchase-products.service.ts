@@ -9,7 +9,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma, PurchaseSkuKind } from '../prisma/catalog/generated';
 import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { PurchaseContacts } from './purchase-contacts';
-import { maskOwner, type PurchaseCaps } from './purchases.access';
+import { maskCost, maskOwner, type PurchaseCaps } from './purchases.access';
 import { PURCHASE_TTL, PurchasesCache } from './purchases.cache';
 import { purchaseWindow } from './purchases.time';
 import type {
@@ -52,16 +52,29 @@ export function variantText(json: string | null): string | null {
 /**
  * What the products table shows of one product's prices (newest first). Selling
  * and buying may be saved apart, so a side the shown row lacks is taken from
- * the next row that has it, and that row is not counted as one more.
+ * the next row that has it, and that row is not counted as one more. Quantity
+ * offers stay in the pricing pop-up. `supplierId` puts that supplier's own price
+ * first and leaves the other suppliers out.
  */
-export function shownPrice(prices: readonly PurchasePriceModel[]): {
+export function shownPrice(
+  all: readonly PurchasePriceModel[],
+  supplierId: number | null = null,
+): {
   price: PurchasePriceModel | null;
   count: number;
 } {
+  const prices = all.filter(
+    (p) =>
+      p.minQty === 1 &&
+      (supplierId === null ||
+        p.supplierId === null ||
+        p.supplierId === supplierId),
+  );
   const first = (
     has: (p: PurchasePriceModel) => boolean,
   ): PurchasePriceModel | undefined =>
-    prices.find((p) => p.supplierId === null && has(p)) ?? prices.find(has);
+    prices.find((p) => p.supplierId === supplierId && has(p)) ??
+    prices.find(has);
   const row = first(() => true);
   if (!row) return { price: null, count: 0 };
   const buying = row.buying ? row : first((p) => p.buying !== null);
@@ -281,7 +294,7 @@ export class PurchaseProductsService {
       pageInfo: info,
       rows: rows.map((p) => {
         const sku = skus.get(p.id);
-        const shown = shownPrice(prices.get(p.id) ?? []);
+        const shown = shownPrice(prices.get(p.id) ?? [], args.priceFor);
         return {
           id: p.id,
           slug: p.slug,
@@ -379,7 +392,9 @@ export class PurchaseProductsService {
     const out = new Map<number, PurchasePriceModel[]>();
     if (productIds.length === 0) return out;
     const rows = await this.db.purchasePrice.findMany({
-      where: { AND: [{ productId: { in: productIds } }, where] },
+      where: {
+        AND: [{ productId: { in: productIds } }, where],
+      },
       include: { supplier: { select: { name: true } } },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
     });
@@ -391,7 +406,8 @@ export class PurchaseProductsService {
         productId: r.productId,
         supplierId: r.supplierId,
         supplierName: hide.name(r.supplier?.name ?? null),
-        buying: caps.costs ? (r.buying?.toFixed(2) ?? null) : null,
+        minQty: r.minQty,
+        buying: maskCost(r.buying?.toFixed(2) ?? null, caps),
         buyingCurrency: r.buyingCurrency,
         selling: r.selling?.toFixed(2) ?? null,
         sellingCurrency: r.sellingCurrency,
@@ -590,64 +606,126 @@ export class PurchaseProductsService {
     }
 
     try {
-      await this.db.$transaction(async (tx) => {
-        await tx.purchasePrice.deleteMany({
-          where: { productId, id: { in: input.removedPrices } },
-        });
-        for (const p of prices) {
-          const before = p.id
-            ? await tx.purchasePrice.findFirst({
-                where: { id: p.id, productId },
+      await this.db.$transaction(
+        async (tx) => {
+          // One save at a time per product, for the "one normal price" check below.
+          await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId} FOR UPDATE`;
+          const stored = new Map(
+            (
+              await tx.purchasePrice.findMany({
+                where: {
+                  productId,
+                  id: { in: prices.flatMap((p) => (p.id ? [p.id] : [])) },
+                },
               })
-            : null;
-          if (p.id && !before)
-            throw AppException.notFound('This price no longer exists.');
-          // Hidden buying price: the stored one stays, and one sent is dropped.
-          const buying = caps.costs
-            ? (p.buying ?? null)
-            : (before?.buying ?? null);
-          const selling = p.selling ?? null;
-          if (buying === null && selling === null)
-            throw AppException.validation(
-              caps.costs
-                ? 'Enter a buying or a selling price.'
-                : 'Enter a selling price.',
-            );
-          const data = {
-            supplierId: p.supplierId ?? null,
-            selling,
-            sellingCurrency: p.sellingCurrency,
-            ...(caps.costs ? { buying, buyingCurrency: p.buyingCurrency } : {}),
-            updatedBy: actorId,
-          };
-          if (before)
-            await tx.purchasePrice.update({ where: { id: before.id }, data });
-          else await tx.purchasePrice.create({ data: { ...data, productId } });
-        }
-        // Edited offers are written again, so two may swap their quantities.
-        await tx.purchaseOffer.deleteMany({
-          where: {
-            productId,
-            id: {
-              in: [
-                ...input.removedOffers,
-                ...offers.flatMap((o) => (o.id ? [o.id] : [])),
-              ],
+            ).map((r) => [r.id, r]),
+          );
+          // A price removed by someone who can't see its buying side keeps that side.
+          if (!caps.costs)
+            await tx.purchasePrice.updateMany({
+              where: {
+                productId,
+                id: { in: input.removedPrices },
+                buying: { not: null },
+              },
+              data: { selling: null, updatedBy: actorId },
+            });
+          // Edited offers are written again, so two may swap their quantities.
+          await tx.purchasePrice.deleteMany({
+            where: {
+              productId,
+              ...(caps.costs ? {} : { buying: null }),
+              id: {
+                in: [
+                  ...input.removedPrices,
+                  ...prices.flatMap((p) =>
+                    p.id && p.minQty > 1 ? [p.id] : [],
+                  ),
+                ],
+              },
             },
-          },
-        });
-        await tx.purchaseOffer.createMany({
-          data: offers.map(({ minQty, selling, sellingCurrency }) => ({
-            productId,
-            minQty,
-            selling,
-            sellingCurrency,
-            updatedBy: actorId,
-          })),
-        });
-      });
+          });
+          const placed = new Set<number | null>();
+          for (const p of prices) {
+            const before = p.id ? stored.get(p.id) : undefined;
+            if (p.id && (!before || input.removedPrices.includes(p.id)))
+              throw AppException.notFound('This price no longer exists.');
+            // Hidden buying price: the stored one stays, and one sent is dropped.
+            const buying = caps.costs
+              ? (p.buying ?? null)
+              : (before?.buying ?? null);
+            const selling = p.selling ?? null;
+            if (buying === null && selling === null)
+              throw AppException.validation(
+                caps.costs
+                  ? 'Enter a buying or a selling price.'
+                  : 'Enter a selling price.',
+              );
+            if (p.minQty > 1 && (!caps.costs || buying === null || selling))
+              throw AppException.validation(
+                'An offer needs a buying price only.',
+              );
+            const supplierId = p.supplierId ?? null;
+            if (
+              p.minQty === 1 &&
+              buying !== null &&
+              (!before?.buying || before.supplierId !== supplierId)
+            )
+              placed.add(supplierId);
+            const data = {
+              supplierId,
+              minQty: p.minQty,
+              selling,
+              sellingCurrency: p.sellingCurrency,
+              ...(caps.costs
+                ? { buying, buyingCurrency: p.buyingCurrency }
+                : {}),
+              updatedBy: actorId,
+            };
+            if (before && p.minQty === 1)
+              await tx.purchasePrice.update({ where: { id: before.id }, data });
+            else
+              await tx.purchasePrice.create({ data: { ...data, productId } });
+          }
+          // Prices saved twice before 157 stay until someone removes one.
+          if (placed.size > 0) {
+            const normal = await tx.purchasePrice.findMany({
+              where: { productId, minQty: 1, buying: { not: null } },
+              select: { supplierId: true },
+            });
+            for (const id of placed) {
+              if (normal.filter((r) => r.supplierId === id).length > 1)
+                throw AppException.validation(
+                  'This supplier already has a price. Add an offer to it.',
+                );
+            }
+          }
+          // Edited offers are written again, so two may swap their quantities.
+          await tx.purchaseOffer.deleteMany({
+            where: {
+              productId,
+              id: {
+                in: [
+                  ...input.removedOffers,
+                  ...offers.flatMap((o) => (o.id ? [o.id] : [])),
+                ],
+              },
+            },
+          });
+          await tx.purchaseOffer.createMany({
+            data: offers.map(({ minQty, selling, sellingCurrency }) => ({
+              productId,
+              minQty,
+              selling,
+              sellingCurrency,
+              updatedBy: actorId,
+            })),
+          });
+        },
+        { timeout: 20_000 },
+      );
     } catch (e) {
-      // uq_poffer_qty
+      // uq_poffer_qty, uq_pprice_offer
       if ((e as { code?: unknown }).code === 'P2002')
         throw AppException.validation('Two offers have the same quantity.');
       throw e;

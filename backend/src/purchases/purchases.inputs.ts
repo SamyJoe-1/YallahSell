@@ -193,6 +193,11 @@ export class PurchaseProductsArgs extends AdminListArgs {
   @IsOptional()
   @IsInt()
   supplierId?: number;
+  /** Every product stays, its price is the one this supplier gives. */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  priceFor?: number;
 }
 
 @InputType()
@@ -200,6 +205,12 @@ export class PurchasePriceInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() supplierId?:
     number | null;
+  /** 1 = the normal price, more = a buying offer from that many pieces up. */
+  @Field(() => Int, { defaultValue: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(MAX_QTY)
+  minQty = 1;
 
   @Field(() => String, { nullable: true })
   @blankToNull
@@ -488,9 +499,11 @@ export class PurchaseFileInput {
 @InputType()
 export class AddPurchasePaymentInput {
   @Field(() => ID) @IsNumberString() orderId!: string;
-  @Field()
+  /** Left out = all that is left to pay. */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
   @Matches(MONEY, { message: MONEY_TEXT })
-  amount!: string;
+  amount?: string | null;
   @Field(() => Date, { nullable: true })
   @IsOptional()
   @IsDate()

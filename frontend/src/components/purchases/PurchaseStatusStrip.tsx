@@ -150,15 +150,11 @@ export function PurchaseMoneyCards({ data, active, onPay }: { data: PurchaseCard
   const orders = data ? `${data.totalOrders} ${t("orders.money.orders")}` : "…";
   const cur = data?.currencyCode ?? "";
   const loss = data?.margin?.startsWith("-") ?? false;
-  // No right to see a number = no card or pill for it.
-  const showTotal = !data || data.total !== null;
+  // No right to see payments = no pills for them. Hidden numbers are stars.
   const showPaid = !data || data.paid !== null;
-  const showMargin = !data || data.margin !== null;
-  const cards = 1 + Number(showTotal) + Number(showMargin);
 
   return (
-    <div className={cn("grid gap-2.5", cards === 2 && "md:grid-cols-2", cards === 3 && "md:grid-cols-2 lg:grid-cols-3 md:max-lg:[&>*:last-child]:col-span-2")}>
-      {showTotal && (
+    <div className="grid gap-2.5 md:grid-cols-2 lg:grid-cols-3 md:max-lg:[&>*:last-child]:col-span-2">
         <BigCard label={t("pur.payments")} sub={orders} value={bare(data?.total)} unit={cur} skin="bg-amber-50 dark:bg-amber-500/10" text="text-amber-700 dark:text-amber-300">
           {showPaid && (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -167,8 +163,6 @@ export function PurchaseMoneyCards({ data, active, onPay }: { data: PurchaseCard
             </div>
           )}
         </BigCard>
-      )}
-      {showMargin && (
         <BigCard
           label={t("pur.marginProfit")}
           sub={orders}
@@ -182,7 +176,6 @@ export function PurchaseMoneyCards({ data, active, onPay }: { data: PurchaseCard
             <CardPill skin="primary" label={t("pur.sellShort")} value={cash(data?.selling)} />
           </div>
         </BigCard>
-      )}
       <BigCard label={t("pur.sourcing")} sub={orders} value={pcs(data?.pieces)} unit={t("pur.pcs")} skin="bg-violet-50 dark:bg-violet-500/10" text="text-violet-700 dark:text-violet-300">
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           <CardPill skin="amber" label={t("pur.receiving")} value={pcs(data?.piecesReceiving)} />

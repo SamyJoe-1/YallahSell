@@ -359,6 +359,7 @@ async function main(): Promise<void> {
         prices: [
           {
             supplierId: null,
+            minQty: 1,
             buying: null,
             buyingCurrency: 'SAR',
             selling: p.price.toFixed(2),
@@ -366,6 +367,7 @@ async function main(): Promise<void> {
           },
           ...from.map((s) => ({
             supplierId: s.id,
+            minQty: 1,
             buying: buyingOf(p, s).toFixed(2),
             buyingCurrency: s.currency,
             selling: null,

@@ -7,11 +7,13 @@ import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { toAbsolute } from "@/lib/api/media";
 import {
+  fetchPurchaseOffers,
   fetchPurchasePrices,
   fetchPurchaseProducts,
   fetchSkuChoices,
   type PurchaseItem,
   type PurchaseKind,
+  type PurchaseOffer,
   type PurchasePrice,
   type PurchaseProductRow,
   type PurchaseSkuChoice,
@@ -23,7 +25,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { Stepper } from "@/components/ui/Stepper";
-import { Cover, EmptyNote, LoadingRows, MarginText, MoneyInput, Name, cleanAmount, isPrice, money, useCountryName, usePurchaseOptions, useRun } from "./ui";
+import { Cover, EmptyNote, LoadingRows, MarginText, MoneyInput, Name, cleanAmount, fromQty, isPrice, money, useCountryName, usePurchaseOptions, useRun } from "./ui";
 
 const PER_PAGE = 24;
 const KINDS: PurchaseKind[] = ["dropshipping", "service", "cold"];
@@ -131,7 +133,7 @@ function ItemSteps({ order, item, onClose, onSave }: ItemProps) {
         current={step}
         onStepClick={goTo}
       />
-      {step === 0 && <ProductStep fromCountryId={order.fromCountryId} opening={opening} onPick={(p) => void pick(p)} />}
+      {step === 0 && <ProductStep fromCountryId={order.fromCountryId} supplierId={order.supplierId} opening={opening} onPick={(p) => void pick(p)} />}
       {step === 1 && <KindStep choices={choices} value={kind} onBack={item ? undefined : () => setStep(0)} onPick={(k) => toKind(k, choices)} />}
       {step === 2 && (
         <SkuStep
@@ -191,7 +193,7 @@ function KindStep({
   );
 }
 
-function ProductStep({ fromCountryId, opening, onPick }: { fromCountryId: number | null; opening: number | null; onPick: (p: Product) => void }) {
+function ProductStep({ fromCountryId, supplierId, opening, onPick }: { fromCountryId: number | null; supplierId: number | null; opening: number | null; onPick: (p: Product) => void }) {
   const { t, locale } = useI18n();
   const [query, setQuery] = React.useState("");
   const [type, setType] = React.useState<PurchaseKind | "">("dropshipping");
@@ -212,6 +214,8 @@ function ProductStep({ fromCountryId, opening, onPick }: { fromCountryId: number
         if (query.trim()) q.set("search", query.trim());
         if (type) q.set("type", type);
         if (country) q.set("countryCode", country);
+        // The price this supplier gives, not the one for any supplier.
+        if (supplierId) q.set("priceFor", String(supplierId));
         fetchPurchaseProducts(q)
           .then((r) => {
             if (!alive) return;
@@ -229,7 +233,7 @@ function ProductStep({ fromCountryId, opening, onPick }: { fromCountryId: number
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [query, type, country, page]);
+  }, [query, type, country, supplierId, page]);
 
   return (
     <div>
@@ -369,6 +373,34 @@ function SkuStep({
   );
 }
 
+interface Suggestion {
+  side: "buying" | "selling";
+  price: string;
+  currency: string;
+  /** 1 = the normal price. */
+  minQty: number;
+  supplier: string | null;
+}
+
+/** The price of one piece at `qty`: the biggest offer that quantity reaches, else the normal one. */
+function suggest(prices: PurchasePrice[], offers: PurchaseOffer[], qty: number): Suggestion[] {
+  const reached = <T extends { minQty: number }>(list: T[]): T[] => {
+    const best = Math.max(1, ...list.filter((x) => x.minQty <= qty).map((x) => x.minQty));
+    return list.filter((x) => x.minQty === best);
+  };
+  const buying = prices.filter((p) => p.buying);
+  // Selling is the same whoever the supplier is; buying is his own, then "any supplier".
+  const offer = offers.filter((o) => o.minQty <= qty).at(-1);
+  return [
+    ...[...reached(buying.filter((p) => p.supplierId !== null)), ...reached(buying.filter((p) => p.supplierId === null))].map(
+      (p): Suggestion => ({ side: "buying", price: p.buying ?? "", currency: p.buyingCurrency, minQty: p.minQty, supplier: p.supplierName }),
+    ),
+    ...(offer
+      ? [{ side: "selling" as const, price: offer.selling, currency: offer.sellingCurrency, minQty: offer.minQty, supplier: null }]
+      : prices.filter((p) => p.selling).map((p): Suggestion => ({ side: "selling", price: p.selling ?? "", currency: p.sellingCurrency, minQty: 1, supplier: p.supplierName }))),
+  ];
+}
+
 function PriceStep({
   order,
   item,
@@ -399,11 +431,15 @@ function PriceStep({
   const [received, setReceived] = React.useState(String(arrived));
   const [tried, setTried] = React.useState(false);
   const [prices, setPrices] = React.useState<PurchasePrice[]>([]);
+  const [offers, setOffers] = React.useState<PurchaseOffer[]>([]);
 
   React.useEffect(() => {
     let alive = true;
     fetchPurchasePrices(product.id, order.supplierId)
       .then((p) => alive && setPrices(p.filter((x) => x.supplierId === null || x.supplierId === order.supplierId)))
+      .catch(() => undefined);
+    fetchPurchaseOffers(product.id)
+      .then((o) => alive && setOffers(o))
       .catch(() => undefined);
     return () => {
       alive = false;
@@ -411,6 +447,7 @@ function PriceStep({
   }, [product.id, order.supplierId]);
 
   const n = Number(qty);
+  const suggested = suggest(prices, offers, n);
   const bad = { qty: !(n >= 1 && n <= 999_999), buying: !isPrice(buying), selling: !isPrice(selling), tax: Number(tax || 0) > 100, received: Number(received || 0) > arrived };
   const cost = n * Number(buying || 0);
   const taxSum = (cost * Number(tax || 0)) / 100;
@@ -494,28 +531,27 @@ function PriceStep({
           </Button>
         )}
       </div>
-      {prices.length > 0 && (
+      {suggested.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-semibold text-[var(--text-muted)]">{t("pur.suggested")}</span>
-          {prices.map((p) => (
+          {suggested.map((s, i) => (
             <button
-              key={p.id}
+              key={i}
               type="button"
-              title={p.supplierName ?? t("pur.anySupplier")}
+              title={`${t(`pur.${s.side}`)}, ${s.supplier ?? t("pur.anySupplier")}`}
               onClick={() => {
-                if (p.buying) {
-                  setBuying(plain(p.buying));
-                  setBuyingCurrency(p.buyingCurrency);
-                }
-                if (p.selling) {
-                  setSelling(plain(p.selling));
-                  setSellingCurrency(p.sellingCurrency);
+                if (s.side === "buying") {
+                  setBuying(plain(s.price));
+                  setBuyingCurrency(s.currency);
+                } else {
+                  setSelling(plain(s.price));
+                  setSellingCurrency(s.currency);
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors hover:border-primary-500"
             >
-              {p.buying && <span className="text-warning">{money(p.buying, p.buyingCurrency)}</span>}
-              {p.selling && <span className="text-success">{money(p.selling, p.sellingCurrency)}</span>}
+              <span className={s.side === "buying" ? "text-warning" : "text-success"}>{money(s.price, s.currency)}</span>
+              {s.minQty > 1 && <span className="text-[var(--text-muted)]">{fromQty(s.minQty)}</span>}
             </button>
           ))}
         </div>

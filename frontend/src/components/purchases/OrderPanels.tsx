@@ -7,6 +7,7 @@ import { notify } from "@/lib/notify";
 import { CountryFlag } from "@/lib/flag";
 import { toAbsolute } from "@/lib/api/media";
 import {
+  HIDDEN,
   PURCHASE_FILE_ACCEPT,
   addPurchasePayment,
   deletePurchaseItem,
@@ -68,6 +69,7 @@ import {
   usePurchaseOptions,
   useRun,
   Name,
+  owesMoney,
 } from "./ui";
 
 /** Every pop-up of one order. The table and the edit page open the same ones. */
@@ -569,7 +571,7 @@ export function StatusMoves({ detail, go, apply }: PanelProps) {
   const { busy, run } = useRun();
   const { order } = detail;
   const moves = detail.nextStatuses.filter((s) => can(MOVE_KEY[s]));
-  const pay = order.status === "payment_approval" && can("purchases.payments.manage") && Number(leftToPay(order)) > 0;
+  const pay = order.status === "payment_approval" && can("purchases.payments.manage") && owesMoney(order);
   const receive = order.status === "processing" && can("purchases.orders.receive");
   if (moves.length === 0 && !pay && !receive) return <p className="text-sm text-[var(--text-muted)]">{t("pur.noMoves")}</p>;
 
@@ -667,8 +669,7 @@ export function PaymentsPanel({ detail, go, apply, onDone }: PanelProps & { onDo
   const can = useCan();
   const { busy, run } = useRun();
   const { order, payments } = detail;
-  const left = Number(leftToPay(order));
-  const canPay = can("purchases.payments.manage") && !order.deleted && PAYABLE.includes(order.status) && left > 0;
+  const canPay = can("purchases.payments.manage") && !order.deleted && PAYABLE.includes(order.status) && owesMoney(order);
 
   if (!can("purchases.payments.view")) return <PayTag order={order} />;
   return (
@@ -802,9 +803,11 @@ function PaymentForm({ detail, onCancel, onSaved }: { detail: PurchaseOrderDetai
   const { busy, run } = useRun();
   const [uploading, setUploading] = React.useState(false);
   const left = leftToPay(order);
+  // Someone who may not see the amounts pays all that is left.
+  const blind = left === HIDDEN;
   // One key per form: a retry after a lost answer can never pay twice.
   const [idemKey] = React.useState(() => crypto.randomUUID());
-  const [amount, setAmount] = React.useState("");
+  const [amount, setAmount] = React.useState(blind ? HIDDEN : "");
   const [date, setDate] = React.useState(today());
   const [reference, setReference] = React.useState("");
   const [note, setNote] = React.useState("");
@@ -822,14 +825,14 @@ function PaymentForm({ detail, onCancel, onSaved }: { detail: PurchaseOrderDetai
   const over = Number(amount) > Number(left);
 
   const save = (): void => {
-    if (!(Number(amount) > 0) || over) {
+    if (!blind && (!(Number(amount) > 0) || over)) {
       notify.error(over ? t("pur.tooMuch", { amount: money(left, order.currencyCode) }) : t("pur.required"));
       return;
     }
     void run(async () => {
       const d = await addPurchasePayment({
         orderId: order.id,
-        amount,
+        amount: blind ? null : amount,
         paidAt: dayMoment(date),
         reference: reference.trim() || null,
         note: note.trim() || null,
@@ -853,14 +856,18 @@ function PaymentForm({ detail, onCancel, onSaved }: { detail: PurchaseOrderDetai
       <div>
         <span className="mb-1 flex items-center justify-between text-sm font-medium">
           {t("pur.amount")}
-          <button type="button" onClick={() => setAmount(String(Number(left)))} className="text-xs font-semibold text-primary-600 hover:underline dark:text-primary-300">
-            {t("pur.payFull")}
-          </button>
+          {blind ? (
+            <span className="text-xs font-semibold text-[var(--text-muted)]">{t("pur.payFull")}</span>
+          ) : (
+            <button type="button" onClick={() => setAmount(String(Number(left)))} className="text-xs font-semibold text-primary-600 hover:underline dark:text-primary-300">
+              {t("pur.payFull")}
+            </button>
+          )}
         </span>
-        <MoneyInput className="h-10" label={t("pur.amount")} value={amount} onChange={setAmount} currency={order.currencyCode} invalid={over} />
-        <p className={cn("mt-1 text-xs", over ? "font-semibold text-danger" : "text-[var(--text-muted)]")}>
+        <MoneyInput className="h-10" label={t("pur.amount")} value={amount} onChange={setAmount} currency={order.currencyCode} invalid={over} disabled={blind} />
+        {!blind && <p className={cn("mt-1 text-xs", over ? "font-semibold text-danger" : "text-[var(--text-muted)]")}>
           {over ? t("pur.tooMuch", { amount: money(left, order.currencyCode) }) : t("pur.leftToPay", { amount: money(left, order.currencyCode) })}
-        </p>
+        </p>}
       </div>
       <div>
         <span className="mb-1 block text-sm font-medium">{t("pur.date")}</span>

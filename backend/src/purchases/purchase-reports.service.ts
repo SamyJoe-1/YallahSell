@@ -10,7 +10,7 @@ import {
   type MoneyRow,
 } from './purchase-suppliers.service';
 import { PurchaseContacts } from './purchase-contacts';
-import type { PurchaseCaps } from './purchases.access';
+import { maskCost, type PurchaseCaps } from './purchases.access';
 import { MIXED_CURRENCY, orderRef, searchOrdersSql } from './purchases.calc';
 import { PURCHASE_TTL, PurchasesCache } from './purchases.cache';
 import {
@@ -304,9 +304,9 @@ export class PurchaseReportsService {
         return {
           currencyCode: currency,
           converted,
-          total: total.toFixed(2),
-          credit: total.sub(paid).toFixed(2),
-          paid: paid.toFixed(2),
+          total: maskCost(total.toFixed(2), caps),
+          credit: maskCost(total.sub(paid).toFixed(2), caps),
+          paid: maskCost(paid.toFixed(2), caps),
           ordersCount,
         };
       },
@@ -440,22 +440,23 @@ export class PurchaseReportsService {
                SUM(${m.sql(Prisma.sql`o.x_selling`)}) AS selling
           FROM x o JOIN purchase_suppliers z ON z.id = o.supplier_id
           JOIN y ON y.supplier_id = o.supplier_id
-         GROUP BY z.id, z.name ORDER BY owed DESC, z.id LIMIT ${TOP}`,
+         GROUP BY z.id, z.name
+         -- A ranking by a hidden number would tell it.
+         ORDER BY ${caps.costs ? Prisma.sql`owed` : Prisma.sql`n`} DESC, z.id LIMIT ${TOP}`,
         this.db.$queryRaw<ProductRow[]>`
         WITH ${byProduct}
         SELECT * FROM v ORDER BY v.n DESC, v.units DESC, v.id LIMIT ${TOP_PRODUCTS}`,
-        caps.costs
-          ? this.db.$queryRaw<
-              {
-                id: number;
-                product: string;
-                supplier: string;
-                units: Dec;
-                min: Dec;
-                avg: Dec;
-                max: Dec;
-              }[]
-            >`
+        this.db.$queryRaw<
+          {
+            id: number;
+            product: string;
+            supplier: string;
+            units: Dec;
+            min: Dec;
+            avg: Dec;
+            max: Dec;
+          }[]
+        >`
         WITH ${lines}
         SELECT s.product_id AS id, MAX(s.product_name) AS product, MAX(c.name) AS supplier,
                SUM(s.qty) AS units, MIN(${unitBuy}) AS min,
@@ -463,16 +464,14 @@ export class PurchaseReportsService {
           FROM s JOIN purchase_orders o ON o.id = s.order_id
           JOIN purchase_suppliers c ON c.id = o.supplier_id ${oneProduct}
          GROUP BY s.product_id, o.supplier_id
-         ORDER BY s.product_id, avg LIMIT 50`
-          : [],
+         ORDER BY s.product_id, ${caps.costs ? Prisma.sql`avg` : Prisma.sql`o.supplier_id`} LIMIT 50`,
       ]);
 
     const hide = await this.contacts.hider(caps);
     const text = (v: Dec | null): string => new D(v ?? 0).toFixed(2);
-    const cost = (v: Dec | null): string | null =>
-      caps.costs ? text(v) : null;
+    const cost = (v: Dec | null): string => maskCost(text(v), caps);
     const pay = (v: Dec | null): string | null =>
-      caps.payments ? text(v) : null;
+      caps.payments ? cost(v) : null;
     const [t] = totals;
     // From the rounded numbers, so the Payments card adds up on screen.
     const owedTotal = new D(t.owed ?? 0).toDecimalPlaces(2);
@@ -485,10 +484,10 @@ export class PurchaseReportsService {
       converted: m.converted,
       ordersCount: Number(t.n),
       buying: cost(t.buying),
-      total: caps.costs || caps.payments ? text(owedTotal) : null,
+      total: cost(owedTotal),
       paid: pay(paidTotal),
       credit: pay(owedTotal.sub(paidTotal)),
-      selling: cost(t.selling),
+      selling: text(t.selling),
       margin: cost(t.margin),
       unitsOrdered: Number(t.ordered ?? 0),
       unitsReceived: Number(t.received ?? 0),
@@ -511,7 +510,7 @@ export class PurchaseReportsService {
         name: hide.name(r.name),
         orders: Number(r.n),
         products: Number(r.products),
-        total: caps.costs || caps.payments ? text(r.owed) : null,
+        total: cost(r.owed),
         credit: pay(new D(text(r.owed)).sub(text(r.paid))),
         paid: pay(r.paid),
         margin: cost(r.margin),
@@ -538,14 +537,14 @@ export class PurchaseReportsService {
         product: r.product,
         supplier: hide.name(r.supplier),
         units: Number(r.units),
-        min: text(r.min),
-        avg: text(r.avg),
-        max: text(r.max),
+        min: cost(r.min),
+        avg: cost(r.avg),
+        max: cost(r.max),
       })),
     };
   }
 
-  /** Every product of the filtered orders with the margin of one unit. Costs only. */
+  /** Every product of the filtered orders with the margin of one unit. */
   productsHealth(
     args: PurchaseHealthArgs,
     caps: PurchaseCaps,
@@ -565,7 +564,6 @@ export class PurchaseReportsService {
       },
       PURCHASE_TTL.list,
       async () => {
-        if (!caps.costs) return { rows: [], pageInfo: paginate(args, 0).info };
         const where = [Prisma.sql`1 = 1`];
         if (search)
           where.push(
@@ -573,7 +571,8 @@ export class PurchaseReportsService {
           );
         if (args.categoryId)
           where.push(Prisma.sql`p.category_id = ${args.categoryId}`);
-        if (args.maxMargin !== undefined && args.maxMargin !== null)
+        // Filtering or sorting by a hidden margin would tell it.
+        if (caps.costs && typeof args.maxMargin === 'number')
           where.push(Prisma.sql`v.pct <= ${args.maxMargin}`);
         const found = Prisma.sql`
           FROM v LEFT JOIN products p ON p.id = v.id
@@ -588,7 +587,13 @@ export class PurchaseReportsService {
         >`
           WITH ${products}
           SELECT v.*, c.name_en AS catEn, c.name_ar AS catAr ${found}
-           ORDER BY v.pct ${args.dir === SortDir.asc ? Prisma.sql`ASC` : Prisma.sql`DESC`}, v.id
+           ORDER BY ${
+             !caps.costs
+               ? Prisma.sql`v.n DESC`
+               : args.dir === SortDir.asc
+                 ? Prisma.sql`v.pct ASC`
+                 : Prisma.sql`v.pct DESC`
+           }, v.id
            LIMIT ${take} OFFSET ${skip}`;
         const names = new Map<number, string[]>();
         if (rows.length) {
@@ -623,10 +628,10 @@ export class PurchaseReportsService {
               orders: Number(r.n),
               suppliers: names.get(Number(r.id)) ?? [],
               currencyCode: r.currency,
-              buying: each(r.buying),
+              buying: maskCost(each(r.buying), caps),
               selling: each(r.selling),
-              margin: each(r.margin),
-              marginPercent: new D(r.pct).toFixed(2),
+              margin: maskCost(each(r.margin), caps),
+              marginPercent: maskCost(new D(r.pct).toFixed(2), caps),
             };
           }),
         };
@@ -646,7 +651,6 @@ export class PurchaseReportsService {
       PurchaseReportsService.key(args),
       PURCHASE_TTL.list,
       async () => {
-        if (!caps.costs) return { orders: [], suppliers: [] };
         const lines = PurchaseReportsService.lines(
           PurchaseReportsService.scope(args),
         );
@@ -687,20 +691,21 @@ export class PurchaseReportsService {
           this.contacts.hider(caps),
         ]);
         const text = (v: Dec): string => new D(v).toFixed(2);
+        const cost = (v: Dec): string => maskCost(text(v), caps);
         return {
           orders: orders.map((r) => ({
             orderId: String(r.id),
             ref: orderRef(r.id),
             status: r.status,
             currencyCode: r.currency,
-            buying: text(r.buying),
+            buying: cost(r.buying),
             selling: text(r.selling),
-            marginPercent: text(r.pct),
+            marginPercent: cost(r.pct),
           })),
           suppliers: suppliers.map((r) => ({
             supplier: r.name ? hide.name(r.name) : '—',
             currencyCode: r.currency,
-            buying: text(r.buying),
+            buying: cost(r.buying),
             selling: text(r.selling),
           })),
         };

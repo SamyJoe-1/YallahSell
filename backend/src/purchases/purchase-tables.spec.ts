@@ -1,4 +1,4 @@
-import type { PurchaseCaps } from './purchases.access';
+import { HIDDEN, type PurchaseCaps } from './purchases.access';
 import type { PurchaseOrderDetailModel } from './purchases.models';
 import {
   deliveryTable,
@@ -125,7 +125,7 @@ describe('Excel is columns and rows', () => {
       orders.map((d) => d.order),
       { caps: all, countries, details: orders, bank: true },
     ),
-    itemTable(orders, all),
+    itemTable(orders),
     paymentTable(orders),
     deliveryTable(orders),
   ].map(toExcel);
@@ -176,7 +176,7 @@ describe('Excel is columns and rows', () => {
 
   it('two currencies are never added together', () => {
     const mixed = [order('YS-7'), order('YS-8', { currencyCode: 'USD' })];
-    for (const t of [itemTable(mixed, all), paymentTable(mixed)])
+    for (const t of [itemTable(mixed), paymentTable(mixed)])
       expect(toExcel(t).columns.some((c) => c.type === 'number')).toBe(false);
   });
 
@@ -200,19 +200,55 @@ describe('Excel is columns and rows', () => {
         orders.map((d) => d.order),
         { caps: all, countries, details: orders, theirs: true },
       ),
-      itemTable(orders, all, true),
+      itemTable(orders, true),
     ].flatMap((t) => labels(toExcel(t)));
     expect(his.join()).not.toMatch(/Selling|Margin|Client|Note/);
   });
 
-  it('without the permission there is no cost column at all', () => {
-    const shut = { ...all, costs: false, payments: false };
-    const seen = [
-      orderTable([orders[0].order], { caps: shut, countries }),
-      itemTable(orders, shut),
-    ].flatMap((t) => labels(toExcel(t)));
-    expect(seen.join()).not.toMatch(
-      /Buying|VAT|Margin|Total Payments|Paid|Credit/,
+  it('without the permission buying, margin and payments are stars, never added up', () => {
+    const X = HIDDEN;
+    const shut = { ...all, costs: false };
+    const d = order('YS-7', {
+      buyingTotal: X,
+      taxTotal: X,
+      deliveryFees: X,
+      margin: X,
+      owed: X,
+      paid: X,
+      remaining: X,
+    });
+    for (const i of d.items)
+      i.buying = i.taxPercent = i.buyingTotal = i.taxTotal = i.margin = X;
+    for (const p of d.payments) p.amount = X;
+    const tabs = [
+      orderTable([d.order], { caps: shut, countries }),
+      itemTable([d]),
+      itemTable([d], true),
+      paymentTable([d]),
+    ].map(toExcel);
+    const starred = tabs.map((t) =>
+      t.columns.filter((c) => t.rows[0][c.key] === X).map((c) => c.label),
     );
+    expect(starred).toEqual([
+      [
+        'Buying',
+        'VAT',
+        'Delivery fees',
+        'Total Payments',
+        'Margin',
+        'Paid',
+        'Credit',
+      ],
+      ['Buying / unit', 'Buying total', 'VAT %', 'VAT', 'Margin'],
+      ['Buying / unit', 'Buying total', 'VAT %', 'VAT', 'Total'],
+      ['Amount', 'Files'],
+    ]);
+    // Only the selling side is left to add up.
+    expect(
+      tabs.map((t) =>
+        t.columns.filter((c) => c.type === 'number').map((c) => c.label),
+      ),
+    ).toEqual([['Selling'], ['Selling total'], [], []]);
+    expect(JSON.stringify(tabs)).not.toMatch(/NaN|null,"margin/);
   });
 });

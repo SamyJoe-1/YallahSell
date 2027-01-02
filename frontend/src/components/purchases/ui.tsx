@@ -12,6 +12,7 @@ import { formatMoney } from "@/lib/api/wallet";
 import { toAbsolute } from "@/lib/api/media";
 import { pollExportJob, type ExportJob } from "@/lib/api/exports";
 import {
+  HIDDEN,
   fetchPurchaseOptions,
   type PurchaseCountry,
   type PurchaseFormat,
@@ -155,6 +156,8 @@ export const canEditMoney = (can: (key: string) => boolean, o: PurchaseOrderRow)
   can("purchases.orders.edit") && !o.deleted && o.status !== "cancelled" && (!isLocked(o) || can("purchases.orders.editLocked"));
 /** Still to pay. Before the first payment that is all of it. */
 export const leftToPay = (o: PurchaseOrderRow): string => o.remaining ?? o.owed ?? "0";
+/** Is anything left to pay? Also for someone who may not see how much. */
+export const owesMoney = (o: PurchaseOrderRow): boolean => (leftToPay(o) === HIDDEN ? o.paymentState !== "paid" : Number(leftToPay(o)) > 0);
 
 /** Unset / Credit / Paid. A part payment also says how much. */
 /** `plain`: just the word, without what is left to pay. */
@@ -227,6 +230,8 @@ export function DeadlineTag({ order }: { order: PurchaseOrderRow }) {
 
 /** Keeps "24 Dec 2026", "-5.00 SAR" and "+4" in that order inside Arabic text. */
 export const ltr = (s: string): string => `\u2066${s}\u2069`;
+/** A quantity offer: from this many pieces up. */
+export const fromQty = (qty: number): string => ltr(`${qty.toLocaleString("en-US")}+`);
 
 export function shortDate(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -486,13 +491,23 @@ export function MoneyInput({
 
 /** Decimals only when there are some: 1,234,567 but 1,234,567.50. */
 export const money = (v: string | null | undefined, cur?: string): string => {
+  if (v === HIDDEN) return HIDDEN;
   const text = formatMoney(v, cur).replace(/\.00(?= |$)/, "");
   return Number(v) < 0 ? ltr(text) : text;
 };
 
+/** A column's total. Stars when a number in it is hidden, nothing when there is none. */
+export const addUp = (values: Array<string | null>): string | null =>
+  values.includes(HIDDEN)
+    ? HIDDEN
+    : values.every((v) => v === null)
+      ? null
+      : String(values.reduce((sum, v) => sum + Math.round(Number(v ?? 0) * 100), 0) / 100);
+
 /** Red when we would sell under cost. */
 export function MarginText({ value, currency }: { value: string | null; currency?: string }) {
   if (value == null) return <>—</>;
+  if (value === HIDDEN) return <>{HIDDEN}</>;
   return (
     <span className={cn("font-semibold tabular-nums", Number(value) < 0 ? "text-danger" : "text-success")}>
       {money(value, currency)}

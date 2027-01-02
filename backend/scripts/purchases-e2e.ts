@@ -251,10 +251,12 @@ async function main(): Promise<void> {
   const pricing = (over: object, caps = all): Promise<void> =>
     products.savePricing({ productId: P1, prices: [], removedPrices: [], offers: [], removedOffers: [], ...over }, actor, caps);
   const price = (supplierId: number | null, buying: string | null, selling: string | null) =>
-    pricing({ prices: [{ supplierId, buying, buyingCurrency: 'SAR', selling, sellingCurrency: 'SAR' }] });
+    pricing({ prices: [{ supplierId, minQty: 1, buying, buyingCurrency: 'SAR', selling, sellingCurrency: 'SAR' }] });
   await price(null, '8', '14');
   await price(S1, '7.5', '13');
-  await price(S1, '7', null);
+  await refused('a second normal price for Alpha', () => price(S1, '7', null), 'already has a price');
+  // Saved before 157, when a supplier could have two.
+  await db.purchasePrice.create({ data: { productId: P1, supplierId: S1, buying: '7' } });
   await price(S2, '6', '12');
   await refused('a price with nothing in it', () => price(S1, null, null), 'Enter a buying');
   const offer = (minQty: number, selling: string, id?: number) => ({ id, minQty, selling, sellingCurrency: 'SAR' });
@@ -262,7 +264,7 @@ async function main(): Promise<void> {
   await pricing({ offers: [offer(500, '12'), offer(100, '13.5')] });
   check('offers, smallest quantity first', await steps(), [[100, '13.50'], [500, '12.00']]);
   await refused('two offers from one quantity', () => pricing({ offers: [offer(500, '11')] }), 'same quantity');
-  await refused('one bad row saves nothing', () => pricing({ prices: [{ supplierId: null, buying: '9', buyingCurrency: 'SAR', selling: null, sellingCurrency: 'SAR' }], offers: [offer(500, '11')] }), 'same quantity');
+  await refused('one bad row saves nothing', () => pricing({ prices: [{ supplierId: null, minQty: 1, buying: null, buyingCurrency: 'SAR', selling: '9', sellingCurrency: 'SAR' }], offers: [offer(500, '11')] }), 'same quantity');
   check('nothing of it was kept', [await steps(), (await products.prices(P1, null, all)).length], [[[100, '13.50'], [500, '12.00']], 4]);
   const [o100, o500] = (await products.offers(P1, none)).map((o) => o.id);
   await pricing({ offers: [offer(500, '13.5', o100), offer(100, '12', o500)] });
@@ -270,12 +272,36 @@ async function main(): Promise<void> {
   await pricing({ removedOffers: [(await products.offers(P1, none))[1].id] });
   check('offer deleted', await steps(), [[100, '12.00']]);
   const any = (await products.prices(P1, null, all)).find((p) => p.supplierId === null)!;
-  await pricing({ prices: [{ id: any.id, supplierId: null, buying: '1', buyingCurrency: 'SAR', selling: '14', sellingCurrency: 'SAR' }] }, none);
+  await pricing({ prices: [{ id: any.id, supplierId: null, minQty: 1, buying: '1', buyingCurrency: 'SAR', selling: '14', sellingCurrency: 'SAR' }] }, none);
   check('saving without the costs right keeps the buying price', (await products.prices(P1, null, all)).find((p) => p.id === any.id)?.buying, '8.00');
   check('prices for Alpha: his and "any", not Beta\'s', (await products.prices(P1, S1, all)).map((p) => p.buying).sort(), ['7.00', '7.50', '8.00']);
   check('his View pop-up', (await products.supplierProducts(S1, null, all)).filter((p) => p.productId === P1).map((p) => p.prices.length), [3]);
   check('table shows the "any" price and the count', (await mine()).rows.map((r) => [r.price?.buying, r.price?.selling, r.pricesCount]), [['8.00', '14.00', 4]]);
-  check('buying price hidden without the permission', (await products.prices(P1, S1, none)).every((p) => p.buying === null), true);
+  check('buying price hidden without the permission', [...new Set((await products.prices(P1, S1, none)).map((p) => p.buying))], ['******']);
+
+  // ── 2b. Buying offers (157) ────────────────────────────────────────────────
+  const tier = (supplierId: number | null, minQty: number, buying: string | null, id?: number, selling: string | null = null) =>
+    ({ id, supplierId, minQty, buying, buyingCurrency: 'SAR', selling, sellingCurrency: 'SAR' });
+  const tiers = async (supplierId: number, caps = all) =>
+    (await products.prices(P1, supplierId, caps)).filter((p) => p.minQty > 1).sort((a, b) => a.minQty - b.minQty || (a.supplierId ?? 0) - (b.supplierId ?? 0));
+  const shown = async (supplierId: number) => (await tiers(supplierId)).map((p) => [p.supplierId, p.minQty, p.buying]);
+  await pricing({ prices: [tier(S1, 100, '6.5'), tier(S1, 500, '5'), tier(S2, 100, '5.5'), tier(null, 100, '7')] });
+  check('the same quantity for two suppliers and for any', await shown(S1), [[null, 100, '7.00'], [S1, 100, '6.50'], [S1, 500, '5.00']]);
+  check('Beta sees his own', await shown(S2), [[null, 100, '7.00'], [S2, 100, '5.50']]);
+  await refused('the same quantity twice for Alpha', () => pricing({ prices: [tier(S1, 100, '6')] }), 'same quantity');
+  await refused('the same quantity twice for any supplier', () => pricing({ prices: [tier(null, 100, '6')] }), 'same quantity');
+  await refused('an offer without a buying price', () => pricing({ prices: [tier(S1, 50, null, undefined, '9')] }), 'buying price only');
+  await refused('an offer without the costs right', () => pricing({ prices: [tier(S1, 50, '6', undefined, '9')] }, none), 'buying price only');
+  const [, a100, a500] = await tiers(S1);
+  await pricing({ prices: [tier(S1, 500, '6.5', a100.id), tier(S1, 100, '5', a500.id)] });
+  check('two buying offers swap in one save', await shown(S1), [[null, 100, '7.00'], [S1, 100, '5.00'], [S1, 500, '6.50']]);
+  check('offers are stars without the costs right', (await tiers(S1, none)).map((p) => p.buying), ['******', '******', '******']);
+  check('the table still shows the normal price and count', (await mine()).rows.map((r) => [r.price?.buying, r.pricesCount]), [['8.00', 4]]);
+  const S4 = await supplier();
+  const pricedTwice = await Promise.allSettled([price(S4, '9', null), price(S4, '9.5', null)]);
+  check('two people price one supplier at once: one wins', pricedTwice.filter((r) => r.status === 'fulfilled').length, 1);
+  await pricing({ removedPrices: (await products.prices(P1, null, all)).filter((p) => p.minQty > 1 || p.supplierId === S4).map((p) => p.id) });
+  check('offers deleted, normal prices stay', [await shown(S1), (await products.prices(P1, null, all)).length], [[], 4]);
 
   // ── 3. Orders ─────────────────────────────────────────────────────────────
   console.log('\n3. Orders');
@@ -679,7 +705,8 @@ async function main(): Promise<void> {
   }
   const low = await reports.productsHealth({ ...(list({ supplierId: S1 }) as object), dir: 'asc', page: 1, perPage: 200, maxMargin: pct[0] } as never, all);
   check('health: margin limit', low.rows.length, pct.filter((n) => n <= pct[0]).length);
-  check('health needs the costs permission', (await reports.productsHealth({ ...(list({}) as object), page: 1, perPage: 10 } as never, { ...all, costs: false })).rows.length, 0);
+  const hiddenHealth = await reports.productsHealth({ ...(list({ supplierId: S1 }) as object), page: 1, perPage: 200, maxMargin: pct[0] } as never, { ...all, costs: false });
+  check('health without the costs permission: every row, in stars, the margin limit does nothing', [hiddenHealth.rows.length, [...new Set(hiddenHealth.rows.flatMap((r) => [r.buying, r.margin, r.marginPercent]))]], [pct.length, ['******']]);
 
   // ── 11. Nothing hidden leaks ──────────────────────────────────────────────
   console.log('\n11. Hidden information');
@@ -746,8 +773,8 @@ async function main(): Promise<void> {
   ]);
   check('no screen holds phone, email or bank', [reads.includes(digits), reads.includes(email), reads.includes(iban)], [false, false, false]);
   const d = await orders.detail(b1.id, none);
-  check('costs and payments hidden: totals, lines, list', [d.order.buyingTotal, d.order.margin, d.order.paid, d.items[0].buying, d.payments.length], [null, null, null, null, 0]);
-  check('and in the history', d.logs.some((l) => /"cost"|"money"/.test(l.data ?? '')), false);
+  check('costs and payments hidden: totals, lines, list', [d.order.buyingTotal, d.order.margin, d.order.paid, d.items[0].buying, d.payments.length], ['******', '******', null, '******', 0]);
+  check('and in the history', d.logs.some((l) => /"money"|"cost":(?!\{("\w+":("\*{6}"|null|"[A-Z]{3}"|\[[^\]\d]*\]),?)*\})/.test(l.data ?? '')), false);
   check('the history has every step', (await orders.detail(b1.id, all)).logs.map((l) => l.action).reverse(), ['created', 'item_added', 'item_added', 'status', 'credit', 'status', 'received', 'finished', 'paid']);
 
   console.log(`\n${passed} passed, ${failures} failed`);

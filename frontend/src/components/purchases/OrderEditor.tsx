@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import {
+  HIDDEN,
   type PurchaseTransport,
   fetchPurchaseOrder,
   setPurchaseComplaint,
@@ -334,8 +335,8 @@ function InfoBlock({ detail, onSaved }: { detail: PurchaseOrderDetail; onSaved: 
     if ((!currency || order.productsCount === 0) && !supplierMoves) return true;
     const title = currency ? t("pur.toCurrency", { cur: d.currencyCode }) : t("pur.changeSupplier");
     const notes = [
-      currency && Number(order.paid ?? 0) > 0 && t("pur.paidToo"),
-      currency && Number(order.remaining ?? 0) > 0 && t("pur.creditToo"),
+      currency && (order.paid === HIDDEN || Number(order.paid ?? 0) > 0) && t("pur.paidToo"),
+      currency && (order.remaining === HIDDEN || Number(order.remaining ?? 0) > 0) && t("pur.creditToo"),
       currency && supplierMoves && t("pur.supplierMoves"),
       order.counted && t("pur.walletsToo"),
     ].filter((n): n is string => Boolean(n));
@@ -439,7 +440,6 @@ function TotalCards({ order, go, onSaved }: { order: PurchaseOrderRow; go: (p: O
   const [open, setOpen] = React.useState(false);
   const edit = canEditMoney(can, order);
   const cur = order.currencyCode;
-  const costs = order.buyingTotal !== null;
   const payments = can("purchases.payments.view");
   const corner =
     "absolute -end-2 -top-2.5 grid h-6 w-6 place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-primary-600 shadow-sm hover:border-primary-500/40 dark:text-primary-300";
@@ -455,18 +455,17 @@ function TotalCards({ order, go, onSaved }: { order: PurchaseOrderRow; go: (p: O
   );
   return (
     <div className="relative min-w-0 md:order-last md:col-span-2 xl:order-none xl:col-span-1">
-      <dl className={cn("grid auto-rows-fr gap-2", !costs ? "grid-cols-1" : order.counted ? "grid-cols-3" : "grid-cols-2")}>
-        {costs &&
-          card(
-            "brand",
-            t("pur.buying"),
-            order.buyingTotal,
-            Number(order.taxTotal ?? 0) > 0 && (
-              <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
-                {t("pur.taxTotal")}: {money(order.taxTotal, cur)}
-              </span>
-            ),
-          )}
+      <dl className={cn("grid auto-rows-fr gap-2", order.counted ? "grid-cols-3" : "grid-cols-2")}>
+        {card(
+          "brand",
+          t("pur.buying"),
+          order.buyingTotal,
+          Number(order.taxTotal ?? 0) > 0 && (
+            <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
+              {t("pur.taxTotal")}: {money(order.taxTotal, cur)}
+            </span>
+          ),
+        )}
         {card(
           "violet",
           t("pur.selling"),
@@ -479,12 +478,11 @@ function TotalCards({ order, go, onSaved }: { order: PurchaseOrderRow; go: (p: O
           ),
         )}
         {/* Nothing is paid or owed before the payment is settled. */}
-        {costs &&
-          order.counted &&
+        {order.counted &&
           card(
             Number(order.remaining ?? 0) > 0 ? "amber" : "success",
             t("pur.paid"),
-            order.paid ?? "0",
+            order.paid,
             undefined,
             payments && (
               <button type="button" aria-haspopup="dialog" title={t("pur.payments")} aria-label={t("pur.payments")} onClick={() => go("payments")} className={cn(corner, "flex w-auto gap-1 px-1.5")}>
@@ -493,16 +491,16 @@ function TotalCards({ order, go, onSaved }: { order: PurchaseOrderRow; go: (p: O
               </button>
             ),
           )}
-        {costs && card("sky", t("pur.delivery"), order.deliveryFees ?? "0")}
-        {costs && card(Number(order.margin ?? 0) < 0 ? "danger" : "success", t("pur.margin"), order.margin)}
-        {costs && order.counted && card(Number(order.remaining ?? 0) > 0 ? "amber" : "success", t("pur.pay.credit"), order.remaining ?? "0")}
+        {card("sky", t("pur.delivery"), order.deliveryFees)}
+        {card(Number(order.margin ?? 0) < 0 ? "danger" : "success", t("pur.margin"), order.margin)}
+        {order.counted && card(Number(order.remaining ?? 0) > 0 ? "amber" : "success", t("pur.pay.credit"), order.remaining)}
       </dl>
       <Modal open={open} onClose={() => setOpen(false)} title={t("pur.financials")} size="sm">
         {open && (
           <TotalsForm
             order={order}
             onPayments={
-              costs && payments
+              payments
                 ? () => {
                     setOpen(false);
                     go("payments");
@@ -525,19 +523,15 @@ export function TotalsForm({ order, onSaved, onPayments }: { order: PurchaseOrde
   const { t } = useI18n();
   const { busy, run } = useRun();
   const { ask, element: warning } = useImpact();
-  const costs = order.buyingTotal !== null;
-  const start = {
-    buying: String(Number(order.buyingTotal ?? 0)),
-    selling: String(Number(order.sellingTotal)),
-    deliveryFees: String(Number(order.deliveryFees ?? 0)),
-    tax: String(Number(order.taxTotal ?? 0)),
-  };
+  const plain = (v: string | null): string => (v === HIDDEN ? HIDDEN : String(Number(v ?? 0)));
+  const start = { buying: plain(order.buyingTotal), selling: plain(order.sellingTotal), deliveryFees: plain(order.deliveryFees), tax: plain(order.taxTotal) };
   const [values, setValues] = React.useState(start);
   const fields = [
-    ...(costs ? [["buying", t("pur.buyingTotal"), order.buyingTyped] as const] : []),
-    ["selling", t("pur.sellingTotal"), order.sellingTyped] as const,
-    ...(costs ? [["deliveryFees", t("pur.fees"), false] as const, ["tax", t("pur.taxTotal"), order.taxTyped] as const] : []),
-  ];
+    ["buying", t("pur.buyingTotal"), order.buyingTyped],
+    ["selling", t("pur.sellingTotal"), order.sellingTyped],
+    ["deliveryFees", t("pur.fees"), false],
+    ["tax", t("pur.taxTotal"), order.taxTyped],
+  ] as const;
   const save = (): void => {
     const patch: { selling?: string | null; buying?: string | null; deliveryFees?: string | null; tax?: string | null } = {};
     for (const [key] of fields) {
@@ -568,13 +562,13 @@ export function TotalsForm({ order, onSaved, onPayments }: { order: PurchaseOrde
         <div key={key} className="min-w-0">
           <span className="mb-1 flex flex-wrap items-center justify-between gap-x-2 text-sm font-medium">
             {label}
-            {typed && (
+            {typed && start[key] !== HIDDEN && (
               <button type="button" onClick={() => setValues((v) => ({ ...v, [key]: "" }))} className="text-xs font-semibold text-primary-600 hover:underline dark:text-primary-300">
                 {t("pur.automatic")}
               </button>
             )}
           </span>
-          <MoneyInput className="w-full" label={label} value={values[key]} placeholder={t("pur.automatic")} onChange={(x) => setValues((v) => ({ ...v, [key]: x }))} currency={order.currencyCode} />
+          <MoneyInput className="w-full" label={label} value={values[key]} disabled={start[key] === HIDDEN} placeholder={t("pur.automatic")} onChange={(x) => setValues((v) => ({ ...v, [key]: x }))} currency={order.currencyCode} />
         </div>
       ))}
       <div className="col-span-2 flex gap-2">
@@ -783,6 +777,7 @@ function Changes({ data }: { data: Data }) {
     const label = k === "tax" && Array.isArray(v) ? "pur.taxTotal" : field;
     if (v === undefined || v === null) return [];
     if (Array.isArray(v) && v.length === 2) {
+      if (v[1] === HIDDEN) return [{ k, label, from: null, to: HIDDEN }];
       return str(v[0]) === str(v[1]) ? [] : [{ k, label, from: say(k, v[0]), to: say(k, v[1]) }];
     }
     return [{ k, label, from: null, to: say(k, v) }];

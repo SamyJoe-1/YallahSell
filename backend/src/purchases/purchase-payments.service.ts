@@ -12,7 +12,11 @@ import {
 } from './purchase-order-core';
 import { PurchaseContacts } from './purchase-contacts';
 import { PurchaseOrdersWriteService } from './purchase-orders-write.service';
-import { PurchaseAccess, type PurchaseCaps } from './purchases.access';
+import {
+  PurchaseAccess,
+  maskCost,
+  type PurchaseCaps,
+} from './purchases.access';
 import { RESET_REASON } from './purchase-orders-write.service';
 import { ordersWhere, today } from './purchase-orders.where';
 import { COUNTED_STATUSES, orderOwed, orderRef } from './purchases.calc';
@@ -104,8 +108,14 @@ export class PurchasePaymentsService {
 
   async add(input: AddPurchasePaymentInput, actorId: bigint): Promise<bigint> {
     const orderId = BigInt(input.orderId);
+    const amount = input.amount ? new D(input.amount) : null;
+    // Trying amounts until one is refused would find what is owed.
+    if (amount && !(await this.access.has(actorId, 'purchases.costs.view')))
+      throw AppException.forbidden(
+        'You can only pay all that is left: the amounts are hidden for you.',
+      );
     return this.orders.write('payment added', orderId, actorId, (tx) =>
-      this.payIn(tx, orderId, new D(input.amount), input, actorId),
+      this.payIn(tx, orderId, amount, input, actorId),
     );
   }
 
@@ -295,7 +305,8 @@ export class PurchasePaymentsService {
             },
           },
           orderBy: [
-            args.sort === 'amount'
+            // Sorting by a hidden amount would tell it.
+            args.sort === 'amount' && caps.costs
               ? { amount: args.dir }
               : { paidAt: args.dir },
             { id: 'desc' },
@@ -341,7 +352,7 @@ export class PurchasePaymentsService {
       orderRef: orderRef(r.orderId),
       supplierName: hide.name(r.order.supplier?.name ?? null),
       kind: r.kind,
-      amount: r.amount.toFixed(2),
+      amount: maskCost(r.amount.toFixed(2), caps),
       currencyCode: r.currencyCode,
       paidAt: r.paidAt.toISOString(),
       reference: hide.text(r.reference),
@@ -350,7 +361,10 @@ export class PurchasePaymentsService {
       voidedAt: r.voidedAt?.toISOString() ?? null,
       voidedBy: name(r.voidedBy),
       voidReason: hide.text(r.voidReason),
-      files: r.files.map((f) => ({ url: f.path, name: hide.text(f.name) })),
+      // The amount is printed on a receipt.
+      files: caps.costs
+        ? r.files.map((f) => ({ url: f.path, name: hide.text(f.name) }))
+        : [],
     }));
   }
 }

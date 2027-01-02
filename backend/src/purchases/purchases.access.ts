@@ -2,14 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { AuthzService } from '../authz/authz.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 
-/** What a hidden phone or email looks like. The API sends this, not the page. */
+/** What a hidden phone, email or buying price looks like. The API sends this, not the page. */
 export const HIDDEN = '******';
 
 /** What this person may read. Part of every cache key of the section. */
 export interface PurchaseCaps {
   /** Supplier phone, email and bank details, inside any text too. */
   contact: boolean;
-  /** Buying prices, VAT, delivery fees, margin. */
+  /** Buying prices and the margin, and every number that gives them away: VAT, delivery fees, what is owed and paid. */
   costs: boolean;
   /** What was paid and what is still owed. */
   payments: boolean;
@@ -60,6 +60,12 @@ export const maskContact = (
   v: string | null,
   caps: PurchaseCaps,
 ): string | null => (v && !caps.contact ? HIDDEN : v);
+
+/** A buying price, the margin, or a number that tells them. */
+export const maskCost = <T extends string | null>(
+  v: T,
+  caps: PurchaseCaps,
+): T | string => (v === null || caps.costs ? v : HIDDEN);
 
 /** `#783 username` -> `#783` for someone who may not read merchant names. */
 export const maskOwner = (

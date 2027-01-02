@@ -22,8 +22,8 @@ import type { PurchaseCaps } from './purchases.access';
 export const PURCHASES_NS = 'purchases';
 const STAMP_NS = [PURCHASES_NS, 'admincount', 'reports'] as const;
 
-/** 16: products come most ordered first. */
-const KEY_VERSION = 16;
+/** 18: buying prices, margin and payments read ****** without the costs right. */
+const KEY_VERSION = 18;
 
 const HOUR = 3600;
 export const PURCHASE_TTL = {
