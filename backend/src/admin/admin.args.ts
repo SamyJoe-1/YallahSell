@@ -39,6 +39,8 @@ export enum DatePreset {
   yesterday = 'yesterday',
   this_week = 'this_week',
   this_month = 'this_month',
+  /** Rolling: today and the 89 days before it. */
+  last_90 = 'last_90',
   this_year = 'this_year',
   /** Same window as `custom`, date-only (no time component) on both bounds. */
   custom_date = 'custom_date',

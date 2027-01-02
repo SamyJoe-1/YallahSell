@@ -75,6 +75,10 @@ export function resolveDateWindow(
       return { gte: start, lt: new Date(now.getFullYear(), now.getMonth() + 1, 1) };
     }
 
+    // Today counts as day 90, same as the reports' "Last 90 days".
+    case DatePreset.last_90:
+      return { gte: addDays(now, -89), lt: addDays(now, 1) };
+
     case DatePreset.this_year:
       return {
         gte: new Date(now.getFullYear(), 0, 1),

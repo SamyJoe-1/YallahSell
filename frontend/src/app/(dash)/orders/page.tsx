@@ -112,12 +112,12 @@ const FAILED_COLUMNS = ["id", "client", "product", "merchant", "reason"];
 const FAILED_FILTERS = ["search", "type", "merchantIds", "agencyId", "countryId", "productIds", "skuIds"];
 
 /**
- * Orders lands on the current year, not all-time. The value is shared by the
+ * Orders lands on the last 90 days, not all-time. The value is shared by the
  * table (its date baseline) and the status strip (which must count the SAME
  * window) — an untouched URL carries no `date` param, so the strip cannot read
  * this back and has to be told.
  */
-const ORDERS_DATE_PRESET = "this_year" as const;
+const ORDERS_DATE_PRESET = "last_90" as const;
 
 /**
  * Sheet columns offered by the export dialog's "Customize Columns". Keys mirror
@@ -1718,7 +1718,7 @@ export default function OrdersPage() {
         refreshKey={refreshKey}
         // Failed Shipping has no date window: an old stuck order must not hide.
         showDate={!failedView}
-        // The queue lands on the current month — the working window for almost
+        // The queue lands on the last 90 days — the working window for almost
         // every order task. Widen via the date control for history.
         defaultDatePreset={failedView ? undefined : ORDERS_DATE_PRESET}
         exportKind={failedView ? undefined : "orders"}

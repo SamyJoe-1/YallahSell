@@ -2441,6 +2441,7 @@ enum DatePreset {
   all
   custom
   custom_date
+  last_90
   this_month
   this_week
   this_year

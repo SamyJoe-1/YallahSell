@@ -221,6 +221,7 @@ export type DatePreset =
   | "yesterday"
   | "this_week"
   | "this_month"
+  | "last_90"
   | "this_year"
   /** Same window as `custom`, date-only (no time field) on both bounds. */
   | "custom_date"
@@ -232,6 +233,7 @@ export const DATE_PRESETS: DatePreset[] = [
   "yesterday",
   "this_week",
   "this_month",
+  "last_90",
   "this_year",
   "all",
   "custom_date",

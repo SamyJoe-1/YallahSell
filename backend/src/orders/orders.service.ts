@@ -1155,6 +1155,8 @@ export class OrdersService {
       `n${f.perPage ?? 25}`,
       `${f.sort ?? 'createdAt'}.${f.dir ?? 'desc'}`,
       `${f.dateField ?? 'created'}.${f.datePreset ?? 'all'}.${f.dateFrom ?? ''}.${f.dateTo ?? ''}`,
+      // A rolling window moves every midnight, so yesterday's entry must not serve today.
+      ...(f.datePreset === DatePreset.last_90 ? [`day.${localDay(new Date())}`] : []),
       // Only when present, so every normal key stays exactly what it was.
       ...(f.exclude?.length ? [`not.${[...new Set(f.exclude)].sort().join('+')}`] : []),
     ].join(':');

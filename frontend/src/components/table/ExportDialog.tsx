@@ -490,7 +490,8 @@ function describePreset(
   t: Translate,
 ): string {
   const d = new Date();
-  const iso = (x: Date): string => x.toISOString().slice(0, 10);
+  // Local day, not UTC: `toISOString` names the day before in Cairo.
+  const iso = (x: Date): string => x.toLocaleDateString("sv-SE");
   const startOfDay = (x: Date): Date =>
     new Date(x.getFullYear(), x.getMonth(), x.getDate());
   switch (preset) {
@@ -511,6 +512,8 @@ function describePreset(
       return `${iso(new Date(d.getFullYear(), d.getMonth(), 1))} → ${iso(
         new Date(d.getFullYear(), d.getMonth() + 1, 0),
       )}`;
+    case "last_90":
+      return `${iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 89))} → ${iso(startOfDay(d))}`;
     case "this_year":
       return `${d.getFullYear()}-01-01 → ${d.getFullYear()}-12-31`;
     case "custom_date":
